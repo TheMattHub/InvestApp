@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "investapp"
+version = "0.1.0"
+description = "Personal finance monitoring and recommendation app."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Matteo Brunetti"}]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "apscheduler>=3.10,<4.0",
+    "fastapi>=0.111,<1.0",
+    "httpx>=0.27,<1.0",
+    "jinja2>=3.1,<4.0",
+    "pydantic>=2.7,<3.0",
+    "python-dotenv>=1.0,<2.0",
+    "python-multipart>=0.0.9,<1.0",
+    "uvicorn[standard]>=0.30,<1.0",
+]
+
+[project.scripts]
+investapp = "investapp.manage:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2,<9.0",
+    "ruff==0.16.5",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: hits live external APIs (Yahoo, Stooq, FRED, RSS). Slow, not run by default. Run with `pytest -m integration` to validate that real upstream contracts still hold.",
+]
+addopts = "-m 'not integration'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# Deliberately scoped: real bugs (F), import order (I), and outdated syntax (UP).
+# Ruff's raw tool-default pulls in much more (bugbear, bandit-style, datetimez, ...)
+# that was never an intentional choice here and includes known FastAPI false
+# positives (B008 flags `Depends(...)`/`Form(...)` default arguments by design).
+select = ["F", "I", "UP"]
+# UP042 (str+Enum -> enum.StrEnum) is an unsafe fix ruff won't apply automatically --
+# changing the base class of ~10 pydantic-facing enums needs a dedicated, reviewed pass,
+# not a drive-by lint fix.
+ignore = ["UP042"]

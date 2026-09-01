@@ -1,0 +1,66 @@
+from fastapi import APIRouter, Depends, HTTPException
+
+from investapp.models import WatchlistAddRequest, WatchlistEntry, WatchlistResponse
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
+
+router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
+
+
+def get_repository() -> AppRepository:
+    return AppRepository()
+
+
+@router.get("/", response_model=WatchlistResponse)
+def list_watchlist(
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> WatchlistResponse:
+    return WatchlistResponse(entries=repo.get_watchlist(profile_id))
+
+
+@router.post("/", response_model=WatchlistEntry, status_code=201)
+def add_to_watchlist(
+    request: WatchlistAddRequest,
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> WatchlistEntry:
+    entry = repo.add_to_watchlist(
+        profile_id=profile_id,
+        symbol=request.symbol,
+        name=request.name,
+        asset_id=request.asset_id,
+        entry_price=request.entry_price,
+        price_currency=request.price_currency,
+        notes=request.notes,
+    )
+    if entry is None:
+        raise HTTPException(status_code=409, detail=f"{request.symbol} is already on the watchlist.")
+
+    # Persist holding metadata when quantity is provided.
+    if request.quantity is not None:
+        repo.save_holding_metadata(
+            entry_id=entry.entry_id,
+            quantity=request.quantity,
+            purchase_date=request.purchase_date,
+            is_external=request.is_external,
+            asset_type=request.asset_type,
+            regions=request.regions,
+            sectors=request.sectors,
+            themes=request.themes,
+        )
+        entry = entry.model_copy(
+            update={"quantity": request.quantity, "purchase_date": request.purchase_date}
+        )
+
+    return entry
+
+
+@router.delete("/{symbol}", status_code=204)
+def remove_from_watchlist(
+    symbol: str,
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> None:
+    removed = repo.remove_from_watchlist(profile_id=profile_id, symbol=symbol)
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"{symbol} was not found on the watchlist.")

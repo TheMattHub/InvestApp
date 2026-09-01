@@ -1,0 +1,8 @@
+{
+  "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+  "1": {"cik_str": 789019, "ticker": "MSFT", "title": "MICROSOFT CORP"},
+  "2": {"cik_str": 1318605, "ticker": "TSLA", "title": "Tesla, Inc."},
+  "3": {"cik_str": 1288776, "ticker": "GOOGL", "title": "Alphabet Inc."},
+  "4": {"cik_str": 0, "ticker": "", "title": "Should Be Skipped"},
+  "5": {"cik_str": 999, "ticker": "TOOLONGTICKERXXXXXXXX", "title": "Also Skipped"}
+}

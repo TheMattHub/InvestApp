@@ -1,0 +1,243 @@
+"""Integration tests for API routers: watchlist, portfolio, config, data, alerts, profile."""
+import json
+import io
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from investapp.app import create_app
+from investapp.config import get_settings
+
+
+@pytest.fixture()
+def client(monkeypatch, tmp_path: Path) -> TestClient:
+    monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "api_test.db"))
+    monkeypatch.setenv("INVESTAPP_MARKET_PROVIDER", "demo")
+    get_settings.cache_clear()
+    yield TestClient(create_app())
+    get_settings.cache_clear()
+
+
+# ---------------------------------------------------------------------------
+# Profile API
+# ---------------------------------------------------------------------------
+
+def test_get_profile_returns_404_when_missing(client: TestClient) -> None:
+    response = client.get("/api/profile/default")
+    assert response.status_code == 404
+
+
+def test_save_and_get_profile(client: TestClient) -> None:
+    payload = {
+        "display_name": "Matteo",
+        "age_range": "35-44",
+        "country": "Italy",
+        "base_currency": "EUR",
+        "lump_sum_amount": 10000,
+        "monthly_budget": 500,
+        "risk_tolerance": "balanced",
+        "investment_horizon": "long",
+        "objectives": ["wealth_growth"],
+        "preferred_regions": ["Europe"],
+        "preferred_sectors": ["technology"],
+        "preferred_assets": ["etf", "stock"],
+        "excluded_sectors": [],
+        "notification_preferences": {},
+    }
+    put_resp = client.put("/api/profile/default", json=payload)
+    assert put_resp.status_code == 200
+
+    get_resp = client.get("/api/profile/default")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["profile"]["display_name"] == "Matteo"
+
+
+# ---------------------------------------------------------------------------
+# Watchlist API
+# ---------------------------------------------------------------------------
+
+def test_watchlist_empty_on_fresh_db(client: TestClient) -> None:
+    response = client.get("/api/watchlist/")
+    assert response.status_code == 200
+    assert response.json()["entries"] == []
+
+
+def test_add_to_watchlist(client: TestClient) -> None:
+    payload = {"symbol": "VWCE", "name": "Vanguard FTSE All-World", "asset_id": "VWCE.DE"}
+    response = client.post("/api/watchlist/", json=payload)
+    assert response.status_code == 201
+    assert response.json()["symbol"] == "VWCE"
+
+
+def test_add_duplicate_returns_409(client: TestClient) -> None:
+    payload = {"symbol": "VWCE", "name": "Vanguard FTSE All-World", "asset_id": "VWCE.DE"}
+    client.post("/api/watchlist/", json=payload)
+    response = client.post("/api/watchlist/", json=payload)
+    assert response.status_code == 409
+
+
+def test_remove_from_watchlist(client: TestClient) -> None:
+    client.post("/api/watchlist/", json={"symbol": "VWCE", "name": "Vanguard", "asset_id": "VWCE.DE"})
+    response = client.delete("/api/watchlist/VWCE")
+    assert response.status_code == 204
+
+    remaining = client.get("/api/watchlist/").json()["entries"]
+    assert remaining == []
+
+
+def test_remove_nonexistent_returns_404(client: TestClient) -> None:
+    response = client.delete("/api/watchlist/GHOST")
+    assert response.status_code == 404
+
+
+def test_add_holding_via_watchlist_api(client: TestClient) -> None:
+    payload = {
+        "symbol": "CSPX",
+        "name": "iShares Core S&P 500",
+        "asset_id": "CSPX.L",
+        "entry_price": 500.0,
+        "quantity": 10.0,
+        "is_external": True,
+        "asset_type": "etf",
+        "regions": ["United States"],
+        "sectors": ["diversified"],
+    }
+    response = client.post("/api/watchlist/", json=payload)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["symbol"] == "CSPX"
+    assert data["quantity"] == 10.0
+
+
+# ---------------------------------------------------------------------------
+# Portfolio API
+# ---------------------------------------------------------------------------
+
+def test_portfolio_summary_and_allocation_empty_then_with_holding(client: TestClient) -> None:
+    """Both /portfolio/summary and /portfolio/allocation reflect holdings state."""
+    # Empty state.
+    summary = client.get("/api/portfolio/summary").json()
+    assert summary["holdings_count"] == 0
+    assert summary["total_cost_basis"] == 0.0
+
+    allocation = client.get("/api/portfolio/allocation").json()
+    assert allocation["total_market_value"] == 0.0
+    assert allocation["by_asset_type"] == []
+
+    # Add a holding and re-check.
+    client.post("/api/watchlist/", json={
+        "symbol": "CSPX",
+        "name": "iShares Core S&P 500",
+        "asset_id": "CSPX.L",
+        "entry_price": 500.0,
+        "quantity": 5.0,
+        "is_external": True,
+        "asset_type": "etf",
+        "regions": ["United States"],
+        "sectors": ["diversified"],
+    })
+
+    summary = client.get("/api/portfolio/summary").json()
+    assert summary["holdings_count"] == 1
+    assert summary["total_cost_basis"] == pytest.approx(2500.0)
+
+    allocation = client.get("/api/portfolio/allocation").json()
+    assert any(b["label"] == "etf" for b in allocation["by_asset_type"])
+
+
+# ---------------------------------------------------------------------------
+# Config API
+# ---------------------------------------------------------------------------
+
+def test_get_config_returns_all_keys(client: TestClient) -> None:
+    response = client.get("/api/config/")
+    assert response.status_code == 200
+    config = response.json()
+    assert "market_provider" in config
+    assert "smtp_host" in config
+
+
+def test_save_config_and_read_back(client: TestClient) -> None:
+    client.post("/api/config/", json={"market_provider": "demo"})
+    response = client.get("/api/config/")
+    assert response.status_code == 200
+    assert response.json()["market_provider"] == "demo"
+
+
+def test_save_config_unknown_keys_ignored(client: TestClient) -> None:
+    response = client.post("/api/config/", json={"unknown_key": "value"})
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    # Unknown key should not appear in the config response.
+    config = client.get("/api/config/").json()
+    assert "unknown_key" not in config
+
+
+# ---------------------------------------------------------------------------
+# Data export / import API
+# ---------------------------------------------------------------------------
+
+def test_export_import_roundtrip(client: TestClient) -> None:
+    """Export returns valid JSON with the required envelope; re-importing it succeeds."""
+    client.post("/api/watchlist/", json={"symbol": "VWCE", "name": "Vanguard", "asset_id": "VWCE.DE"})
+
+    export_resp = client.get("/api/data/export")
+    assert export_resp.status_code == 200
+    assert export_resp.headers["content-type"].startswith("application/json")
+    data = export_resp.json()
+    assert "export_version" in data
+    assert "exported_at" in data
+
+    import_resp = client.post(
+        "/api/data/import",
+        files={"file": ("backup.json", io.BytesIO(export_resp.content), "application/json")},
+    )
+    assert import_resp.status_code == 200
+    assert import_resp.json()["ok"] is True
+
+
+def test_import_rejects_non_json_file(client: TestClient) -> None:
+    response = client.post(
+        "/api/data/import",
+        files={"file": ("backup.csv", io.BytesIO(b"col1,col2"), "text/csv")},
+    )
+    assert response.status_code == 400
+
+
+def test_import_rejects_wrong_version(client: TestClient) -> None:
+    payload = json.dumps({"export_version": "99", "exported_at": "2025-01-01T00:00:00"}).encode()
+    response = client.post(
+        "/api/data/import",
+        files={"file": ("backup.json", io.BytesIO(payload), "application/json")},
+    )
+    assert response.status_code == 400
+    assert "Unsupported" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Alerts API
+# ---------------------------------------------------------------------------
+
+def test_alerts_history_empty_on_fresh_db(client: TestClient) -> None:
+    response = client.get("/api/alerts/history")
+    assert response.status_code == 200
+    assert response.json()["alerts"] == []
+
+
+def test_digest_preview_returns_none_before_first_cycle(client: TestClient) -> None:
+    response = client.get("/api/alerts/digest-preview")
+    assert response.status_code == 200
+    # With no profile saved, digest should be None or empty.
+    data = response.json()
+    assert "digest" in data
+
+
+# ---------------------------------------------------------------------------
+# System / health
+# ---------------------------------------------------------------------------
+
+def test_health_returns_ok(client: TestClient) -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"

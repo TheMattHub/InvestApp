@@ -1,0 +1,71 @@
+import pytest
+from investapp.config import get_settings
+
+
+@pytest.fixture(autouse=True)
+def reset_settings_cache():
+    """Clear the settings LRU cache before and after every test so monkeypatched
+    env vars are always picked up cleanly by get_settings()."""
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_catalog_caches():
+    """Clear all lru_cache caches that are backed by the catalog or universe.
+
+    Without this, a test that seeds the DB would pollute the in-memory cache
+    seen by subsequent tests that expect a fresh (empty) catalog.
+    """
+    import investapp.catalog as _catalog
+    import investapp.services.portfolio as _portfolio
+    import investapp.services.isin_lookup as _isin
+    import investapp.services.universe_loader as _ul
+
+    _catalog._load_catalog_cached.cache_clear()
+    _catalog._load_active_cached.cache_clear()
+    _portfolio._catalog_index.cache_clear()
+    _portfolio._catalog_by_symbol.cache_clear()
+    _isin._catalog_by_isin.cache_clear()
+    _ul.UniverseLoader._cache = None
+    _ul.UniverseLoader._cache_signature = None
+
+    yield
+
+    _catalog._load_catalog_cached.cache_clear()
+    _catalog._load_active_cached.cache_clear()
+    _portfolio._catalog_index.cache_clear()
+    _portfolio._catalog_by_symbol.cache_clear()
+    _isin._catalog_by_isin.cache_clear()
+    _ul.UniverseLoader._cache = None
+    _ul.UniverseLoader._cache_signature = None
+
+
+@pytest.fixture(autouse=True)
+def _fast_test_defaults(request, monkeypatch):
+    """Speed-up defaults applied to every non-integration test.
+
+    The slow integration tests previously hit the real internet through three
+    paths: the live quote provider stack (Yahoo + Stooq + Twelve Data), the
+    FRED/ECB macro fetch, and the post-cycle Yahoo historical backfill thread.
+    With these three doors closed, the full suite drops from ~9 min to seconds.
+
+    Tests marked @pytest.mark.integration skip ALL stubs so they exercise the
+    real upstream APIs (and validate that those contracts still hold). Those
+    tests are excluded from the default `pytest` invocation via addopts in
+    pyproject.toml — run them explicitly with `pytest -m integration`.
+
+    Tests that exercise the stubbed paths intentionally (e.g. HistoryBackfillService
+    unit tests, prices_endpoint backfill tests) override what they need via
+    their own monkeypatch — pytest-local monkeypatch takes precedence.
+    """
+    if request.node.get_closest_marker("integration"):
+        return
+
+    monkeypatch.setenv("INVESTAPP_MARKET_PROVIDER", "demo")
+    monkeypatch.setenv("INVESTAPP_BACKFILL_ENABLED", "0")
+    from investapp.services import macro as _macro
+    from investapp.services import news as _news
+    monkeypatch.setattr(_macro.MacroService, "get_context", lambda self: [])
+    monkeypatch.setattr(_news.NewsService, "fetch_all", lambda self, symbols: [])

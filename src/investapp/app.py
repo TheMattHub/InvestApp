@@ -1,0 +1,215 @@
+import base64
+import secrets
+import threading
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from fastapi import FastAPI
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+
+from investapp.config import get_settings
+from investapp.routers.alerts import router as alerts_router
+from investapp.routers.config import router as config_router
+from investapp.routers.data import router as data_router
+from investapp.routers.health import router as health_router
+from investapp.routers.news import router as news_router
+from investapp.routers.portfolio import router as portfolio_router
+from investapp.routers.prices import router as prices_router
+from investapp.routers.profile import router as profile_router
+from investapp.routers.recommendations import router as recommendations_router
+from investapp.routers.system import router as system_router
+from investapp.routers.ui import router as ui_router
+from investapp.routers.universe import router as universe_router
+from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
+from investapp.routers.watchlist import router as watchlist_router
+from investapp.services.runtime import MonitoringWorkflow
+from investapp.services.scout import AlphaVantageScoutService
+from investapp.storage import init_db
+
+
+class _BasicAuthMiddleware(BaseHTTPMiddleware):
+    """HTTP Basic Auth gate. Bypassed when credentials are not configured (local dev)."""
+
+    _PUBLIC_PATHS = {"/health"}
+
+    def __init__(self, app, username: str, password: str) -> None:
+        super().__init__(app)
+        self._username = username
+        self._password = password
+        self._enabled = bool(username and password)
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        if not self._enabled or request.url.path in self._PUBLIC_PATHS:
+            return await call_next(request)
+
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Basic "):
+            try:
+                decoded = base64.b64decode(auth[6:]).decode("utf-8")
+                user, _, pwd = decoded.partition(":")
+                user_ok = secrets.compare_digest(user, self._username)
+                pass_ok = secrets.compare_digest(pwd, self._password)
+                if user_ok and pass_ok:
+                    return await call_next(request)
+            except Exception:
+                pass
+
+        return Response(
+            "Authentication required",
+            status_code=401,
+            headers={"WWW-Authenticate": 'Basic realm="InvestApp"'},
+        )
+
+
+def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
+    settings = get_settings()
+    scheduler = BackgroundScheduler(timezone=settings.timezone)
+    scheduler.add_job(
+        workflow.run_monitoring_cycle,
+        trigger="interval",
+        minutes=settings.monitor_interval_minutes,
+        id="monitoring_cycle",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.run_daily_digest_delivery,
+        trigger="cron",
+        hour=settings.digest_hour,
+        minute=0,
+        id="daily_digest",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.run_monitoring_spotlight_delivery,
+        trigger="cron",
+        hour=9,
+        minute=0,
+        id="monitoring_spotlight",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.recompute_active_universe,
+        trigger="cron",
+        hour=6,
+        minute=0,
+        id="recompute_active_universe",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.refresh_warm_tier,
+        trigger="cron",
+        hour=4,
+        minute=0,
+        id="refresh_warm_tier",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.refresh_cold_tier,
+        trigger="cron",
+        day_of_week="sun",
+        hour=3,
+        minute=0,
+        id="refresh_cold_tier",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.run_catalog_build,
+        trigger="cron",
+        day_of_week="sat",
+        hour=2,
+        minute=0,
+        id="build_catalog",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        workflow.run_catalog_verify,
+        trigger="interval",
+        hours=2,
+        id="verify_catalog",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scout = AlphaVantageScoutService()
+    scheduler.add_job(
+        scout.run_scout,
+        trigger="cron",
+        hour=7,
+        minute=0,
+        id="daily_scout",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    return scheduler
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    workflow = MonitoringWorkflow()
+    scheduler = _build_scheduler(workflow)
+    scheduler.start()
+    # Run first monitoring cycle in background so the server is ready immediately.
+    threading.Thread(target=workflow.run_monitoring_cycle, daemon=True, name="startup-cycle").start()
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    init_db()
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description="Personal finance monitoring and recommendation scaffold.",
+        lifespan=_lifespan,
+    )
+    app.add_middleware(
+        _BasicAuthMiddleware,
+        username=settings.auth_username,
+        password=settings.auth_password,
+    )
+    app.include_router(ui_router)
+    app.include_router(health_router)
+    app.include_router(news_router)
+    app.include_router(config_router)
+    app.include_router(profile_router)
+    app.include_router(recommendations_router)
+    app.include_router(alerts_router)
+    app.include_router(system_router)
+    app.include_router(watchlist_router)
+    app.include_router(portfolio_router)
+    app.include_router(virtual_portfolios_router)
+    app.include_router(data_router)
+    app.include_router(universe_router)
+    app.include_router(prices_router)
+
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    import uvicorn
+    _s = get_settings()
+    uvicorn.run(app, host=_s.web_host, port=_s.web_port)

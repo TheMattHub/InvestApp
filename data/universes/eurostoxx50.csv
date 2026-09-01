@@ -1,0 +1,5 @@
+symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_currency,supported_platforms,notes
+ABI.BR,Anheuser-Busch InBev,stock,Europe,diversified,growth,,,,EUR,,
+ARGX.BR,Argenx,stock,Europe,diversified,growth,,,,EUR,,
+NDA-FI.HE,Nordea,stock,Europe,diversified,growth,,,,,,
+VOW.DE,Volkswagen Group,stock,Europe,diversified,growth,,,,EUR,,

@@ -1,0 +1,713 @@
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class TradingStyle(str, Enum):
+    long_term_investor = "long_term_investor"
+    active_trader = "active_trader"
+
+
+class RiskTolerance(str, Enum):
+    conservative = "conservative"
+    balanced = "balanced"
+    growth = "growth"
+    aggressive = "aggressive"
+
+
+class InvestmentHorizon(str, Enum):
+    short = "short"
+    medium = "medium"
+    long = "long"
+
+
+class InvestmentObjective(str, Enum):
+    wealth_growth = "wealth_growth"
+    income = "income"
+    capital_preservation = "capital_preservation"
+    diversification = "diversification"
+    inflation_protection = "inflation_protection"
+
+
+class ExperienceLevel(str, Enum):
+    beginner = "beginner"
+    intermediate = "intermediate"
+    advanced = "advanced"
+
+
+class IncomeStability(str, Enum):
+    variable = "variable"
+    stable = "stable"
+    very_stable = "very_stable"
+
+
+class LiquidityNeed(str, Enum):
+    high = "high"
+    medium = "medium"
+    low = "low"
+
+
+class NotificationChannel(str, Enum):
+    email = "email"
+    telegram = "telegram"
+
+
+class PlatformAvailability(BaseModel):
+    status: str
+    label: str
+    matched_platforms: list[str] = Field(default_factory=list)
+    supported_platforms: list[str] = Field(default_factory=list)
+
+
+class SuitabilityProfile(BaseModel):
+    investing_experience: ExperienceLevel = ExperienceLevel.intermediate
+    income_stability: IncomeStability = IncomeStability.stable
+    emergency_fund_months: int = Field(default=6, ge=0, le=36)
+    liquidity_need: LiquidityNeed = LiquidityNeed.medium
+    max_drawdown_comfort: int = Field(default=25, ge=0, le=100)
+    needs_portfolio_income: bool = False
+
+
+class NotificationPreferences(BaseModel):
+    email_enabled: bool = False
+    email_address: str | None = None
+    telegram_enabled: bool = False
+    telegram_chat_id: str | None = None
+    daily_digest_enabled: bool = True
+    instant_alerts_enabled: bool = True
+
+
+class UserProfile(BaseModel):
+    display_name: str = Field(..., min_length=1)
+    age_range: str = Field(..., min_length=2)
+    country: str = "Italy"
+    base_currency: str = "EUR"
+    trading_style: TradingStyle = TradingStyle.long_term_investor
+    lump_sum_amount: float = Field(default=0.0, ge=0)
+    monthly_budget: float = Field(default=0.0, ge=0)
+    risk_tolerance: RiskTolerance
+    investment_horizon: InvestmentHorizon
+    objectives: list[InvestmentObjective] = Field(default_factory=list)
+    preferred_regions: list[str] = Field(default_factory=list)
+    preferred_sectors: list[str] = Field(default_factory=list)
+    excluded_sectors: list[str] = Field(default_factory=list)
+    preferred_assets: list[str] = Field(
+        default_factory=lambda: ["etf", "stock", "bond", "index"]
+    )
+    trading_platforms: list[str] = Field(default_factory=list)
+    max_ter_pct: float | None = None  # Hard cap on TER; None = no filter
+    dividend_preference: bool = False
+    esg_preference: bool = False
+    suitability_profile: SuitabilityProfile = Field(default_factory=SuitabilityProfile)
+    notification_preferences: NotificationPreferences = Field(
+        default_factory=NotificationPreferences
+    )
+
+
+class AllocationSlice(BaseModel):
+    sleeve: str
+    target_weight: int = Field(..., ge=0, le=100)
+    rationale: str
+
+
+class SuitabilityAssessment(BaseModel):
+    risk_capacity_score: int = Field(..., ge=0, le=100)
+    recommended_risk_tolerance: RiskTolerance
+    liquidity_posture: str
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProfileFitSummary(BaseModel):
+    investor_style: str
+    suitability_assessment: SuitabilityAssessment
+    core_allocations: list[AllocationSlice]
+    satellite_allocations: list[AllocationSlice]
+    watchlist_themes: list[str]
+    recommended_channels: list[str]
+
+
+class NewsItem(BaseModel):
+    title: str
+    summary: str
+    url: str
+    published_at: str
+    symbols: list[str] = Field(default_factory=list)
+    sentiment: str = "neutral"  # "positive", "negative", "neutral"
+    source: str = "yahoo_rss"
+
+
+class NewsCategory(BaseModel):
+    id: str
+    label: str
+    icon: str
+    items: list[NewsItem]
+
+
+class CategorizedNewsResponse(BaseModel):
+    categories: list[NewsCategory]
+    generated_at: str
+    total_count: int
+
+
+class AssetCandidate(BaseModel):
+    asset_id: str
+    symbol: str
+    name: str
+    asset_type: str
+    regions: list[str]
+    sectors: list[str]
+    risk_level: RiskTolerance
+    themes: list[str] = Field(default_factory=list)
+    notes: str
+    isin: str | None = None
+    ter_pct: float | None = None  # Total Expense Ratio in percent (e.g. 0.07 = 0.07%)
+    latest_price: float | None = None
+    price_currency: str | None = None
+    price_change_percent: float | None = None
+    data_source: str = "demo"
+    supported_platforms: list[str] = Field(default_factory=list)
+    asset_categories: list[str] = Field(default_factory=list)
+
+
+class ProviderStatus(BaseModel):
+    provider_name: str
+    quote_source: str
+    screening_source: str
+    mode: str
+    fallback_used: bool = False
+    notes: list[str] = Field(default_factory=list)
+    consistency_issues: list[str] = Field(default_factory=list)
+    active_sources: list[str] = Field(default_factory=list)
+
+
+class MacroDataPoint(BaseModel):
+    name: str
+    value: str
+    date: str
+    unit: str
+    source: str
+
+
+class MarketMover(BaseModel):
+    symbol: str
+    name: str
+    move_percent: float
+    direction: str
+
+
+class DiscoverySummary(BaseModel):
+    provider_status: ProviderStatus
+    universe_size: int = Field(..., ge=0)
+    screened_count: int = Field(..., ge=0)
+    quote_coverage_count: int = Field(..., ge=0)
+    top_movers: list[MarketMover] = Field(default_factory=list)
+    candidates: list[AssetCandidate] = Field(default_factory=list)
+    macro_context: list[MacroDataPoint] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Trend & value cycle
+# ---------------------------------------------------------------------------
+
+
+class TrendSignal(str, Enum):
+    buy_now    = "buy_now"     # near cycle low, not in confirmed downtrend
+    watch_wait = "watch_wait"  # near cycle high, or falling knife
+    neutral    = "neutral"     # insufficient data or no strong signal
+
+
+class TrendContext(BaseModel):
+    symbol: str
+    days_of_data: int
+    position_in_cycle: float | None = None  # 0.0 = at 20-day low, 1.0 = at 20-day high
+    position_label: str = "unknown"         # near_low/below_mid/mid_range/above_mid/near_high/unknown
+    trend: str = "unknown"                  # uptrend/downtrend/sideways/unknown
+    short_momentum: float | None = None     # 5-day price change %
+    volatility_pct: float | None = None     # coefficient of variation: std_dev/mean * 100
+    signal: TrendSignal = TrendSignal.neutral
+    signal_reason: str = ""
+
+
+class InvestmentStrategySignal(str, Enum):
+    lump_sum = "lump_sum"
+    pac      = "pac"
+    hybrid   = "hybrid"
+    wait     = "wait"
+
+
+class InvestmentStrategy(BaseModel):
+    signal: InvestmentStrategySignal
+    rationale: str
+    suggested_lump_sum_pct: float | None = None  # for hybrid: % of lump_sum to deploy now
+
+
+class Recommendation(BaseModel):
+    candidate: AssetCandidate
+    match_score: int = Field(..., ge=0, le=100)
+    portfolio_role: str
+    reasons: list[str]
+    platform_availability: PlatformAvailability | None = None
+    trend_context: TrendContext | None = None
+    investment_strategy: InvestmentStrategy | None = None
+
+
+class RecommendationPreviewResponse(BaseModel):
+    profile_summary: ProfileFitSummary
+    recommendations: list[Recommendation]
+
+
+class MonitoringBoardEntry(BaseModel):
+    overall_rank: int = Field(..., ge=1)
+    category_rank: int = Field(..., ge=1)
+    asset_type: str
+    category_label: str
+    recommendation: Recommendation
+
+
+class MonitoringCategory(BaseModel):
+    asset_type: str
+    category_label: str
+    entries: list[MonitoringBoardEntry] = Field(default_factory=list)
+
+
+class MonitoringBoard(BaseModel):
+    generated_at: str
+    provider_status: ProviderStatus
+    overall: list[MonitoringBoardEntry] = Field(default_factory=list)
+    categories: list[MonitoringCategory] = Field(default_factory=list)
+
+
+class MonitoringBoardResponse(BaseModel):
+    board: MonitoringBoard
+
+
+class AlertPreview(BaseModel):
+    title: str
+    severity: str
+    message: str
+    channels: list[str]
+
+
+class AlertPreviewResponse(BaseModel):
+    alerts: list[AlertPreview]
+
+
+class SavedProfileResponse(BaseModel):
+    profile_id: str
+    updated_at: str
+    profile: UserProfile
+    fit_summary: ProfileFitSummary
+
+
+class RecommendationSnapshot(BaseModel):
+    snapshot_id: int
+    profile_id: str
+    created_at: str
+    profile_summary: ProfileFitSummary
+    recommendations: list[Recommendation]
+
+
+class LatestRecommendationResponse(BaseModel):
+    snapshot: RecommendationSnapshot | None = None
+
+
+class StoredAlert(BaseModel):
+    alert_id: int
+    dedupe_key: str
+    profile_id: str
+    created_at: str
+    title: str
+    severity: str
+    message: str
+    channels: list[str]
+
+
+class AlertHistoryResponse(BaseModel):
+    alerts: list[StoredAlert]
+
+
+class NotificationDigestItem(BaseModel):
+    label: str
+    detail: str
+
+
+class NotificationDigest(BaseModel):
+    profile_id: str
+    generated_at: str
+    subject: str
+    summary: str
+    highlights: list[NotificationDigestItem]
+    monitoring_board: MonitoringBoard | None = None
+    recommendation_count: int
+    alert_count: int
+    market_headlines: list[str] = Field(default_factory=list)
+
+
+class NotificationPreviewResponse(BaseModel):
+    digest: NotificationDigest
+
+
+class MonitoringSpotlight(BaseModel):
+    profile_id: str
+    generated_at: str
+    title: str
+    body: str
+    symbol: str
+    provider_link: str
+    category_label: str
+    overall_rank: int = Field(..., ge=1)
+    news_headline: str | None = None
+
+
+class MonitoringSpotlightResponse(BaseModel):
+    spotlight: MonitoringSpotlight | None = None
+
+
+class NotificationDeliveryRecord(BaseModel):
+    delivery_id: int
+    profile_id: str
+    created_at: str
+    channel: str
+    delivery_kind: str
+    recipient: str
+    status: str
+    subject: str
+    body: str
+    error_message: str | None = None
+
+
+class NotificationHistoryResponse(BaseModel):
+    deliveries: list[NotificationDeliveryRecord]
+
+
+class NotificationSetupItem(BaseModel):
+    channel: str
+    status: str
+    title: str
+    detail: str
+
+
+class NotificationSetupResponse(BaseModel):
+    items: list[NotificationSetupItem]
+
+
+class MonitoringCycleResult(BaseModel):
+    status: str
+    profile_id: str
+    message: str
+    snapshot_id: int | None = None
+    recommendations_count: int = 0
+    alerts_created: int = 0
+    alerts_suppressed: int = 0
+    provider_status: ProviderStatus | None = None
+
+
+class JobRunRecord(BaseModel):
+    job_run_id: int
+    job_name: str
+    started_at: str
+    finished_at: str | None = None
+    status: str
+    result: dict[str, Any] = Field(default_factory=dict)
+    error_message: str | None = None
+
+
+class JobHistoryResponse(BaseModel):
+    jobs: list[JobRunRecord]
+
+
+class DigestDeliveryResult(BaseModel):
+    status: str
+    profile_id: str
+    message: str
+    deliveries_created: int = 0
+    deliveries_sent: int = 0
+    deliveries_skipped: int = 0
+
+
+class SpotlightDeliveryResult(BaseModel):
+    status: str
+    profile_id: str
+    message: str
+    delivery_created: bool = False
+    delivery_sent: bool = False
+
+
+class SystemStatusResponse(BaseModel):
+    app_name: str
+    environment: str
+    database_path: str
+    monitor_interval_minutes: int
+    has_saved_profile: bool
+    provider_status: ProviderStatus
+    last_job_run: JobRunRecord | None = None
+    recent_alert_count: int = 0
+
+
+class WatchlistEntry(BaseModel):
+    entry_id: int
+    profile_id: str
+    symbol: str
+    asset_id: str
+    name: str
+    entry_price: float | None = None
+    price_currency: str | None = None
+    notes: str = ""
+    added_at: str
+    quantity: float | None = None
+    purchase_date: str | None = None
+
+
+class WatchlistResponse(BaseModel):
+    entries: list[WatchlistEntry]
+
+
+class WatchlistAddRequest(BaseModel):
+    symbol: str
+    asset_id: str = ""
+    name: str
+    entry_price: float | None = None
+    price_currency: str | None = None
+    notes: str = ""
+    quantity: float | None = None
+    purchase_date: str | None = None
+    is_external: bool = False
+    asset_type: str = ""
+    regions: list[str] = Field(default_factory=list)
+    sectors: list[str] = Field(default_factory=list)
+    themes: list[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# ISIN lookup
+# ---------------------------------------------------------------------------
+
+
+class IsinLookupResult(BaseModel):
+    isin: str
+    found: bool
+    source: str  # "catalog", "openfigi", "not_found"
+    symbol: str | None = None
+    name: str | None = None
+    asset_type: str | None = None
+    regions: list[str] = Field(default_factory=list)
+    sectors: list[str] = Field(default_factory=list)
+    themes: list[str] = Field(default_factory=list)
+    price_currency: str | None = None
+    confidence: str = "low"  # "high" (catalog), "medium" (openfigi), "low" (unknown)
+    notes: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Portfolio holdings
+# ---------------------------------------------------------------------------
+
+
+class HoldingMetadata(BaseModel):
+    entry_id: int
+    quantity: float
+    purchase_date: str | None = None
+    is_external: bool = False
+    asset_type: str = ""
+    regions: list[str] = Field(default_factory=list)
+    sectors: list[str] = Field(default_factory=list)
+    themes: list[str] = Field(default_factory=list)
+
+
+class EnrichedHolding(BaseModel):
+    entry_id: int
+    profile_id: str
+    symbol: str
+    asset_id: str
+    name: str
+    entry_price: float | None
+    price_currency: str | None
+    notes: str
+    added_at: str
+    quantity: float
+    purchase_date: str | None
+    is_external: bool
+    asset_type: str
+    regions: list[str]
+    sectors: list[str]
+    themes: list[str]
+    risk_level: str = ""
+    current_price: float | None = None
+    current_value: float | None = None
+    cost_basis: float | None = None
+    unrealized_pnl: float | None = None
+    unrealized_pnl_pct: float | None = None
+
+
+class PortfolioSummary(BaseModel):
+    profile_id: str
+    generated_at: str
+    holdings_count: int
+    holdings_with_quantity: int
+    total_cost_basis: float
+    total_current_value: float
+    total_unrealized_pnl: float
+    total_unrealized_pnl_pct: float
+    holdings: list[EnrichedHolding]
+    price_data_coverage: int
+
+
+# ---------------------------------------------------------------------------
+# Allocation dashboard
+# ---------------------------------------------------------------------------
+
+
+class AllocationBucket(BaseModel):
+    label: str
+    allocation_pct: float
+    market_value: float
+    cost_basis: float
+    holdings_count: int
+
+
+class AllocationBreakdown(BaseModel):
+    profile_id: str
+    generated_at: str
+    total_market_value: float
+    by_asset_type: list[AllocationBucket]
+    by_region: list[AllocationBucket]
+    by_sector: list[AllocationBucket]
+    by_theme: list[AllocationBucket]
+    by_risk_level: list[AllocationBucket]
+
+
+# ---------------------------------------------------------------------------
+# Allocation-aware recommendation context
+# ---------------------------------------------------------------------------
+
+
+class PortfolioAllocationContext(BaseModel):
+    total_value: float
+    region_weights: dict[str, float] = Field(default_factory=dict)
+    sector_weights: dict[str, float] = Field(default_factory=dict)
+    asset_type_weights: dict[str, float] = Field(default_factory=dict)
+    theme_weights: dict[str, float] = Field(default_factory=dict)
+    overweight_threshold_region: float = 40.0
+    overweight_threshold_asset_type: float = 50.0
+    underweight_threshold: float = 10.0
+
+
+# ---------------------------------------------------------------------------
+# Virtual portfolios
+# ---------------------------------------------------------------------------
+
+
+class VirtualPortfolio(BaseModel):
+    portfolio_id: int
+    profile_id: str
+    name: str
+    description: str
+    created_at: str
+    is_active: bool
+    strategy_notes: str
+
+
+class VirtualPortfolioCreateRequest(BaseModel):
+    name: str
+    description: str = ""
+    strategy_notes: str = ""
+
+
+class VirtualHolding(BaseModel):
+    holding_id: int
+    portfolio_id: int
+    symbol: str
+    name: str
+    asset_type: str
+    regions: list[str]
+    sectors: list[str]
+    themes: list[str]
+    quantity: float
+    entry_price: float
+    entry_date: str | None
+    currency: str
+
+
+class VirtualHoldingAddRequest(BaseModel):
+    symbol: str
+    name: str
+    asset_type: str
+    regions: list[str] = Field(default_factory=list)
+    sectors: list[str] = Field(default_factory=list)
+    themes: list[str] = Field(default_factory=list)
+    quantity: float
+    entry_price: float
+    entry_date: str | None = None
+    currency: str = "USD"
+
+
+class VirtualHoldingUpdateRequest(BaseModel):
+    name: str | None = None
+    quantity: float | None = None
+    entry_price: float | None = None
+    entry_date: str | None = None
+    currency: str | None = None
+    regions: list[str] | None = None
+    sectors: list[str] | None = None
+    themes: list[str] | None = None
+
+
+class VirtualPortfolioWithHoldings(BaseModel):
+    portfolio: VirtualPortfolio
+    holdings: list[VirtualHolding]
+
+
+class CloneFromRealRequest(BaseModel):
+    name: str
+    description: str = ""
+    strategy_notes: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Historical simulation
+# ---------------------------------------------------------------------------
+
+
+class SimulationDataPoint(BaseModel):
+    date: str
+    portfolio_value: float
+    cost_basis: float
+    total_return_pct: float
+
+
+class SimulationResult(BaseModel):
+    portfolio_id: int | None
+    portfolio_name: str
+    start_date: str
+    end_date: str
+    initial_cost_basis: float
+    final_value: float
+    total_return_pct: float
+    data_points: list[SimulationDataPoint]
+    missing_price_symbols: list[str]
+    data_source_notes: list[str]
+
+
+class WhatIfRequest(BaseModel):
+    name: str = "What-If Scenario"
+    assets: list[VirtualHoldingAddRequest]
+    start_date: str
+    end_date: str | None = None
+
+
+class AssetPriceSnapshot(BaseModel):
+    snapshot_id: int
+    symbol: str
+    recorded_at: str
+    price: float
+    price_currency: str
+    change_percent: float | None = None
+    data_source: str
+
+
+class TestNotificationResult(BaseModel):
+    channel: str
+    status: str
+    message: str
+    error: str | None = None

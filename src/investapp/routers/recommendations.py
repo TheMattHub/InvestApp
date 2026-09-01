@@ -1,0 +1,89 @@
+from fastapi import APIRouter
+
+from investapp.models import (
+    LatestRecommendationResponse,
+    MonitoringBoardResponse,
+    RecommendationPreviewResponse,
+    UserProfile,
+)
+from investapp.services.discovery import DiscoveryService
+from investapp.services.monitoring_board import MonitoringBoardService
+from investapp.services.portfolio import PortfolioService
+from investapp.services.profile import ProfileService
+from investapp.services.recommendations import RecommendationService
+from investapp.services.trend import TrendAnalyzer
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
+
+router = APIRouter(prefix="/api/recommendations", tags=["recommendations"])
+discovery_service = DiscoveryService()
+profile_service = ProfileService()
+recommendation_service = RecommendationService()
+portfolio_service = PortfolioService()
+monitoring_board_service = MonitoringBoardService()
+trend_analyzer = TrendAnalyzer()
+repository = AppRepository()
+
+
+@router.post("/preview", response_model=RecommendationPreviewResponse)
+def recommendation_preview(
+    profile: UserProfile,
+    include_portfolio_context: bool = False,
+    profile_id: str = DEFAULT_PROFILE_ID,
+) -> RecommendationPreviewResponse:
+    profile_summary = profile_service.summarize_fit(profile)
+    candidates = discovery_service.list_candidates(profile=profile)
+
+    portfolio_context = None
+    if include_portfolio_context:
+        try:
+            repo = AppRepository()
+            portfolio_context = portfolio_service.build_allocation_context(profile_id, repo)
+            if portfolio_context.total_value == 0:
+                portfolio_context = None
+        except Exception:
+            portfolio_context = None
+
+    trend_contexts = None
+    try:
+        repo = AppRepository()
+        all_trend = trend_analyzer.analyze_all(
+            [c.symbol for c in candidates],
+            repo,
+            trading_style=profile.trading_style,
+        )
+        if any(tc.days_of_data >= 5 for tc in all_trend.values()):
+            trend_contexts = all_trend
+    except Exception:
+        pass
+
+    recommendations = recommendation_service.build_recommendations(
+        profile=profile,
+        profile_summary=profile_summary,
+        candidates=candidates,
+        portfolio_context=portfolio_context,
+        trend_contexts=trend_contexts,
+    )
+
+    return RecommendationPreviewResponse(
+        profile_summary=profile_summary,
+        recommendations=recommendations,
+    )
+
+
+@router.get("/latest", response_model=LatestRecommendationResponse)
+def latest_recommendation_snapshot() -> LatestRecommendationResponse:
+    return LatestRecommendationResponse(snapshot=repository.get_latest_snapshot())
+
+
+@router.get("/board", response_model=MonitoringBoardResponse)
+def recommendation_board() -> MonitoringBoardResponse:
+    stored_profile = repository.get_profile()
+    profile = stored_profile[0] if stored_profile is not None else profile_service.default_profile()
+    profile_summary = profile_service.summarize_fit(profile)
+    discovery_summary = discovery_service.get_summary(profile=profile)
+    board = monitoring_board_service.build_board(
+        profile=profile,
+        profile_summary=profile_summary,
+        discovery_summary=discovery_summary,
+    )
+    return MonitoringBoardResponse(board=board)

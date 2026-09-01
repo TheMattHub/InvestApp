@@ -1,0 +1,113 @@
+import json
+from typing import Annotated
+
+from fastapi import APIRouter, Body, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse, Response
+
+from investapp.services.git_backup import get_git_backup_service
+from investapp.storage import AppRepository
+
+router = APIRouter(prefix="/api/data", tags=["data"])
+_repository = AppRepository()
+
+_SUPPORTED_VERSION = "2"
+
+
+# ── Local file export / import ────────────────────────────────────────
+
+@router.get("/export")
+def export_data() -> Response:
+    payload = _repository.export_data()
+    filename = f"investapp-backup-{payload['exported_at'][:10]}.json"
+    return Response(
+        content=json.dumps(payload, indent=2, ensure_ascii=True),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/import")
+async def import_data(file: UploadFile = File(...)) -> JSONResponse:
+    if not file.filename or not file.filename.endswith(".json"):
+        raise HTTPException(status_code=400, detail="Upload a .json backup file.")
+
+    raw = await file.read()
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Backup file must be a JSON object.")
+
+    version = str(data.get("export_version", ""))
+    if version != _SUPPORTED_VERSION:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported backup version '{version}'. Expected '{_SUPPORTED_VERSION}'.",
+        )
+
+    counts = _repository.import_data(data)
+    return JSONResponse({"ok": True, "imported": counts})
+
+
+# ── GitHub backup ─────────────────────────────────────────────────────
+
+def _require_git():
+    svc = get_git_backup_service()
+    if not svc.is_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="Git backup not configured. Set INVESTAPP_GITHUB_TOKEN and INVESTAPP_GITHUB_REPO in .env.",
+        )
+    return svc
+
+
+@router.post("/git-export")
+def git_export() -> JSONResponse:
+    svc = _require_git()
+    try:
+        data = _repository.export_data()
+        commit_url = svc.push(data)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub error: {exc}") from exc
+    return JSONResponse({"ok": True, "commit_url": commit_url, "username": svc.username})
+
+
+@router.get("/git-backups")
+def git_list_backups(username: str | None = None) -> JSONResponse:
+    svc = _require_git()
+    try:
+        usernames = svc.list_usernames()
+        files = svc.list_backups(username) if username else []
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub error: {exc}") from exc
+    return JSONResponse({
+        "usernames": usernames,
+        "files": files,
+        "current_username": svc.username,
+    })
+
+
+@router.post("/git-import")
+def git_import(
+    username: Annotated[str, Body()],
+    filename: Annotated[str, Body()],
+) -> JSONResponse:
+    svc = _require_git()
+    if not username or not filename:
+        raise HTTPException(status_code=400, detail="username and filename are required.")
+    try:
+        data = svc.pull(username, filename)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub error: {exc}") from exc
+
+    version = str(data.get("export_version", ""))
+    if version != _SUPPORTED_VERSION:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported backup version '{version}'.",
+        )
+
+    counts = _repository.import_data(data)
+    return JSONResponse({"ok": True, "imported": counts})

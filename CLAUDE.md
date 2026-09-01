@@ -1,0 +1,221 @@
+# InvestApp — Claude Context
+
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**157 tests**).
+
+---
+
+## Architecture (`src/investapp/`)
+
+- `app.py` — FastAPI app, routers, APScheduler jobs
+- `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT`
+- `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
+- `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
+- `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`.
+- `services/universe_loader.py` — reads `data/universes/*.csv`, thread-safe; `_slugify(symbol) = re.sub(r"[^a-z0-9]+", "-", symbol.lower())`
+- `services/providers.py` — `YahooBatchedQuoteProvider` (100/batch, 4 workers), `YahooQuoteProvider`, `ScreeningEngine`, `_CANDIDATE_LIMIT=400`
+- `services/recommendations.py` — `_score_candidate()` (Scoring table below)
+- `services/discovery.py` — `DiscoveryService.get_summary(profile, *, live_tiers, repo)`
+- `services/runtime.py` — monitoring cycle, tier refresh, catalog build/verify, `recompute_active_universe()`
+- `services/trend.py` — `analyze_all()` bulk history + per-symbol analysis
+- `services/history_backfill.py` — `HistoryBackfillService.backfill_symbols(symbols, years=10, max_workers=4)` daemon-thread post-monitoring. Env: `INVESTAPP_BACKFILL_ENABLED=1`, `_TOP_N=400`, `_YEARS=10`, `_MAX_WORKERS=4`.
+- `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`
+- `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
+- `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
+- `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
+- `routers/system.py` — `/catalog-status`, `/initialize-catalog`
+- `templates/index.html` — single-page Jinja2 (~4500 lines)
+
+---
+
+## Dynamic Universe (3-layer)
+
+```
+CATALOG (~11k, FTS-searchable)
+  tables: asset_catalog, asset_index_memberships, asset_catalog_fts (FTS5 over symbol/name/isin)
+  sources: curated CSVs (verified) + Wikipedia + SEC EDGAR (unverified until quote confirmed)
+ACTIVE UNIVERSE (~1304, priced; budget=2500, recomputed daily 06:00)
+TIERS (cost partition)
+  hot  (~500)  → live fetch every 30-min cycle
+  warm (~1500) → daily 04:00 refresh; cached for hot cycles
+  cold (rest)  → weekly Sun 03:00
+```
+
+`data_quality`: `unverified` → `verified` (1st successful Yahoo quote) or `dead` (3 failures; hidden from search). Source priority: curated > wikipedia > sec_edgar (lower never overwrites higher).
+
+### Repository methods (storage.py)
+
+- `bulk_upsert_catalog(entries)` — batched UPSERT. **Pitfall**: `asset_id=_slugify(symbol)` must be unique. `BT-A.L` and `BT.A.L` both slugify to `bt-a-l` → UNIQUE constraint. Dedup CSVs first; `BT-A.L` lives in `europe_blue_chips.csv` (`ftse100.csv` excludes it).
+- `search_catalog(q, index_code=None, asset_type=None, region=None, sector=None, limit=50, verified_only=True)` — additive filters; `region`/`sector` use `LIKE %x%` on `regions_json`/`sectors_json`; returns dicts incl. `active`, `tier`, `index_memberships`, `regions`, `sectors`, `latest_price`; active rows ordered first
+- `list_index_codes_with_counts()`, `catalog_searchable_count()`, `catalog_type_counts()`, `catalog_region_counts(regions)`, `catalog_size() → (verified, active)`
+- `mark_catalog_verified|viewed(symbol)`, `set_catalog_active_tier(symbol, tier)`
+- `load_active_catalog(tier=None)`, `load_full_catalog()` → `list[AssetCandidate]` (neither carries `index_memberships`)
+- `get_symbol_tiers(symbols)`, `get_latest_price_snapshots_as_dicts(symbols)`
+- `bulk_set_catalog_tier({symbol: tier})`, `reset_catalog_all_tiers()`
+- `get_symbols_to_verify(limit, cooldown_days)`, `mark_verification_attempt_failed(symbol)`
+- `get_curated_symbols()`, `get_recently_viewed_symbols(days=30)`, `get_verified_index_members(limit)`
+
+### `recompute_active_universe()` priority
+
+1. Curated → 2. Watchlist → 3. Profile-matched verified (iterates `load_full_catalog()`) → 4. Recently viewed (30d) → 5. `get_verified_index_members(limit=remaining*2)`. Then hot/warm/cold tier assignment + LRU cache clear.
+
+### Tiered screening
+
+`ScreeningEngine.build_summary(stack, profile, *, repo=None, live_tiers=None)`. `_load_quotes()` partitions by `repo.get_symbol_tiers()`: live tiers hit Yahoo; cached read DB and wrap as `QuoteSnapshot(source="db_cache")`. Monitoring cycle passes `live_tiers={"hot"}`; warm/cold crons their own tier.
+
+### Cron jobs (app.py)
+
+| Job | Schedule |
+|---|---|
+| `recompute_active_universe` | daily 06:00 |
+| `refresh_warm_tier` | daily 04:00 |
+| `refresh_cold_tier` | Sunday 03:00 |
+| `build_catalog` | Saturday 02:00 |
+| `verify_catalog` | every 2h |
+
+### Scripts (`scripts/`)
+
+- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `SX5E.L`, `EXW1.DE`, `CS51.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `LCJG.L`, `MEUD.PA`, `XESC.DE`)
+- `scrape_wikipedia_indices.py` — `fetch_all_indices()` collects all wikitables, selects via `_select_constituents_table` + `_col_idx`. Covers FTSE_MIB / FTSE_100 / DAX / CAC_40 / AEX / IBEX_35 / SMI / STOXX_50 / NIKKEI_225 / HANG_SENG / OMX_30 / BEL_20.
+- `scrape_sec_edgar.py` — `fetch_all()` from SEC company_tickers.json
+- `verify_catalog_batch.py` — `verify_batch(repo, batch_size, cooldown_days, _provider=None)` (provider injection for tests)
+- `build_sp500_csv.py`, `cross_tag_healthcare.py`, `tag_semis_extras.py`, `retag_bond_csvs.py` (idempotent)
+
+---
+
+## Markets Explorer (Markets tab, `templates/index.html`)
+
+Single unified card combining search + monitoring board. Structure top-to-bottom: search input → sticky filter bar → ranked monitoring entries (`#market-board-list`) → catalog stubs (`#explorer-catalog-divider` + `#explorer-catalog-results`, shown when in catalog mode) → Category Leaders card below.
+
+### Filter bar — sticky + minimizable
+
+`.filter-bar` is `position: sticky; top: 8px; z-index: 5;` with `backdrop-filter: blur(8px)`. `.is-stuck` class adds a drop shadow when at viewport top. `.is-minimized` hides all `.filter-section` / `.filter-sep` / `.filter-double` children (leaves header row only). Toggle via `#filter-toggle-btn` (`▲`/`▼`). `_onMarketsScroll()` auto-minimizes once per Markets-tab visit when `scrollY > 240` (suppressed for 900 ms after a smart-scroll via `_explorerScrollLockUntil`). `showPage('markets')` resets `_filterAutoMinimizedOnce = false` and expands the bar.
+
+Filter sections (top to bottom):
+- **Row 1** (`.filter-double`): **Asset Type** (left) | **View** (right — `📊 Screened` / `📚 Full Catalog`)
+- **Sector & Theme** (single row)
+- **Row 2** (`.filter-double`): **Match Score** | **Risk Level** — both carry `ⓘ ranked only` hint (`.filter-ranked-hint`)
+- **Index** (single row, dynamic)
+- **Region** (single row, dynamic)
+
+### State + handlers
+
+```js
+_explorerState = {
+  query: '',
+  view: 'ranked',     // 'ranked' | 'catalog' — drives _scrollToView AND forces needsCatalog
+  filters: { type, sector, score, risk, index, region }  // all 'all' by default
+}
+_explorerGen = 0                 // race-condition counter for stale API responses
+_explorerScrollLockUntil = 0     // suppresses auto-minimize during smart-scroll
+_filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
+```
+
+- `setExplorerView(value, btn)` — updates `view`, `_applyExplorer().then(_scrollToView)`. View=`catalog` FORCES `needsCatalog=true`.
+- `setExplorerFilter(group, value, btn)` — updates filter, `_applyExplorer().then(_scrollToView)`.
+- `explorerSearch(query)` — 200 ms debounce → `_applyExplorer()` (no scroll, avoids typing jitter).
+- `resetExplorerFilters()` — clears filters, sets `view='ranked'`, clears query.
+- `toggleFilterBar()` / `_setFilterBarMinimized(bool)` — minimize toggle (swaps `▲`/`▼`).
+- `_scrollToView()` — scrolls to `#market-board-list` (view='ranked') or `#explorer-catalog-divider` (view='catalog'); falls back to ranked if catalog hidden. Offsets for sticky bar height. Sets `_explorerScrollLockUntil = Date.now() + 900`.
+- Backward-compat aliases: `setMarketFilter`, `setUniverseFilter`, `setUniverseIndex`, `resetMarketFilters`, `universeSearch`, `_loadUniverseIndexChips`.
+
+### `_applyExplorer()` pipeline
+
+1. `needsCatalog = view==='catalog' || query || index!=='all' || region!=='all' || sector!=='all'`
+2. If `needsCatalog`: fetch `/api/universe/search?limit=500&verified_only=false&q=&asset_type=&sector=&index=&region=`. Race-guard via `_explorerGen` (bail if newer call superseded). Build `apiSymbols = Set(results.symbol.lower)`. On error, `apiSymbols=null` (graceful — ranked list not API-gated).
+3. Filter `.market-board-entry` cards client-side: `type` (membership on `data-asset-types`), `sector` (`data-sectors`), `score` (`data-score-tier`), `risk` (`data-risk`), query substring on symbol/name/ISIN, AND `apiSymbols.has(symbol)` when set — **this is how Index/Region/Sector narrow the ranked list**.
+4. Dim sections carrying `.filter-ranked-hint` (Score + Risk only) when ranked is empty in catalog mode. Anchored via `hint.closest('.filter-section')` — NOT a `.filter-double` selector, because Asset Type/View is also a `.filter-double`.
+5. Render catalog stubs (dedup against visible ranked symbols). Meta `#explorer-search-meta`: `{ranked} ranked · {catalog} catalog`.
+6. Hide Category Leaders (`#market-category-card`) when query, sector, score, or risk is active.
+
+### Chips & cards
+
+- **Index/Region chips**: `_loadExplorerDynamicChips()` fetches `/api/universe/indices` on tab open, fills `#explorer-index-chips` and `#explorer-region-chips`. Skips the Type group (static emoji chips already exist).
+- **Card data attrs** on `.market-board-entry`: `data-asset-type`, `data-asset-types` (csv), `data-sectors` (csv), `data-score-tier`, `data-risk`, `data-symbol`, `data-isin`, `data-name`. **Filter logic uses membership, not equality** — `bond|etf` items match both Bond and ETF chips.
+- **`_renderUniverseResult(r)`** — renders active cards (price/tier/index badges) and catalog stubs (`catalog` pill + "📈 Load prices"). Both include "☆ Watch" + "＋ Portfolio".
+- **`loadCatalogPrices(symbol, name, isin, assetType, btn)`** — marks viewed, opens trend modal.
+
+### Quick-action buttons (Dashboard + Markets cards)
+
+- `quickAddToWatchlist(...)` — POST `/api/watchlist/`; success → btn becomes "★ Watching" (green, disabled); 409 handled.
+- `openPortfolioModal(symbol, name, assetId, assetType, price, currency)` — opens `#pam-backdrop` (`.pam-backdrop`). Fields: shares (required, Enter submits), entry price (optional, pre-filled), purchase date (optional). 409 inline error; success → toast + invalidates `_portfolioInitialized`.
+- `showBuildToast(message, type='success'|'error')` — `#build-toast`, auto-hides 8 s.
+
+### System page
+
+- `#catalog-status-line` shows verified/active counts + building state.
+- "⚡ Seed from CSVs" → `initCatalog(false)` → sync POST `/api/system/initialize-catalog`.
+- "🌐 Full Catalog Build" → `initCatalog(true)` (background); `_startBuildPoller(statusEl)` polls `/catalog-status` every 15 s; on completion calls `_loadExplorerDynamicChips()` (only if `#explorer-index-chips` exists).
+- `system.py`: `_build_active` flag + `_build_lock`; post-build verify loop (60 × 500-symbol batches, 1 s cooldown).
+
+---
+
+## API endpoints
+
+- `GET /api/universe/search?q=&index=&asset_type=&region=&sector=&limit=50&verified_only=false` → `{total, results:[{symbol, name, active, tier, index_memberships, regions, sectors, verified_at, latest_price, ...}]}`. Markets Explorer passes `limit=500` in catalog mode so the symbol set covers the full active universe for ranked-list gating.
+- `GET /api/universe/indices` → `{total, groups:[{label, chips:[{kind, value, label, count}]}]}` — groups Type / Region / Index. Region chip values: `"United States"`, `"Europe"`, `"Asia"`, `"Global"`, `"Emerging Markets"`. Index chip values: codes (`"SP500"`, `"FTSE_MIB"`, …).
+- `POST /api/universe/viewed/{symbol}` → `{ok: true}`
+- `GET /api/system/catalog-status` → `{verified, active, has_catalog, building}`
+- `POST /api/system/initialize-catalog?include_web=false` → `{status, verified, active, message}`
+- `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
+- `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.
+
+---
+
+## Chart modal (`templates/index.html`)
+
+`openTrendModal(cardEl)` — needs `data-symbol`, `data-name`, `data-isin`, `data-asset-type` on the card. Pills: `1D 5D 1M 3M 6M 1A 3A 5A YTD MAX`. Crosshair plugin; amber dotted reference line at `last_price`. Tooltip: Close + Δ vs prev bar + % from period high. Intraday labels: UTC ISO → local time via `new Date("...Z").toLocaleTimeString()`.
+
+---
+
+## Universe CSVs (~1304 symbols, always active)
+
+`data/universes/*.csv` — header: `symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_currency,supported_platforms,notes`. Multi-value pipe-delimited (`|`). Seeded with `source='curated'`, `data_quality='verified'`, `active=1`.
+
+| File | Index code | Count |
+|---|---|---|
+| sp500.csv | SP500 | 503 |
+| ftse_mib.csv | FTSE_MIB | 40 |
+| europe_blue_chips.csv | EU_BLUE_CHIP | ~100 |
+| etfs_us.csv | ETF_US | ~153 |
+| etfs_ucits.csv | ETF_UCITS | ~85 |
+| funds.csv | FUND | 94 |
+| bonds.csv | BOND | 27 |
+| ftse100.csv | FTSE_100 | 74 |
+| dax.csv | DAX | 24 |
+| cac40.csv | CAC_40 | 19 |
+| aex.csv | AEX | 16 |
+| ibex35.csv | IBEX_35 | 29 |
+| smi.csv | SMI | 12 |
+| eurostoxx50.csv | STOXX_50 | 4 |
+| hang_seng.csv | HANG_SENG | 85 |
+| omx30.csv | OMX_30 | 26 |
+| bel20.csv | BEL_20 | 18 |
+
+---
+
+## Scoring (`recommendations._score_candidate`)
+
+| Component | Points |
+|---|---|
+| Base | +30 |
+| Asset type match | +18 |
+| Region match | +14 |
+| Primary sector (`sectors[0]`) | +12 |
+| Secondary/cross-tag sector | +6 |
+| Excluded sector | −25 |
+| Risk alignment (dist 0/1/2/3+) | +18/+10/+2/−10 |
+| Investment objectives (per hit, max 3) | +6 |
+| ESG pref + ESG theme | +8 |
+| Dividend pref + income theme | +8 |
+| Portfolio income need + income/bond | +6 |
+| TER ≤0.10% / ≤0.30% / >0.50% | +6/+2/−5 |
+
+---
+
+## Env
+
+`.env` at repo root (see `.env.example` for the full list):
+- `INVESTAPP_MARKET_PROVIDER` (default `multi`)
+- `INVESTAPP_DATABASE_PATH`
+- `INVESTAPP_ALPHA_VANTAGE_KEY` (optional, daily scout only)
+- `INVESTAPP_TWELVE_DATA_KEY` (optional)

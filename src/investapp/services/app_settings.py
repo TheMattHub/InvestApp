@@ -1,0 +1,59 @@
+import os
+
+from investapp.storage import AppRepository
+
+# Configurable keys: (env_var_name, hardcoded_default)
+_KEY_MAP: dict[str, tuple[str, str]] = {
+    "market_provider":        ("INVESTAPP_MARKET_PROVIDER",         "multi"),
+    "telegram_bot_token":     ("INVESTAPP_TELEGRAM_BOT_TOKEN",      ""),
+    "telegram_chat_id":       ("INVESTAPP_TELEGRAM_CHAT_ID",        ""),
+    "github_token":           ("INVESTAPP_GITHUB_TOKEN",            ""),
+    "github_repo":            ("INVESTAPP_GITHUB_REPO",             ""),
+    "backup_username":        ("INVESTAPP_BACKUP_USERNAME",         ""),
+    "smtp_host":              ("INVESTAPP_SMTP_HOST",               ""),
+    "smtp_port":              ("INVESTAPP_SMTP_PORT",               "587"),
+    "smtp_username":          ("INVESTAPP_SMTP_USERNAME",           ""),
+    "smtp_password":          ("INVESTAPP_SMTP_PASSWORD",           ""),
+    "notification_email_from":("INVESTAPP_NOTIFICATION_EMAIL_FROM", "alerts@example.com"),
+    "alpha_vantage_key":      ("INVESTAPP_ALPHA_VANTAGE_KEY",       ""),
+    "twelve_data_key":        ("INVESTAPP_TWELVE_DATA_KEY",         ""),
+    # Universe tiering: max active symbols and how many belong to each tier.
+    "active_universe_budget": ("INVESTAPP_ACTIVE_UNIVERSE_BUDGET",  "2500"),
+    "tier_hot_size":          ("INVESTAPP_TIER_HOT_SIZE",           "500"),
+    "tier_warm_size":         ("INVESTAPP_TIER_WARM_SIZE",          "1500"),
+}
+
+ALL_KEYS: list[str] = list(_KEY_MAP.keys())
+
+
+class AppSettingsService:
+    """Priority: DB (UI-saved) > .env / env var > hardcoded default."""
+
+    def __init__(self, repository: AppRepository | None = None) -> None:
+        self._repo = repository or AppRepository()
+
+    def get(self, key: str) -> str:
+        db_value = self._repo.get_setting(key)
+        if db_value is not None:
+            return db_value
+        env_var, default = _KEY_MAP.get(key, ("", ""))
+        if env_var:
+            env_value = os.getenv(env_var)
+            if env_value is not None:
+                return env_value
+        return default
+
+    def get_all(self) -> dict[str, str]:
+        db_values = self._repo.get_all_settings()
+        result: dict[str, str] = {}
+        for key, (env_var, default) in _KEY_MAP.items():
+            if key in db_values:
+                result[key] = db_values[key]
+            else:
+                env_value = os.getenv(env_var)
+                result[key] = env_value if env_value is not None else default
+        return result
+
+    def save(self, settings: dict[str, str]) -> None:
+        filtered = {k: v for k, v in settings.items() if k in _KEY_MAP}
+        self._repo.save_settings(filtered)
