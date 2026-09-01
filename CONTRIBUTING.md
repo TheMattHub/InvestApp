@@ -1,6 +1,6 @@
 # Contributing to InvestApp
 
-InvestApp is a personal investment monitoring tool, pre-1.0 and evolving.
+InvestApp is a personal investment monitoring tool, v1.0 and evolving.
 Contributions, bug reports, and ideas are welcome.
 
 ## Development setup
