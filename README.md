@@ -4,7 +4,7 @@
 
 A personal finance monitoring and recommendation tool. It learns your profile, screens a live market universe against it, tracks top movers, and delivers daily digests or instant alerts by email or Telegram.
 
-> **Status:** pre-release (`0.x`). Actively used and functional, but the API and data
+> **Status:** First release. Actively used and functional, but the API and data
 > model may still change between minor versions. See [LICENSE](LICENSE) (MIT).
 >
 > **Disclaimer:** InvestApp is a personal research and monitoring tool, not a licensed
