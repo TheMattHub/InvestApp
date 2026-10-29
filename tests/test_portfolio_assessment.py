@@ -159,17 +159,20 @@ def test_proposals_routed_to_apply_proposals(repo) -> None:
 
 
 def test_rebalancing_amounts_computed_locally(repo) -> None:
-    # total = holdings 1000 + deployable 1000 = 2000
+    # target_pct is a percent of holdings (1000); increases are capped by deployable (500)
+    repo.save_profile(UserProfile(
+        display_name="Mario", age_range="35-44", risk_tolerance=RiskTolerance.balanced,
+        investment_horizon=InvestmentHorizon.long, lump_sum_amount=500.0, monthly_budget=0.0))
     fake = FakeClient(_reply(rebalancing=[
-        _idea("region", "United States", "increase", 40),   # 800 - 250 = 550 (<= 1000 deployable)
-        _idea("region", "Europe", "decrease", 30),          # 750 - 600 = 150
-        _idea("currency", "USD", "increase", 90),           # 1800 - 250 = 1550 -> capped at 1000
+        _idea("region", "United States", "increase", 40),   # 400 - 250 = 150
+        _idea("region", "Europe", "decrease", 30),          # 750 - 300 = 450
+        _idea("currency", "USD", "increase", 90),           # 900 - 250 = 650 -> capped at 500
     ]))
     result = _service(repo, fake).run()
     rows = [(r["area"]["label"], r["direction"], r["amount"], r["currency"])
             for r in result.rebalancing_amounts]
-    assert rows == [("United States", "increase", 550.0, "EUR"),
-                    ("Europe", "decrease", 150.0, "EUR"), ("USD", "increase", 1000.0, "EUR")]
+    assert rows == [("United States", "increase", 150.0, "EUR"),
+                    ("Europe", "decrease", 450.0, "EUR"), ("USD", "increase", 500.0, "EUR")]
     assert result.rebalancing_amounts[1]["current_pct"] == 75.0
 
 
@@ -177,7 +180,7 @@ def test_target_pct_clamped_to_current_caps(repo) -> None:
     fake = FakeClient(_reply(rebalancing=[_idea("region", "Europe", "increase", 95)]))
     result = _service(repo, fake).run()
     assert result.rebalancing[0].target_pct == 75.0  # region cap 0.75
-    assert result.rebalancing_amounts[0]["amount"] == 750.0  # 0.75 * 2000 - 750
+    assert result.rebalancing_amounts[0]["amount"] == 0.0  # 0.75 * 1000 - 750
 
 
 def test_unknown_rebalancing_label_dropped(repo) -> None:
@@ -226,3 +229,32 @@ def test_monthly_job_skips_when_not_configured_sharing_off_or_busy(repo, monkeyp
 
     assert _real_monthly_job(repo, fake).status == "done"
     assert slot.current_job() is None
+
+
+class FakePortfolio50k(FakePortfolio):
+    """Holdings 50k: US 35k (70%), Europe 15k (30%)."""
+
+    def get_portfolio_summary(self, profile_id, repo):
+        return super().get_portfolio_summary(profile_id, repo).model_copy(update={
+            "total_current_value": 50000.0,
+            "holdings": [_holding("AAA", 150, 15000.0, "EUR", ["Europe"]),
+                         _holding("BBB", 350, 35000.0, "EUR", ["United States"])]})
+
+    def get_allocation_breakdown(self, profile_id, repo):
+        return super().get_allocation_breakdown(profile_id, repo).model_copy(update={
+            "total_market_value": 50000.0,
+            "by_region": [_bucket("Europe", 30.0, 15000.0),
+                          _bucket("United States", 70.0, 35000.0)]})
+
+
+def test_r3_target_pct_and_amounts_share_the_holdings_base(repo) -> None:
+    """R3: weights are sent as % of holdings, so target_pct is read the same way."""
+    repo.save_profile(UserProfile(
+        display_name="Mario", age_range="35-44", risk_tolerance=RiskTolerance.balanced,
+        investment_horizon=InvestmentHorizon.long, lump_sum_amount=50000.0, monthly_budget=0.0))
+    fake = FakeClient(_reply(rebalancing=[_idea("region", "United States", "decrease", 60)]))
+    service = pa.PortfolioAssessmentService(repo, fake, AppSettingsService(repo),
+                                            portfolio=FakePortfolio50k(), macro=NoMacro())
+    result = service.run()
+    row = result.rebalancing_amounts[0]
+    assert (row["current_pct"], row["target_pct"], row["amount"]) == (70.0, 60.0, 5000.0)

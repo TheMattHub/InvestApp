@@ -1,8 +1,10 @@
 """Portfolio assessment (spec §13a): one AI call reviews the whole portfolio and proposes caps.
 
 The cloud sees only percentages (weights_view, rendered as "12.5%" so the privacy backstop skips
-them), the allow-listed profile and public market context. Amounts are computed here, locally:
-target percentages become money from holdings value + deployable cash, inside the current caps.
+them), the allow-listed profile and public market context. Amounts are computed here, locally.
+Weights, target percentages and the caps clamp all use one base, the current holdings value:
+a target becomes money as target × holdings − the area's value, then increases are capped by the
+deployable cash and decreases by what the area holds.
 """
 from __future__ import annotations
 
@@ -54,7 +56,7 @@ fit with the risk profile, exposure to the current market climate>",
                     "value": <fraction, e.g. 0.07>, "reason": "<one sentence>"}],
  "rebalancing": [{"area": {"dimension": "region"|"sector"|"asset_type"|"currency",
                            "label": "<a label from the weights>"},
-                  "direction": "increase"|"decrease", "target_pct": <percent of the portfolio>,
+                  "direction": "increase"|"decrease", "target_pct": <percent of current holdings>,
                   "reason": "<one sentence>"}]}
 5 is best for every score. Propose caps only when you would change them."""
 
@@ -79,10 +81,6 @@ def _market_view(context: dict) -> dict:
         for region, info in context.get("regions", {}).items()
     }
     return {**context, "regions": regions}
-
-
-def _floor(value: float) -> float:
-    return float(math.floor(value))
 
 
 class PortfolioAssessmentService:
@@ -258,13 +256,14 @@ def _area_values(summary: PortfolioSummary, allocation: AllocationBreakdown) -> 
 
 def _amounts(ideas: list[RebalancingIdea], weights: dict, summary: PortfolioSummary,
              allocation: AllocationBreakdown, profile: UserProfile | None) -> list[dict]:
-    """target_pct of (holdings + deployable) minus the area's current value, in whole units.
+    """target_pct of the holdings value minus the area's current value, in whole units.
 
-    Increases are capped by the deployable money; decreases by what the area holds. A target on
-    the wrong side of the current value gives 0 (the direction wins).
+    The base is the holdings value because the weights sent (and so the AI's targets) are
+    percentages of holdings. Increases are capped by the deployable money; decreases by what the
+    area holds. A target on the wrong side of the current value gives 0 (the direction wins).
     """
     deployable = (profile.lump_sum_amount + profile.monthly_budget) if profile else 0.0
-    total = allocation.total_market_value + deployable
+    total = allocation.total_market_value
     current = _area_values(summary, allocation)
     rows: list[dict] = []
     for idea in ideas:
@@ -278,9 +277,40 @@ def _amounts(ideas: list[RebalancingIdea], weights: dict, summary: PortfolioSumm
             "area": idea.area.model_dump(), "direction": idea.direction,
             "target_pct": idea.target_pct,
             "current_pct": weights[_DIMENSIONS[idea.area.dimension]].get(idea.area.label, 0.0),
-            "amount": _floor(amount), "currency": summary.base_currency,
+            "amount": float(math.floor(amount)), "currency": summary.base_currency,
         })
     return rows
+
+
+# --- running in the AI slot ------------------------------------------------------------------
+
+def run_recorded(service: PortfolioAssessmentService) -> PortfolioAssessment | None:
+    """Run with the AI slot already held; record the outcome in the slot, then release it.
+
+    Shared by the API run (in a thread) and the monthly job, so `/api/ai/jobs/current` shows
+    either one. Returns the assessment, or None when it stopped or failed.
+    """
+    outcome: dict = {"status": "error", "kind": SLOT_KIND, "done": 0, "total": 1,
+                     "report": None, "result": None, "detail": None}
+    result = None
+    try:
+        result = service.run()
+        outcome.update(status=result.status, done=1, result=result.model_dump(mode="json"))
+    except BudgetExceeded as exc:
+        outcome.update(status="stopped_budget", detail=str(exc))
+    except AiNotConfigured as exc:
+        outcome.update(status="not_configured", detail=str(exc))
+    except PrivacyViolation as exc:
+        outcome.update(status="privacy_block", detail=str(exc))
+    except AiRefusal as exc:
+        outcome.update(detail=str(exc))
+    except Exception as exc:
+        logger.exception("portfolio assessment failed")
+        outcome.update(detail=str(exc) or type(exc).__name__)
+    finally:
+        slot.set_last(outcome)
+        slot.release_ai_slot()
+    return result
 
 
 # --- monthly job -----------------------------------------------------------------------------
@@ -297,17 +327,9 @@ def run_monthly_job(repo: AppRepository | None = None, client=None) -> Portfolio
     if not slot.try_acquire_ai_slot(SLOT_KIND):
         logger.info("monthly_portfolio_assessment skipped: another AI job is running")
         return None
-    try:
-        slot.set_progress(0, 1)
-        result = service.run()
-        slot.set_progress(1, 1)
-    except (BudgetExceeded, AiNotConfigured, PrivacyViolation, AiRefusal) as exc:
-        logger.info("monthly_portfolio_assessment stopped: %s", exc)
-        return None
-    except Exception:
-        logger.exception("monthly_portfolio_assessment failed")
-        return None
-    finally:
-        slot.release_ai_slot()
-    logger.info("monthly_portfolio_assessment: status=%s cost=%.4f", result.status, result.cost_usd)
+    slot.set_progress(0, 1)
+    result = run_recorded(service)
+    outcome = slot.last() or {}
+    logger.info("monthly_portfolio_assessment: status=%s detail=%s",
+                outcome.get("status"), outcome.get("detail"))
     return result

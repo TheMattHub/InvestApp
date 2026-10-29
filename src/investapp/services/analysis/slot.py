@@ -1,10 +1,15 @@
 """The single AI job slot: weekly/monthly jobs and the segment run API share it so that two
-AI batches never run at once (same pattern as routers/system.py `_build_active`)."""
+AI batches never run at once (same pattern as routers/system.py `_build_active`).
+
+It also keeps the outcome of the most recent job (`set_last` / `last`), which `/api/ai/jobs/current`
+shows once nothing is running. Job kinds: "segment_analysis", "assessment", "weekly_ai_analysis".
+"""
 import threading
 from datetime import datetime, timezone
 
 _lock = threading.Lock()
 _job: dict | None = None
+_last: dict | None = None
 
 
 def try_acquire_ai_slot(kind: str) -> bool:
@@ -35,3 +40,15 @@ def set_progress(done: int, total: int) -> None:
 def current_job() -> dict | None:
     job = _job
     return dict(job) if job is not None else None
+
+
+def set_last(outcome: dict | None) -> None:
+    """Record a finished job's outcome. Call it before `release_ai_slot`, so a poll never falls
+    between the job ending and its outcome appearing."""
+    global _last
+    _last = dict(outcome) if outcome is not None else None
+
+
+def last() -> dict | None:
+    out = _last
+    return dict(out) if out is not None else None

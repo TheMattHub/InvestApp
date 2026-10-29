@@ -200,3 +200,19 @@ def test_complete_passes_held_symbols_to_privacy(repo, monkeypatch):
     with pytest.raises(PrivacyViolation):
         client.complete(AiRequest(tier=2, job_type="t", system="s", prompt="VWCE.DE 7"), 100)
     client.complete(AiRequest(tier=2, job_type="t", system="s", prompt="margin 7 pts"), 100)
+
+
+def test_r4_estimate_with_unpriced_model_uses_worst_case(repo):
+    client = _client(repo, FakeAnthropic(), ai_model_default="some-unpriced-model")
+    cost = client.estimate_cost(_req(max_output_tokens=100), 1000)
+    assert cost == pytest.approx(ai_budget.worst_case_cost_usd(1000, 100)) and cost > 0
+
+
+def test_r8_privacy_sets_built_once_per_client(repo, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ai_client, "forbidden_numbers", lambda r: calls.append("f") or set())
+    monkeypatch.setattr(ai_client, "held_symbols", lambda r: calls.append("h") or set())
+    client = _client(repo, FakeAnthropic())
+    client.complete(_req(), 100)
+    client.complete(_req(), 100)
+    assert calls == ["f", "h"]

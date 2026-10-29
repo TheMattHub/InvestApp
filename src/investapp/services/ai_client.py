@@ -43,6 +43,11 @@ def _default_input_estimate(req: AiRequest) -> int:
 
 
 class AiClient:
+    """One client per run or request: the privacy backstop's inputs (held amounts and symbols,
+    a full portfolio summary with FX) are built on first use and kept for the client's lifetime.
+    A run is short enough that the portfolio does not move under it; do not keep a client
+    across runs."""
+
     def __init__(
         self,
         repo: AppRepository,
@@ -56,6 +61,7 @@ class AiClient:
         self._budget = budget
         self._factory = anthropic_factory
         self._transport = http_transport
+        self._privacy_sets: tuple[set[float], set[str]] | None = None
 
     def _provider(self) -> str:
         return self._settings.get("ai_provider")
@@ -80,7 +86,12 @@ class AiClient:
             return 0.0
         if input_tokens is None:
             input_tokens = _default_input_estimate(req)
-        return cost_usd(self.model_for(req), input_tokens, req.max_output_tokens)
+        try:
+            return cost_usd(self.model_for(req), input_tokens, req.max_output_tokens)
+        except UnknownModelPrice:
+            # A model the price table does not know yet: estimate at the highest known price,
+            # the same safe side complete() takes when settling usage on such a model.
+            return worst_case_cost_usd(input_tokens, req.max_output_tokens)
 
     def complete(self, req: AiRequest, input_tokens_estimate: int | None = None) -> AiResult:
         configured = self.is_configured()  # once: it reads several settings and probes the import
@@ -91,7 +102,9 @@ class AiClient:
             raise AiNotConfigured("AI is not configured: choose a provider and fill in its settings")
         if provider != "local":
             share = self._settings.get_bool("ai_share_portfolio_weights")
-            check_cloud_request(req, share, forbidden_numbers(self._repo), held_symbols(self._repo))
+            if self._privacy_sets is None:
+                self._privacy_sets = (forbidden_numbers(self._repo), held_symbols(self._repo))
+            check_cloud_request(req, share, *self._privacy_sets)
 
         if input_tokens_estimate is None:
             input_tokens_estimate = _default_input_estimate(req)

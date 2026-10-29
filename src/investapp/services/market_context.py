@@ -72,9 +72,8 @@ def build(repo: AppRepository, macro=None) -> dict:
                 pe = fundamentals[a.symbol].metrics.get("pe_trailing")
                 if pe is not None and pe > 0:
                     pes.append(pe)
-        valuations[region] = {
-            "median_pe": round(median(pes), 2) if pes else None,
-            "n": len(pes),
-        }
+        # No sample count: a bare number (e.g. 412) could equal a holding amount and trip the
+        # privacy backstop, blocking the assessment.
+        valuations[region] = {"median_pe": round(median(pes), 2) if pes else None}
 
     return {"macro": _macro_items(macro), "regions": regions, "valuations": valuations}

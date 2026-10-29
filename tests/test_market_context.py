@@ -58,8 +58,10 @@ def test_median_pe_ignores_nonpositive_and_none(repo, monkeypatch):
     for n, pe in zip(names, [10.0, 20.0, -5.0, 0.0, None]):
         _fund(repo, n, pe)
     ctx = market_context.build(repo, macro=FakeMacro())
-    assert ctx["valuations"]["United States"] == {"median_pe": 15.0, "n": 2}
-    assert ctx["valuations"]["Europe"] == {"median_pe": None, "n": 0}
+    # R5: no raw sample count: a bare number like 412 could equal a holding amount and trip
+    # the privacy backstop.
+    assert ctx["valuations"]["United States"] == {"median_pe": 15.0}
+    assert ctx["valuations"]["Europe"] == {"median_pe": None}
 
 
 def test_missing_history_gives_none_returns(repo, monkeypatch):
