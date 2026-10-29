@@ -27,7 +27,9 @@ from investapp.models import (
     SizingSuggestion,
     UserProfile,
 )
-from investapp.services.caps import IGNORED_REGION_TAGS, IGNORED_SECTOR_TAGS, asset_cap_key
+from investapp.services.caps import (
+    IGNORED_REGION_TAGS, IGNORED_SECTOR_TAGS, asset_cap_key, tag_cap,
+)
 from investapp.services.portfolio import _MINOR_UNIT_CURRENCIES
 
 RISK_FACTOR = {"conservative": 0.6, "balanced": 0.8, "growth": 0.9, "aggressive": 1.0}
@@ -150,10 +152,12 @@ def suggest(
 
     for tag, share in _sector_shares(asset.symbol, asset.sectors, funds).items():
         if tag not in IGNORED_SECTOR_TAGS:
-            bounds.append((_room(caps["sector"], total, sector_exposure[tag], share), "sector"))
+            cap, name = tag_cap(caps, "sector", tag)
+            bounds.append((_room(cap, total, sector_exposure[tag], share), name))
     for tag, share in _even_split(asset.regions).items():
         if tag not in IGNORED_REGION_TAGS:
-            bounds.append((_room(caps["region"], total, region_exposure[tag], share), "region"))
+            cap, name = tag_cap(caps, "region", tag)
+            bounds.append((_room(cap, total, region_exposure[tag], share), name))
 
     # On a tie the first bound wins, so the position cap is named before sector/region.
     room, limiting = min(bounds, key=lambda b: b[0], default=(math.inf, None))

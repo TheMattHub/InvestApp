@@ -27,7 +27,7 @@ from investapp.services.analysis.runner import default_client
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.caps import (
     IGNORED_REGION_TAGS, IGNORED_SECTOR_TAGS, CapProposal, apply_proposals, current_caps,
-    outer_bounds,
+    outer_bounds, tag_cap,
 )
 from investapp.services.portfolio import PortfolioService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
@@ -46,13 +46,15 @@ _DIMENSIONS = {"region": "by_region", "sector": "by_sector", "asset_type": "by_a
 _SYSTEM = """You review a private investor's whole portfolio against their profile and the current
 market. You see weights as percentages of current holdings, never amounts. Caps are fractions of
 the portfolio: single_stock (one stock), sector_fund (one sector/theme ETF or fund), sector (one
-industry sector), region (one region). You may propose caps within the outer bounds given.
+industry sector), region (one region). You may propose caps within the outer bounds given. To cap
+one region or sector only, use the key "region:<label>" or "sector:<label>" with a label from the
+weights; the generic region/sector outer bound and floor apply to it.
 Reply with JSON only, exactly this shape:
 {"diagnosis": "<4-8 sentences: diversification, concentration, region/sector/currency balance,
 fit with the risk profile, exposure to the current market climate>",
  "scores": {"diversification": 1-5, "concentration": 1-5, "currency_balance": 1-5,
             "risk_fit": 1-5, "market_exposure": 1-5},
- "proposed_caps": [{"cap_key": "single_stock"|"sector_fund"|"sector"|"region",
+ "proposed_caps": [{"cap_key": "single_stock"|"sector_fund"|"sector"|"region"|"region:<label>"|"sector:<label>",
                     "value": <fraction, e.g. 0.07>, "reason": "<one sentence>"}],
  "rebalancing": [{"area": {"dimension": "region"|"sector"|"asset_type"|"currency",
                            "label": "<a label from the weights>"},
@@ -226,9 +228,9 @@ def _cap_pct(area: RebalancingArea, caps: dict[str, float]) -> float:
     """The current cap on one area, in percent (100 when uncapped)."""
     label = area.label.strip().lower()
     if area.dimension == "region" and label not in IGNORED_REGION_TAGS:
-        return caps["region"] * 100
+        return tag_cap(caps, "region", label)[0] * 100
     if area.dimension == "sector" and label not in IGNORED_SECTOR_TAGS:
-        return caps["sector"] * 100
+        return tag_cap(caps, "sector", label)[0] * 100
     return 100.0
 
 

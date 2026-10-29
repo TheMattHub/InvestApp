@@ -13,7 +13,7 @@ from investapp.services.analysis import slot
 from investapp.services.analysis.runner import analyse_symbols, shortlist_size
 from investapp.services.analysis.segment_report import build_report, estimate
 from investapp.services.analysis.segments import shortlist
-from investapp.services.caps import CAP_KEYS, CapDecisionError, current_caps, decide, outer_bounds
+from investapp.services.caps import CAP_KEYS, CapDecisionError, current_caps, decide, outer_bounds, remove_override
 from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
 
@@ -100,6 +100,16 @@ def approve_cap(change_id: int) -> JSONResponse:
 @router.post("/caps/{change_id}/reject")
 def reject_cap(change_id: int) -> JSONResponse:
     return _decide(change_id, False)
+
+
+@router.delete("/caps/override/{key:path}")
+def delete_cap_override(key: str) -> JSONResponse:
+    """Remove a region:/sector: override; the inserted `user` row restores the generic cap."""
+    try:
+        row = remove_override(_repository, AppSettingsService(_repository), key)
+    except LookupError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+    return JSONResponse(row)
 
 
 @router.put("/caps/outer")
