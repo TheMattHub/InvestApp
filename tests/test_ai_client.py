@@ -68,6 +68,15 @@ def test_not_configured_raises(repo):
         client.complete(_req(), 100)
 
 
+def test_missing_anthropic_package_gives_install_hint(repo, monkeypatch):
+    monkeypatch.setattr(ai_client, "_anthropic_importable", lambda: False)
+    repo.save_settings({"ai_provider": "anthropic", "anthropic_api_key": "sk-test"})
+    svc = AppSettingsService(repo)
+    client = AiClient(repo, svc, AiBudget(repo, svc))  # no factory -> needs the real package
+    with pytest.raises(AiNotConfigured, match=r"pip install -e \.\[ai\]"):
+        client.complete(_req(), 100)
+
+
 def test_anthropic_success_records_usage(repo):
     fake = FakeAnthropic()
     result = _client(repo, fake).complete(_req(), 1000)

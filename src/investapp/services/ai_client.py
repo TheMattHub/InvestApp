@@ -3,6 +3,7 @@
 Every call passes the same gate: configured -> privacy check (cloud only) -> budget reservation
 -> call -> settle real usage. The `anthropic` SDK is optional (the `ai` extra) and imported
 lazily, so the core app never needs it."""
+import importlib.util
 from collections.abc import Callable
 from typing import Any
 
@@ -33,11 +34,7 @@ def _default_anthropic_factory(api_key: str) -> Any:
 
 
 def _anthropic_importable() -> bool:
-    try:
-        import anthropic  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    return importlib.util.find_spec("anthropic") is not None
 
 
 class AiClient:
@@ -79,6 +76,12 @@ class AiClient:
         return cost_usd(self._model_for(req), input_tokens, req.max_output_tokens)
 
     def complete(self, req: AiRequest, input_tokens_estimate: int) -> AiResult:
+        if (
+            not self.is_configured()
+            and self._provider() == "anthropic"
+            and self._settings.get("anthropic_api_key")
+        ):
+            raise AiNotConfigured("Install the AI extra: pip install -e .[ai]")
         if not self.is_configured():
             raise AiNotConfigured("AI is not configured: choose a provider and fill in its settings")
         provider = self._provider()
