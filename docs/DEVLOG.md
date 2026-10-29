@@ -91,3 +91,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - D2 done (222e04c): look-through ETF thesis can be AI-written (tier 2, 300 tokens, `ai_etf_thesis` default on); conviction stays math; skipped on a cache hit; template kept on any AI error. Tests 457.
 - User: keep a later UI/UX overhaul in mind; wants the app usable from the phone alone. Plan gained an overhaul gate and U3 (always-on host, login, PWA) (2e0952a).
 - U1 done: U1-1..U1-10 above. 1920 px clean. U1-1 (one grid rule) likely clears most horizontal scroll, so no overhaul needed for U2. Clutter notes: fold Top Picks to 5, Position caps card, Config cards as accordions.
+- User picked the bottom tab bar (Dashboard, Portfolio, Markets, Watchlist, More) for phone navigation.
+- D1 done (d2096c8): weekly job submits uncached persona calls as one half-price batch; `collect_ai_batches` (every 15 min and at start-up) settles usage and closes the row in one transaction, writes through `view_from_outcome`, expires after 26 h; reservations rebuilt after restart from `ai_batches.estimate_usd`; local provider stays synchronous. Not yet tried against the real API. Tests 458 (+D2 merged).
+- Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).
