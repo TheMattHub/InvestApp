@@ -70,7 +70,7 @@ class AiClient:
             return bool(self._settings.get("ai_local_base_url") and self._settings.get("ai_local_model"))
         return False
 
-    def _model_for(self, req: AiRequest) -> str:
+    def model_for(self, req: AiRequest) -> str:
         key = "ai_model_thorough" if req.model_role == "thorough" else "ai_model_default"
         return self._settings.get(key)
 
@@ -80,7 +80,7 @@ class AiClient:
             return 0.0
         if input_tokens is None:
             input_tokens = _default_input_estimate(req)
-        return cost_usd(self._model_for(req), input_tokens, req.max_output_tokens)
+        return cost_usd(self.model_for(req), input_tokens, req.max_output_tokens)
 
     def complete(self, req: AiRequest, input_tokens_estimate: int | None = None) -> AiResult:
         configured = self.is_configured()  # once: it reads several settings and probes the import
@@ -118,7 +118,7 @@ class AiClient:
         return result
 
     def _estimated_usage(self, req: AiRequest, provider: str, input_tokens: int, cost: float) -> AiUsage:
-        model = self._settings.get("ai_local_model") if provider == "local" else self._model_for(req)
+        model = self._settings.get("ai_local_model") if provider == "local" else self.model_for(req)
         return AiUsage(
             tier=req.tier, job_type=req.job_type, provider=provider, model=model,
             input_tokens=input_tokens, output_tokens=req.max_output_tokens, cost_usd=cost,
@@ -127,7 +127,7 @@ class AiClient:
     def _send_anthropic(self, req: AiRequest) -> Any:
         client = (self._factory or _default_anthropic_factory)(self._settings.get("anthropic_api_key"))
         return client.beta.messages.create(
-            model=self._model_for(req),
+            model=self.model_for(req),
             max_tokens=req.max_output_tokens,
             system=req.system,
             messages=[{"role": "user", "content": req.prompt}],
@@ -138,7 +138,7 @@ class AiClient:
 
     def _parse_anthropic(self, response: Any, req: AiRequest) -> tuple[AiResult, AiUsage]:
         # A server-side fallback may have served a different model than the one requested.
-        served = getattr(response, "model", None) or self._model_for(req)
+        served = getattr(response, "model", None) or self.model_for(req)
         raw = response.usage
         in_tok = int(getattr(raw, "input_tokens", 0) or 0)
         out_tok = int(getattr(raw, "output_tokens", 0) or 0)

@@ -28,7 +28,7 @@ class FakeClient:
     def is_configured(self):
         return self.configured
 
-    def _model_for(self, req):
+    def model_for(self, req):
         return "fake-model"
 
     def complete(self, req, input_tokens_estimate=None):

@@ -81,9 +81,8 @@ class PersonaAnalyst(Analyst):
         req = AiRequest(
             tier=2, job_type=f"persona:{self.name}", system=self.system, prompt=prompt,
             max_output_tokens=600, effort="low")
-        # The model is part of the key so switching model re-asks. _model_for is the client's
-        # own resolver; there is no public accessor.
-        key = cache_key(self, context.client._model_for(req), snapshot)
+        # The model is part of the key so switching model re-asks.
+        key = cache_key(self, context.client.model_for(req), symbol, snapshot)
 
         hit = context.repo.latest_decision_by_cache_key(key)
         if hit is not None:
@@ -163,8 +162,11 @@ def snapshot_filings_hash(snapshot: FundamentalsSnapshot) -> str:
     return hashlib.sha256(render(payload).encode()).hexdigest()
 
 
-def cache_key(analyst: Analyst, model: str, snapshot: FundamentalsSnapshot) -> str:
-    raw = f"{analyst.name}|{analyst.prompt_version}|{model}|{snapshot_filings_hash(snapshot)}"
+def cache_key(analyst: Analyst, model: str, symbol: str, snapshot: FundamentalsSnapshot) -> str:
+    # The symbol is part of the key: two symbols with identical filings must not share a cached
+    # row, because the row (and its decision-log entry) belongs to one symbol.
+    raw = (f"{analyst.name}|{analyst.prompt_version}|{model}|{symbol.upper()}|"
+           f"{snapshot_filings_hash(snapshot)}")
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

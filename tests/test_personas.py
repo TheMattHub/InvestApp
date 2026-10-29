@@ -22,7 +22,7 @@ class FakeClient:
     def __init__(self, reply=GOOD, error=None):
         self.reply, self.error, self.requests = reply, error, []
 
-    def _model_for(self, req):
+    def model_for(self, req):
         return "fake-model"
 
     def complete(self, req, input_tokens_estimate=None):
@@ -101,8 +101,8 @@ def test_price_only_change_hits_cache_filing_change_misses(repo):
 
 def test_key_depends_on_analyst_and_model():
     s = _snap()
-    assert cache_key(QUALITY, "m", s) != cache_key(GARP, "m", s)
-    assert cache_key(QUALITY, "m", s) != cache_key(QUALITY, "m2", s)
+    assert cache_key(QUALITY, "m", "A", s) != cache_key(GARP, "m", "A", s)
+    assert cache_key(QUALITY, "m", "A", s) != cache_key(QUALITY, "m2", "A", s)
     assert snapshot_filings_hash(s) == snapshot_filings_hash(_snap(content_hash="other"))
 
 
@@ -159,3 +159,11 @@ def test_prompts_name_no_person():
         for name in ("Buffett", "Graham", "Lynch", "Munger"):
             assert name not in p.system
     assert (QUALITY.horizon_days, DEEP_VALUE.horizon_days, GARP.horizon_days) == (252, 252, 126)
+
+
+def test_identical_filings_of_two_symbols_do_not_share_a_cache_entry(repo):
+    client = FakeClient()
+    QUALITY.analyse("AAA", _snap(symbol="AAA"), _ctx(repo, client))
+    view = QUALITY.analyse("BBB", _snap(symbol="BBB"), _ctx(repo, client))
+    assert len(client.requests) == 2 and view.cost_usd > 0
+    assert repo.latest_decisions(["BBB"], source="quality_compounder")["BBB"]["symbol"] == "BBB"
