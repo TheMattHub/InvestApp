@@ -71,8 +71,23 @@ def test_remaining_never_negative(repo):
         b.reserve(2, 0.01)
 
 
-def test_concurrent_reservations_respect_cap(repo):
+def test_concurrent_reservations_respect_cap(repo, monkeypatch):
     # Two instances: the lock and reservations are process-wide, not per instance.
+    # Make the race deterministic: hold each thread inside the spend read until both have arrived.
+    # Without the lock both read "1.00 left" before either reserves. With the lock the second
+    # thread is blocked outside, so the rendezvous times out and it proceeds after the first.
+    real_sum = repo.sum_ai_cost
+    rendezvous = threading.Barrier(2)
+
+    def slow_sum(*args, **kwargs):
+        value = real_sum(*args, **kwargs)
+        try:
+            rendezvous.wait(timeout=0.3)
+        except threading.BrokenBarrierError:
+            pass
+        return value
+
+    monkeypatch.setattr(repo, "sum_ai_cost", slow_sum)
     budgets = [_budget(repo, cap=1.00), AiBudget(repo, AppSettingsService(repo))]
     results: list[bool] = []
     barrier = threading.Barrier(2)
@@ -121,3 +136,31 @@ def test_previous_month_spend_not_counted(repo, monkeypatch):
     b = _budget(repo, cap=90)
     assert b.remaining(2) == pytest.approx(90)
     assert repo.ai_cost_by_job_type("2020-01-01T00:00:00+00:00") == {"test": 80}
+
+
+@pytest.mark.parametrize("tier", [0, 1, 4])
+def test_unknown_tier_rejected(repo, tier):
+    b = _budget(repo, cap=10)
+    with pytest.raises(ValueError):
+        b.tier_cap(tier)
+    with pytest.raises(ValueError):
+        b.remaining(tier)
+    with pytest.raises(ValueError):
+        b.reserve(tier, 1.0)
+
+
+@pytest.mark.parametrize("estimate", [-1.0, float("nan")])
+def test_invalid_estimate_rejected(repo, estimate):
+    b = _budget(repo, cap=10)
+    with pytest.raises(ValueError):
+        b.reserve(2, estimate)
+    assert b.remaining(2) == pytest.approx(10)
+
+
+def test_settle_keeps_reservation_if_insert_fails(repo, monkeypatch):
+    b = _budget(repo, cap=10)
+    rid = b.reserve(2, 4.0)
+    monkeypatch.setattr(repo, "insert_ai_usage", lambda row: (_ for _ in ()).throw(RuntimeError("db")))
+    with pytest.raises(RuntimeError):
+        b.settle(rid, _usage(1.0))
+    assert b.remaining(2) == pytest.approx(6.0)

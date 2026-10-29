@@ -80,7 +80,15 @@ class AiBudget:
     def monthly_cap(self) -> float:
         return _parse_float(self._settings.get("ai_monthly_budget_usd"), _DEFAULT_MONTHLY_BUDGET)
 
+    @staticmethod
+    def _check_tier(tier: int) -> None:
+        # Only tiers 2 and 3 have a budget pot; any other number would draw on a separate,
+        # uncapped pot and let total spend exceed the monthly cap.
+        if tier not in (2, 3):
+            raise ValueError(f"Unknown AI tier {tier!r}: only tiers 2 and 3 are budgeted")
+
     def tier_cap(self, tier: int) -> float:
+        self._check_tier(tier)
         share = _parse_float(self._settings.get("ai_tier3_share_pct"), 0.0, 0.0, 100.0) / 100
         tier3 = self.monthly_cap() * share
         return tier3 if tier == 3 else self.monthly_cap() - tier3
@@ -91,11 +99,16 @@ class AiBudget:
         return max(0.0, self.tier_cap(tier) - spent - reserved)
 
     def remaining(self, tier: int) -> float:
+        self._check_tier(tier)
         with _lock:
             return self._remaining_unlocked(tier)
 
     def reserve(self, tier: int, estimate_usd: float) -> str:
         """Hold estimate_usd against the tier's remaining budget until settle() or release()."""
+        self._check_tier(tier)
+        # `not (x >= 0)` also rejects NaN. A negative estimate would shrink the reserved sum.
+        if not (estimate_usd >= 0):
+            raise ValueError(f"Reservation estimate must be a non-negative number, got {estimate_usd!r}")
         with _lock:
             remaining = self._remaining_unlocked(tier)
             if estimate_usd > remaining:
@@ -109,7 +122,11 @@ class AiBudget:
 
     def settle(self, reservation_id: str, usage: AiUsage) -> None:
         """Record the actual usage and free the reservation. Insert first, release second, both
-        under the lock, so there is never a moment when the money counts as neither."""
+        under the lock, so there is never a moment when the money counts as neither.
+
+        Fail-safe: if the insert raises, the reservation is deliberately kept so the money stays
+        counted against the cap. Callers must wrap the call in try/finally and call release()
+        only when no usage was incurred (e.g. the API call itself failed)."""
         with _lock:
             self._repo.insert_ai_usage(usage)
             _reservations.pop(reservation_id, None)
