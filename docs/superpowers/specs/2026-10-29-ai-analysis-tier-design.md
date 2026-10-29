@@ -10,9 +10,9 @@ InvestApp grows in three capability tiers, each built on the one below:
 2. **AI decision support** — this document.
 3. **Execution and guardrails** — outlined in §11 only; designed later.
 
-The owner invests across regions (US, Europe, emerging markets), mostly through ETFs because
-they are easy to pick. They want to move toward individual **stocks and funds**, but only with
-deep, trustworthy context. Tier 2 exists to give that context: for a segment (sector, region,
+A typical user invests across regions (US, Europe, emerging markets), often through ETFs because
+they are easy to pick, and would move toward individual **stocks and funds** given deep,
+trustworthy context. Tier 2 exists to give that context: for a segment (sector, region,
 index, asset type) or a single asset, tell them what looks worth buying, what to trim or sell,
 roughly how much, and for how long to hold — with reasons they can read and check.
 
@@ -219,7 +219,7 @@ and `deep` (`ai` + TradingAgents). Without them, AI features are hidden, not bro
 ## 11. Tier 3 outline (not built now; tier 2 must not block it)
 
 - `Broker` interface with a paper broker first (the existing virtual portfolios are a natural
-  paper book), then Interactive Brokers via `ib_async` (EU account via IBKR Ireland).
+  paper book), then Interactive Brokers via `ib_async`.
 - A policy engine between any agent and the broker: max order size, max position %, daily loss and
   turnover caps, allowed universe and suitability, kill switch, live trading off by default, every
   decision logged. "Conviction requests, risk disposes" — clamps never redistribute exposure.

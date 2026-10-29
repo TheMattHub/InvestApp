@@ -63,28 +63,36 @@ Provides:
 - alert history
 - provider health visibility
 
-## Suggested data flow
+### 7. AI analysis tier (optional)
+
+Installed with the `ai` extra; the app runs unchanged without it.
+
+- `services/ai_client.py` calls Anthropic (official SDK, Batch API for the weekly run) or any OpenAI-compatible local model.
+- `services/ai_budget.py` reserves the worst-case cost before every call against a monthly cap and settles real usage after.
+- `services/ai_payload.py` builds prompts from allow-listed fields only; `services/ai_privacy.py` blocks any cloud prompt that contains the user's amounts.
+- `services/analysis/` holds the stock analysts, the ETF look-through, the 5-step blend and the segment runner; every view goes to an append-only decision log.
+- `services/sizing.py` and `services/caps.py` turn ratings into amounts locally, within caps the AI may tighten but never loosen without approval.
+- `services/portfolio_assessment.py` runs the monthly whole-portfolio review.
+
+## Data flow
 
 1. The user completes the onboarding questionnaire.
 2. The profile service computes a core and satellite allocation.
-3. Discovery providers return normalized candidate instruments.
-4. The recommendation service scores and ranks those instruments.
-5. The monitoring service re-checks tracked candidates on a schedule.
+3. Discovery providers return normalized candidate instruments from the active universe.
+4. The recommendation service scores and ranks them (profile fit plus free quant signals).
+5. The monitoring service re-checks tracked candidates on a schedule, by cost tier.
 6. The notification service sends alerts when thresholds or relevant events are triggered.
+7. Optionally, the AI tier adds analyst views, segment reports and a portfolio assessment.
 
-## Persistence model for the next phase
+## Persistence
 
-When we add a database, the first tables should be:
+One SQLite database (WAL mode), created on first run. Main groups of tables:
 
-- `users`
-- `investor_profiles`
-- `watchlists`
-- `assets`
-- `asset_snapshots`
-- `recommendation_runs`
-- `recommendations`
-- `alert_events`
-- `notification_deliveries`
+- profile, watchlist and holdings (with purchase-date exchange rates)
+- asset catalog with full-text search, index memberships and cost tiers
+- price snapshots and history, FX rates, fundamentals snapshots
+- recommendation runs, alert events and notification deliveries
+- AI usage, decision log, batches, cap changes and portfolio assessments (append-only where they record decisions)
 
 ## Provider strategy
 
@@ -123,18 +131,6 @@ Later, a learning layer can tune weights based on feedback, but it should never 
 
 ## Deployment path
 
-Phase 1 can run as a small private app on one machine or VPS with SQLite, scheduled jobs, and SMTP or Telegram notifications.
+Today InvestApp runs as one process on one machine or VPS: FastAPI, APScheduler jobs inside the same process, one SQLite database, SMTP or Telegram notifications. Basic Auth (`INVESTAPP_AUTH_USERNAME` / `_PASSWORD`) is required whenever it is reachable from other devices. A Docker image is included.
 
-Phase 2 can move to Postgres, background workers, and managed secret storage once more users or more provider traffic arrive.
-
-## MVP runtime shape
-
-For the first real continuous version, keep the runtime deliberately small:
-
-- one FastAPI web process
-- one separate worker process
-- one SQLite database
-- one saved default profile
-- one recurring monitoring cycle
-
-That gives the project persistence, restart safety, and observability without forcing a bigger infrastructure decision too early.
+Next: an always-on host with login and HTTPS so the app can be used from a phone without a computer running, and a home-screen install. Postgres and separate workers only if more users or more provider traffic arrive.

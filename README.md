@@ -44,6 +44,13 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
   available funding.
 - **Notifications** by email or Telegram: daily digests, instant alerts, and monitoring
   spotlights.
+- **Works on a phone.** Below tablet width the sidebar becomes a bottom tab bar
+  (Dashboard, Portfolio, Markets, Watchlist, More); pages fit the screen, and charts and
+  forms open full-screen.
+- **Multi-currency portfolio.** Holdings are converted to your profile's base currency;
+  cost basis uses the exchange rate of the purchase date, so P&L includes currency moves.
+- **Optional AI analysis** (bring your own Anthropic key, or a local model). See
+  [AI analysis](#ai-analysis-optional) below.
 
 ---
 
@@ -133,6 +140,48 @@ the API on every cycle.
 
 ---
 
+## AI analysis (optional)
+
+The core app needs no AI. With the extra installed and a provider set on the **Config** page,
+InvestApp adds decision support on top of the rule-based ranking:
+
+```
+pip install -e ".[ai]"
+```
+
+- **Segment report:** in the Markets Explorer, "Analyse this segment" ranks the best
+  candidates of a sector, region, index or asset type (plus what you already hold there) with
+  a 5-step rating (Buy … Sell), a horizon, the key risk and a suggested amount.
+- **Analysts:** three investor-style analysts for stocks (quality compounder, deep value,
+  GARP) and a holdings-based look-through for ETFs; a weekly run keeps views of your holdings
+  and watchlist fresh, sent as one half-price Batch API request.
+- **Portfolio assessment:** a monthly review of the whole portfolio against your profile and
+  the market, with scores, rebalancing ideas and proposed position caps.
+- **Guardrails:** amounts are computed locally within caps (single stock, sector/theme fund,
+  sector, region, and per-region/per-sector overrides). An AI may tighten a cap at once; a
+  looser cap waits for your approval, and outer bounds are set by you only.
+- **Budget:** a hard monthly cap (default $90), with an estimate before every on-demand run.
+- **Privacy:** cloud providers never receive amounts, quantities or cost basis. Prompts are
+  built from allow-listed fields only, and portfolio weights (percentages) are shared only if
+  you opt in. A local OpenAI-compatible model (e.g. Ollama, LM Studio) skips these limits
+  because nothing leaves your machine.
+
+AI views are opinions, not advice: every result shows its date, its missing data and its cost.
+Design and plans: [roadmap](docs/roadmap.md).
+
+---
+
+## Use from a phone
+
+Open the dashboard from your phone's browser on the same network
+(`http://<computer-ip>:8765`) after setting `INVESTAPP_WEB_HOST=0.0.0.0` (the default
+`127.0.0.1` only accepts connections from the computer itself). Set
+`INVESTAPP_AUTH_USERNAME` / `INVESTAPP_AUTH_PASSWORD` before exposing it beyond your own
+machine. The phone can reach the app only while the computer running it is on; an always-on
+host is on the [roadmap](docs/roadmap.md).
+
+---
+
 ## Notifications
 
 Configure Telegram and email directly from the **Config** page — no `.env` editing.
@@ -168,7 +217,8 @@ src/investapp/
   storage.py      SQLite database layer
   models.py       Pydantic models
   routers/        HTTP route handlers
-  services/       Business logic (discovery, monitoring, notifications, ...)
+  services/       Business logic (discovery, monitoring, notifications, FX, ...)
+  services/analysis/  Optional AI analysts, look-through, blend, segment reports
   templates/      Single-page dashboard (index.html)
 data/
   investapp.db    SQLite database (created on first run)
