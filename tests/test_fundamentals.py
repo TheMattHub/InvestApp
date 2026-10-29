@@ -213,3 +213,59 @@ def test_default_symbols_include_holdings_and_hot_tier(repo):
         repo.set_catalog_active_tier(symbol, tier)
     symbols = FundamentalsService(repo, _StubProvider({})).default_symbols()
     assert sorted(symbols) == ["HOLD", "HOT1"]
+
+
+def test_empty_fund_profile_is_still_a_fund():
+    """A5: Yahoo can return fundProfile as {} for a fund with no fee data."""
+    payload = {"quoteSummary": {"result": [{"fundProfile": {}}]}}
+    summary = parse_quote_summary("VWCE.DE", payload)
+    assert summary["kind"] == "fund"
+    assert summary["fund"] is not None
+
+
+def test_no_fund_profile_no_holdings_is_a_stock():
+    summary = parse_quote_summary("X", {"quoteSummary": {"result": [{}]}})
+    assert summary["kind"] == "stock"
+
+
+# --- A14: start-up refresh -------------------------------------------------
+
+class _FakeService:
+    def __init__(self):
+        self.runs = 0
+
+    def run_weekly(self):
+        self.runs += 1
+
+
+def _repo(monkeypatch, tmp_path):
+    from investapp.config import get_settings
+    from investapp.storage import AppRepository, init_db
+
+    monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "f.db"))
+    get_settings.cache_clear()
+    init_db()
+    return AppRepository()
+
+
+def test_startup_refresh_runs_once_when_table_empty(monkeypatch, tmp_path):
+    from investapp.app import start_fundamentals_bootstrap
+
+    repo = _repo(monkeypatch, tmp_path)
+    svc = _FakeService()
+    thread = start_fundamentals_bootstrap(repo, svc, enabled=True)
+    assert thread is not None and thread.daemon
+    thread.join(5)
+    assert svc.runs == 1
+
+
+def test_startup_refresh_skipped_when_disabled_or_populated(monkeypatch, tmp_path):
+    from investapp.app import start_fundamentals_bootstrap
+
+    repo = _repo(monkeypatch, tmp_path)
+    svc = _FakeService()
+    assert start_fundamentals_bootstrap(repo, svc, enabled=False) is None
+    snap = _snapshot("ENI.MI")
+    repo.upsert_fundamentals(snap)
+    assert start_fundamentals_bootstrap(repo, svc, enabled=True) is None
+    assert svc.runs == 0

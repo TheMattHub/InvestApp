@@ -175,6 +175,16 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
     return scheduler
 
 
+def start_fundamentals_bootstrap(repo: AppRepository, service, enabled: bool) -> threading.Thread | None:
+    """On a fresh database fundamentals would stay empty until the Sunday job; run one refresh
+    now in a daemon thread. Returns the thread, or None when there is nothing to do."""
+    if not enabled or repo.has_fundamentals():
+        return None
+    thread = threading.Thread(target=service.run_weekly, daemon=True, name="startup-fundamentals")
+    thread.start()
+    return thread
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     workflow = MonitoringWorkflow()
@@ -182,6 +192,8 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler.start()
     # Run first monitoring cycle in background so the server is ready immediately.
     threading.Thread(target=workflow.run_monitoring_cycle, daemon=True, name="startup-cycle").start()
+    repo = AppRepository()
+    start_fundamentals_bootstrap(repo, FundamentalsService(repo), get_settings().fundamentals_enabled)
     try:
         yield
     finally:

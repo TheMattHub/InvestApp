@@ -79,7 +79,8 @@ def parse_quote_summary(symbol: str, payload: dict) -> dict:
     ]
 
     fund = None
-    if holdings or fund_profile:
+    # `is not None`: Yahoo may send fundProfile as {} for a fund with no fee data.
+    if holdings or fund_profile is not None:
         stats = result.get("defaultKeyStatistics") or {}
         fees = (fund_profile or {}).get("feesExpensesInvestment") or {}
         expense = _raw(fees.get("annualReportExpenseRatio"))

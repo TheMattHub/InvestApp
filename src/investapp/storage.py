@@ -2169,6 +2169,10 @@ class AppRepository:
             )
         return row is None or row["content_hash"] != snapshot.content_hash
 
+    def has_fundamentals(self) -> bool:
+        with get_connection() as conn:
+            return conn.execute("SELECT 1 FROM fundamentals_snapshots LIMIT 1").fetchone() is not None
+
     def get_fundamentals(self, symbols: list[str]) -> dict[str, FundamentalsSnapshot]:
         result: dict[str, FundamentalsSnapshot] = {}
         with get_connection() as conn:
