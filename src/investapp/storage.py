@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from investapp.config import get_settings, resolve_path
 from investapp.models import (
@@ -2021,6 +2021,26 @@ class AppRepository:
                 "latest_price": float(row["latest_price"]) if row["latest_price"] is not None else None,
             })
         return results
+
+    def catalog_tag_spelling(self, dimension: Literal["region", "sector"], label: str) -> str | None:
+        """The catalog's spelling of a region/sector tag that equals ``label`` ignoring case and
+        surrounding spaces, or None when no non-dead catalog row carries it. Exact element match
+        via json_each, so "energy" does not match "clean-energy" (unlike search_catalog's LIKE)."""
+        column = {"region": "regions_json", "sector": "sectors_json"}[dimension]
+        with get_connection() as conn:
+            row = conn.execute(
+                f"""
+                SELECT TRIM(j.value) AS tag
+                FROM asset_catalog c, json_each(c.{column}) j
+                WHERE json_valid(c.{column})
+                  AND (c.data_quality IS NULL OR c.data_quality != 'dead')
+                  AND j.type = 'text'
+                  AND LOWER(TRIM(j.value)) = LOWER(TRIM(?))
+                LIMIT 1
+                """,
+                (label,),
+            ).fetchone()
+        return row["tag"] if row else None
 
     def list_index_codes_with_counts(self) -> list[dict]:
         """Return [{code, count}] for all index codes, ordered by count desc."""

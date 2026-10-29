@@ -2,7 +2,7 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 504 tests. B2 wave-end review fixed (b132bbd).
+- Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 508 tests. B2 wave-end review fixed (b132bbd).
 - Next: merge into `main` locally; clean-up before any public push; U3 (always-on host, login, PWA) needs the user's host choice; Phase C plan.
 
 ## Bug register
@@ -18,10 +18,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
-| R2-7 | open (minor) | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
-| U2-3 | open (minor) | 641–960 px icon rail still unlabelled |
-| D3-1 | open (minor) | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
-| D4-1 | open | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
+| R2-7 | fixed (minor-items commit) | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
+| U2-3 | fixed (minor-items commit) | 641–960 px icon rail still unlabelled |
+| D3-1 | fixed (minor-items commit) | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
+| D4-1 | fixed (minor-items commit) | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
 | R2-1 | fixed (b132bbd) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
 | R2-2 | fixed (b132bbd) | Expired batch releases its reservation with zero usage although billed |
 | R2-3 | fixed (b132bbd) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |
@@ -111,4 +111,5 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Wave 3 done (57d2dd2): cost KPI label follows `cost_at_today_fx_count`; cap overrides listed with Remove; dark search input (U2-1); `showPage` pushes history + `hashchange` listener (U2-2). Tests 498.
 - Wave end: coordinator browser pass on a DB copy (360 px: no sideways scroll on 10 pages, tab bar shown; 1920 px: sidebar 224 px, tab bar hidden) — clean. Opus review "ready after fixes": R2-1..R2-6; D4 tooltip escaping and D1 SDK call shapes checked OK. One fix round dispatched.
 - Fix round done (b132bbd, tests 504): R2-1..R2-6 fixed; removed `HistoryProvider` test hook. New minor R2-7.
+- Minor items fixed ("fix: minor open items", tests 508): D4-1 exchange-date daily bars for all callers (flag removed; old rows keep UTC dates, no migration); R2-7 `raise_errors` for `rate_on`; D3-1 `catalog_tag_spelling` (json_each) replaces the 2000-row scan; U2-3 tab bar up to 960 px, icon rail removed. Browser: no sideways scroll at 360/800/1920.
 - Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).

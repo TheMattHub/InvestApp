@@ -48,9 +48,6 @@ def outer_bounds(settings: AppSettingsService) -> dict[str, float]:
 # cap for one tag. They share the generic key's outer bound and floor, and the same cap_changes log.
 LABEL_DIMENSIONS: tuple[str, ...] = ("region", "sector")
 _IGNORED_BY_DIMENSION = {"region": IGNORED_REGION_TAGS, "sector": IGNORED_SECTOR_TAGS}
-# Upper limit on catalog rows scanned to validate a label; the repo filter is a LIKE substring, so
-# a label like "energy" also pulls in "clean-energy" rows before the exact match is checked.
-_LABEL_SCAN_LIMIT = 2000
 
 
 # new_value of the `user` row that removes a label override. A sentinel, not the generic value at
@@ -108,8 +105,8 @@ def canonical_label_key(repo: AppRepository, key: str) -> str | None:
     """The key spelled as the catalog spells the label, or None when it is not a valid override.
 
     Valid = region:/sector: prefix, not an ignored tag (diversified, Global, ...), and the label is
-    in the `regions` / `sectors` list of some catalog row. The match is case-insensitive (the repo
-    LIKE is too, and an AI reply may differ in case); the stored key uses the catalog's spelling.
+    in the `regions` / `sectors` list of some catalog row. The match is case-insensitive (an AI
+    reply may differ in case); the stored key uses the catalog's spelling.
     """
     parts = split_label_key(key)
     if parts is None:
@@ -117,12 +114,8 @@ def canonical_label_key(repo: AppRepository, key: str) -> str | None:
     dimension, label = parts
     if label.lower() in _IGNORED_BY_DIMENSION[dimension]:
         return None
-    rows = repo.search_catalog("", limit=_LABEL_SCAN_LIMIT, verified_only=False, **{dimension: label})
-    for row in rows:
-        for tag in row.get(f"{dimension}s") or []:
-            if isinstance(tag, str) and tag.strip().lower() == label.lower():
-                return f"{dimension}:{tag.strip()}"
-    return None
+    tag = repo.catalog_tag_spelling(dimension, label)
+    return f"{dimension}:{tag}" if tag else None
 
 
 def _tags(*groups: list[str]) -> set[str]:

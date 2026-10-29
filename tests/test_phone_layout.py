@@ -26,10 +26,10 @@ def page_html(monkeypatch, tmp_path) -> str:
         get_settings.cache_clear()
 
 
-def _phone_css(html: str) -> str:
-    """All rule text inside `@media (max-width: 640px)` blocks."""
+def _media_css(html: str, width: int) -> str:
+    """All rule text inside `@media (max-width: <width>px)` blocks."""
     blocks = []
-    for m in re.finditer(r"@media \(max-width: 640px\) \{", html):
+    for m in re.finditer(rf"@media \(max-width: {width}px\) \{{", html):
         depth, i = 1, m.end()
         while depth:
             depth += {"{": 1, "}": -1}.get(html[i], 0)
@@ -54,15 +54,27 @@ def test_more_sheet_lists_remaining_pages(page_html: str) -> None:
     assert rows == ["profile", "news", "notifications", "system", "data", "config"]
 
 
+def test_tablet_media_query_uses_tab_bar(page_html: str) -> None:
+    """U2-3: up to 960 px the labelled bottom tab bar replaces the sidebar (no icon rail)."""
+    css = _media_css(page_html, 960)
+    assert css, "no tablet media query"
+    # Tab bar shown, sidebar hidden, bottom space reserved for the bar and the notch.
+    assert ".sidebar { display: none; }" in css
+    assert ".tabbar {" in css and ".more-sheet.open" in css
+    assert "env(safe-area-inset-bottom)" in css
+    assert "#build-toast" in css
+    # The old 60 px icon rail is gone.
+    assert "margin-left: 60px" not in page_html
+    assert "width: 60px" not in css
+    # Phone-only density rules stay out of the tablet block.
+    assert "over-cap" not in css and "min-height: 40px" not in css
+
+
 def test_phone_media_query_rules(page_html: str) -> None:
-    css = _phone_css(page_html)
+    css = _media_css(page_html, 640)
     assert css, "no phone media query"
     # Grid tracks that cannot grow past the screen.
     assert "minmax(0, 1fr)" in css
-    # Tab bar shown, sidebar hidden, bottom space reserved for the bar and the notch.
-    assert ".sidebar { display: none; }" in css
-    assert "env(safe-area-inset-bottom)" in css
-    assert "#build-toast" in css
     # 40 px touch targets and full-screen modals.
     assert "min-height: 40px" in css
     assert ".trend-modal, .pam-box" in css

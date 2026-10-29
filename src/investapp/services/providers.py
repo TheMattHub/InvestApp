@@ -180,13 +180,16 @@ class YahooQuoteProvider:
         start_date: str,
         end_date: str,
         *,
-        exchange_dates: bool = False,
+        raise_errors: bool = False,
     ) -> list[dict]:
         """Fetch daily OHLCV history for a symbol between start_date and end_date (ISO format).
 
         Returns a list of snapshot dicts compatible with AppRepository.bulk_save_price_snapshots.
-        exchange_dates labels each bar with its date in the exchange's time zone instead of UTC:
-        Yahoo FX bars start at midnight London time, i.e. 23:00 UTC the day before in summer.
+        Each bar is labelled with its date in the exchange's time zone, not UTC: daily bars that
+        open before midnight UTC (London-time FX at 23:00 UTC in summer, ASX) would otherwise
+        land one day early.
+        raise_errors re-raises transport/HTTP errors instead of returning [], so a caller can
+        tell an outage from "no data" (FxService.rate_on uses it to start the FX cooldown).
         """
         import datetime as _dt
         from datetime import date
@@ -219,7 +222,10 @@ class YahooQuoteProvider:
                 )
                 response.raise_for_status()
                 data = response.json()
-        except Exception:
+        except Exception as exc:
+            # Only transport/HTTP errors mean an outage; a non-JSON body is just no data.
+            if raise_errors and isinstance(exc, httpx.HTTPError):
+                raise
             return []
 
         try:
@@ -231,7 +237,7 @@ class YahooQuoteProvider:
         except (KeyError, IndexError, TypeError):
             return []
         bar_tz: _dt.tzinfo = _dt.UTC
-        if exchange_dates and meta.get("exchangeTimezoneName"):
+        if meta.get("exchangeTimezoneName"):
             from zoneinfo import ZoneInfo
 
             try:

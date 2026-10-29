@@ -156,6 +156,25 @@ def test_search_catalog_by_sector_filter(repo):
     assert {r["symbol"] for r in combo} == {"NVDA", "MSFT"}
 
 
+def test_catalog_tag_spelling_is_exact_and_case_insensitive(repo):
+    """D3-1: exact element match over the JSON lists, returning the catalog's spelling."""
+    from investapp.storage import get_connection
+
+    icln = _make_candidate("ICLN", "Clean Energy ETF", regions=["Global"], sectors=["clean-energy"])
+    xom = _make_candidate("XOM", "Exxon", "stock", regions=["United States"], sectors=["Energy"])
+    dead = _make_candidate("DEAD", "Gone", "stock", regions=["Frontier"], sectors=["mining"])
+    repo.bulk_upsert_catalog([(icln, "curated", []), (xom, "wikipedia", []), (dead, "wikipedia", [])])
+    with get_connection() as conn:
+        conn.execute("UPDATE asset_catalog SET data_quality = 'dead' WHERE symbol = 'DEAD'")
+
+    assert repo.catalog_tag_spelling("sector", "energy") == "Energy"   # not "clean-energy"
+    assert repo.catalog_tag_spelling("sector", " CLEAN-energy ") == "clean-energy"
+    assert repo.catalog_tag_spelling("region", "united states") == "United States"
+    assert repo.catalog_tag_spelling("region", "United") is None        # no substring match
+    assert repo.catalog_tag_spelling("sector", "mining") is None        # dead rows don't count
+    assert repo.catalog_tag_spelling("region", "Frontier") is None
+
+
 def test_list_index_codes_with_counts(repo):
     for sym, name, code in [
         ("ENI.MI", "Eni", "FTSE_MIB"),

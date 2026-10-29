@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**504 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**508 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -34,7 +34,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
 - `routers/system.py` — `/catalog-status`, `/initialize-catalog`
-- `templates/index.html` — single-page Jinja2 (~5700 lines). Phone (≤640 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar; 641–960 px icon rail; grids `minmax(0,1fr)`; ranked board capped at 20 rows with Show more (phone only); modals full-screen; 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`
+- `templates/index.html` — single-page Jinja2 (~5700 lines). Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar (no icon rail). Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, folded filter bar and cards; ranked board capped at 20 rows with Show more (phone only); modals full-screen; 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`
 
 ---
 
@@ -57,6 +57,7 @@ TIERS (cost partition)
 
 - `bulk_upsert_catalog(entries)` — batched UPSERT. **Pitfall**: `asset_id=_slugify(symbol)` must be unique. `BT-A.L` and `BT.A.L` both slugify to `bt-a-l` → UNIQUE constraint. Dedup CSVs first; `BT-A.L` lives in `europe_blue_chips.csv` (`ftse100.csv` excludes it).
 - `search_catalog(q, index_code=None, asset_type=None, region=None, sector=None, limit=50, verified_only=True)` — additive filters; `region`/`sector` use `LIKE %x%` on `regions_json`/`sectors_json`; returns dicts incl. `active`, `tier`, `index_memberships`, `regions`, `sectors`, `latest_price`; active rows ordered first
+- `catalog_tag_spelling(dimension: "region"|"sector", label) → str | None` — exact, case-insensitive element match via `json_each` over `regions_json`/`sectors_json` (non-dead rows); returns the catalog's spelling. Used by `caps.canonical_label_key` to validate label overrides
 - `list_index_codes_with_counts()`, `catalog_searchable_count()`, `catalog_type_counts()`, `catalog_region_counts(regions)`, `catalog_size() → (verified, active)`
 - `mark_catalog_verified|viewed(symbol)`, `set_catalog_active_tier(symbol, tier)`
 - `load_active_catalog(tier=None)`, `load_full_catalog()` → `list[AssetCandidate]` (neither carries `index_memberships`)
@@ -246,7 +247,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`, `ai_batches`.
 - **Batch (weekly job, Anthropic only)**: `run_weekly_job` submits every uncached persona request as one half-price batch (`AiClient.submit_batch`: privacy-checks each, reserves the summed `batch=True` estimate, writes an `ai_batches` row) and returns; `collect_ai_batches` (every 15 min, and once at start-up) re-creates open batches' in-process reservations, collects ended ones (`collect_batch` settles usage and closes the row in one transaction), writes views through `PersonaAnalyst.view_from_outcome` (same path as sync) and runs look-through + blends via `analyse_symbols(provided=...)`; open batches older than 26 h are `expired` and released. Local provider: synchronous. Collection needs only a stored Anthropic key (any provider); an expired batch is charged at its estimate.
 - **ETF thesis**: look-through may ask the AI for the thesis text only (`ai_etf_thesis`, default on; tier 2, 300 tokens); reused while the cache_key is unchanged; template on any error.
-- **Entry-date FX**: `holding_metadata.entry_fx_rate/entry_fx_date/entry_fx_pair`; cost basis at the purchase-date rate (`FxService.rate_on`), so P&L includes currency moves; a missing or stale rate (pair ≠ `<cost cur><base>=X`) falls back to today's and is flagged (`cost_at_today_fx`, summary `cost_at_today_fx_count/_symbols`). Saving never fails on FX.
+- **Entry-date FX**: `holding_metadata.entry_fx_rate/entry_fx_date/entry_fx_pair`; cost basis at the purchase-date rate (`FxService.rate_on`), so P&L includes currency moves; a missing or stale rate (pair ≠ `<cost cur><base>=X`) falls back to today's and is flagged (`cost_at_today_fx`, summary `cost_at_today_fx_count/_symbols`). Saving never fails on FX. `rate_on` fetches with `raise_errors=True`: an outage raises → FX cooldown → the backfill stops; no bars → None → next holding.
+- **Daily bar dates**: `YahooQuoteProvider.fetch_historical_prices` labels every daily bar with its date in the exchange's time zone (`exchangeTimezoneName`), not UTC, for all callers (bars opening before midnight UTC, e.g. London-time FX, ASX). Rows stored before 2026-10-29 keep their UTC dates. Intraday (1d/5d) is unaffected.
 - **Sizing base**: `sizing.suggest` weighs against P = holdings value + deployable (lump sum + monthly budget); the assessment's `target_pct`, its caps clamp and its amounts use holdings value only (the weights sent are % of holdings).
 - **AI-view freshness**: cards show a blend younger than 30 days (`views.MAX_AGE`); `record_blend` and the look-through compare against the symbol's latest row for that source and write a new row when the key differs or that row is older than 7 days (`blend.REINSERT_AFTER`).
 - **UI**: Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.

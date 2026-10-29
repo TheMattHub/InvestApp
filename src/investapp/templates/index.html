@@ -796,34 +796,8 @@
     /* ─────────────────────────────────────────
        RESPONSIVE
     ───────────────────────────────────────── */
+    /* ≤960 px navigation (sidebar → bottom tab bar) lives with the tab bar styles below. */
     @media (max-width: 960px) {
-      .sidebar {
-        width: 60px;
-      }
-      .sidebar-logo-text,
-      .nav-label,
-      .sidebar-footer-text {
-        display: none;
-      }
-      .sidebar-disclaimer {
-        display: none;
-      }
-      .sidebar-logo {
-        justify-content: center;
-        padding: 16px 14px;
-      }
-      .nav-btn {
-        justify-content: center;
-        padding: 10px;
-      }
-      .nav-icon { width: auto; }
-      .sidebar-footer {
-        justify-content: center;
-      }
-      .main-content {
-        margin-left: 60px;
-        padding: 20px 16px 40px;
-      }
       /* minmax(0,1fr), not 1fr: a plain 1fr track is minmax(auto,1fr) and grows to
          its widest child (a long table, a nowrap chip row), which scrolls the page. */
       .kpi-grid,
@@ -1447,33 +1421,19 @@
     }
     #build-toast-close:hover { opacity: 1; }
 
-    /* ── Phone (≤640 px): bottom tab bar, single column, 40 px touch targets ──
-       641–960 px keeps the icon rail: at tablet width 60 px is <10% of the screen
-       and the rail already exists, so a second nav pattern is not worth it there. */
+    /* ── Tablet and phone (≤960 px): bottom tab bar instead of the sidebar ──
+       One labelled nav pattern below desktop width (U2-3: the old 60 px icon rail at
+       641–960 px had no labels). Phone-only density rules stay in the ≤640 px block. */
     .tabbar, .more-sheet, .more-backdrop, .board-more { display: none; }
 
-    @media (max-width: 640px) {
+    @media (max-width: 960px) {
       :root { --tabbar-h: 60px; }
       .sidebar { display: none; }
       .main-content {
         margin-left: 0;
-        padding: 16px 12px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24px);
+        padding: 20px 16px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24px);
       }
-      .page-header h1 { font-size: 1.3rem; }
 
-      .kpi-grid,
-      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-      .kpi-card { padding: 14px; }
-      .kpi-value { font-size: 1.2rem; overflow-wrap: anywhere; }
-      .news-grid,
-      .grid-2-tight,
-      .grid-auto-320,
-      .filter-double { grid-template-columns: minmax(0, 1fr); }
-      .filter-double .filter-section:first-child { border-right: none; border-bottom: 1px solid var(--border); }
-      .form-tabs { flex-wrap: wrap; }
-      .card { padding: 16px; }
-
-      /* Bottom tab bar */
       .tabbar {
         display: flex;
         position: fixed; left: 0; right: 0; bottom: 0;
@@ -1524,6 +1484,24 @@
         left: 12px; right: 12px;
         bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
       }
+    }
+
+    /* ── Phone (≤640 px): single column, 40 px touch targets, capped board, sheet modals ── */
+    @media (max-width: 640px) {
+      .main-content { padding-left: 12px; padding-right: 12px; padding-top: 16px; }
+      .page-header h1 { font-size: 1.3rem; }
+
+      .kpi-grid,
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .kpi-card { padding: 14px; }
+      .kpi-value { font-size: 1.2rem; overflow-wrap: anywhere; }
+      .news-grid,
+      .grid-2-tight,
+      .grid-auto-320,
+      .filter-double { grid-template-columns: minmax(0, 1fr); }
+      .filter-double .filter-section:first-child { border-right: none; border-bottom: 1px solid var(--border); }
+      .form-tabs { flex-wrap: wrap; }
+      .card { padding: 16px; }
 
       /* Touch targets ≥ 40 px */
       .btn, .form-tab, .filter-chip, .chip-label, .filter-reset-btn, .trend-horizon-btn, .trend-link { min-height: 40px; }
@@ -3554,7 +3532,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
   </main>
 
-  <!-- Phone navigation (≤640 px): bottom tab bar + "More" sheet. Hidden on wider screens. -->
+  <!-- Tablet/phone navigation (≤960 px): bottom tab bar + "More" sheet. Hidden on desktop. -->
   <nav class="tabbar" aria-label="Main">
     <button class="tab-btn" data-tab="dashboard"><em class="tab-icon">🏠</em><span>Dashboard</span></button>
     <button class="tab-btn" data-tab="portfolio"><em class="tab-icon">💼</em><span>Portfolio</span></button>
@@ -3586,7 +3564,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const btn  = document.querySelector('[data-target="' + target + '"]');
       if (page) page.classList.add('active');
       if (btn)  btn.classList.add('active');
-      // Phone tab bar: pages without their own tab light up "More".
+      // Tab bar: pages without their own tab light up "More".
       const ownTab = document.querySelector('.tab-btn[data-tab="' + target + '"]');
       document.querySelectorAll('.tab-btn').forEach(b =>
         b.classList.toggle('active', ownTab ? b === ownTab : b.dataset.tab === 'more'));
@@ -3617,8 +3595,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       b.addEventListener('click', () => showPage(b.dataset.target))
     );
 
-    // ── Phone tab bar + More sheet ────────────
-    // Same breakpoint as the CSS phone block.
+    // ── Tab bar + More sheet (≤960 px) ────────
+    // Phone-only behaviour (folds, folded filter bar): same breakpoint as the CSS ≤640 px block.
     function _isPhone() { return window.matchMedia('(max-width: 640px)').matches; }
     function openMoreSheet() {
       document.getElementById('more-sheet').classList.add('open');

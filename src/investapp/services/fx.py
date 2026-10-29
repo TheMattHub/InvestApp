@@ -124,7 +124,7 @@ class FxService:
 
     def _fetch_history(self, pair: str, start: str, end: str) -> list[dict]:
         """Network call for historical closes (stubbed suite-wide in tests)."""
-        return YahooQuoteProvider().fetch_historical_prices(pair, start, end, exchange_dates=True)
+        return YahooQuoteProvider().fetch_historical_prices(pair, start, end, raise_errors=True)
 
     def _fetch_rates(self, pairs: list[str]) -> dict[str, float]:
         """The only network call. Returns {} on failure so callers fall back to stale rates."""

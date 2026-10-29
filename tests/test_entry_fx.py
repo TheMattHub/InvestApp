@@ -282,37 +282,75 @@ def test_save_holding_via_api_stores_purchase_date_rate(monkeypatch, tmp_path):
     get_settings.cache_clear()
 
 
-def test_history_bars_use_exchange_dates(monkeypatch):
-    """Yahoo FX bars start at 23:00 UTC the day before in summer; label them with London dates."""
-    payload = {"chart": {"result": [{
-        "meta": {"currency": "EUR", "exchangeTimezoneName": "Europe/London"},
-        "timestamp": [1780786800, 1781046000],  # 2026-06-06T23:00Z, 2026-06-09T23:00Z
-        "indicators": {"quote": [{"close": [0.91, 0.92]}]},
+class _FakeYahoo:
+    """Stands in for httpx.Client: serves one chart payload, or raises / returns a bad body."""
+
+    payload: dict = {}
+    error: Exception | None = None
+
+    def __init__(self, *a, **k):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get(self, *a, **k):
+        if self.error is not None:
+            raise self.error
+        return self
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.payload
+
+
+def _chart(tz: str, timestamps: list[int], closes: list[float]) -> dict:
+    return {"chart": {"result": [{
+        "meta": {"currency": "EUR", "exchangeTimezoneName": tz},
+        "timestamp": timestamps,
+        "indicators": {"quote": [{"close": closes}]},
     }]}}
 
-    class FakeResponse:
-        def raise_for_status(self):
-            pass
 
-        def json(self):
-            return payload
+def test_history_bars_use_exchange_dates_by_default(monkeypatch):
+    """D4-1: a bar at 23:00 UTC on D-1 for an exchange in UTC+1 is dated D, for every caller."""
+    monkeypatch.setattr(providers_module.httpx, "Client", _FakeYahoo)
+    # 2026-01-14T23:00Z is midnight 2026-01-15 in Paris (UTC+1 in winter).
+    monkeypatch.setattr(_FakeYahoo, "payload", _chart("Europe/Paris", [1768431600], [80.5]))
+    rows = YahooQuoteProvider().fetch_historical_prices("MC.PA", "2026-01-10", "2026-01-16")
+    assert [r["recorded_at"] for r in rows] == ["2026-01-15"]
+    # Yahoo FX bars start at midnight London time, 23:00 UTC the day before in summer.
+    monkeypatch.setattr(_FakeYahoo, "payload", _chart(
+        "Europe/London", [1780786800, 1781046000], [0.91, 0.92]))  # 06-06T23:00Z, 06-09T23:00Z
+    rows = YahooQuoteProvider().fetch_historical_prices("USDEUR=X", "2026-06-01", "2026-06-10")
+    assert [r["recorded_at"] for r in rows] == ["2026-06-07", "2026-06-10"]
 
-    class FakeClient:
-        def __init__(self, *a, **k):
-            pass
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def get(self, *a, **k):
-            return FakeResponse()
-
-    monkeypatch.setattr(providers_module.httpx, "Client", FakeClient)
+def test_history_outage_raises_only_when_asked(monkeypatch):
+    """R2-7: an outage is [] for ordinary callers but raises for raise_errors=True."""
+    monkeypatch.setattr(providers_module.httpx, "Client", _FakeYahoo)
+    monkeypatch.setattr(_FakeYahoo, "error", providers_module.httpx.ConnectError("down"))
     yahoo = YahooQuoteProvider()
-    local = yahoo.fetch_historical_prices("USDEUR=X", "2026-06-01", "2026-06-10", exchange_dates=True)
-    assert [r["recorded_at"] for r in local] == ["2026-06-07", "2026-06-10"]
-    utc = yahoo.fetch_historical_prices("USDEUR=X", "2026-06-01", "2026-06-10")
-    assert [r["recorded_at"] for r in utc] == ["2026-06-06", "2026-06-09"]  # default unchanged
+    assert yahoo.fetch_historical_prices("USDEUR=X", "2026-06-01", "2026-06-10") == []
+    with pytest.raises(providers_module.httpx.ConnectError):
+        yahoo.fetch_historical_prices("USDEUR=X", "2026-06-01", "2026-06-10", raise_errors=True)
+
+
+def test_rate_on_outage_starts_cooldown_but_empty_data_does_not(repo, monkeypatch):
+    """R2-7 end to end through the real _fetch_history: outage -> cooldown, no bars -> None."""
+    monkeypatch.setattr(providers_module.httpx, "Client", _FakeYahoo)
+    fx = FxService(repo, FakeQuotes({}))
+    day = datetime(2026, 6, 5, tzinfo=UTC).date()
+
+    monkeypatch.setattr(_FakeYahoo, "payload", _chart("Europe/London", [], []))
+    assert fx.rate_on("USD", "EUR", day) is None
+    assert not fx_module.cooling_down()
+
+    monkeypatch.setattr(_FakeYahoo, "error", providers_module.httpx.ConnectError("down"))
+    assert fx.rate_on("USD", "EUR", day) is None
+    assert fx_module.cooling_down()
