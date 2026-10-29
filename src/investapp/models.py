@@ -782,3 +782,15 @@ class AiUsage(BaseModel):
     cache_write_tokens: int = 0
     batch: bool = False
     cost_usd: float
+
+
+class AiRequest(BaseModel):
+    tier: int
+    job_type: str
+    system: str
+    prompt: str
+    uses_portfolio_weights: bool = False
+    uses_personal_data: bool = False
+    model_role: Literal["default", "thorough"] = "default"
+    max_output_tokens: int = 2000
+    effort: Literal["low", "medium", "high"] = "medium"
