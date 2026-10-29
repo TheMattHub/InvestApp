@@ -784,6 +784,16 @@ class AiUsage(BaseModel):
     cost_usd: float
 
 
+class AiResult(BaseModel):
+    text: str
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    stop_reason: str
+
+
 class AiRequest(BaseModel):
     tier: int
     job_type: str
