@@ -669,6 +669,11 @@ def test_c3_segment_estimate_says_when_ai_is_not_configured(client, seg) -> None
     assert fake.requests == []
 
 
+def test_c3_segment_ui_stops_at_the_estimate_when_not_configured(client: TestClient) -> None:
+    html = client.get("/").text
+    assert "j.configured === false" in html
+
+
 def test_r9_jobs_current_shows_the_last_weekly_outcome(client: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(slot, "_last", None)
     assert client.get("/api/ai/jobs/current").json()["status"] == "idle"
@@ -676,6 +681,12 @@ def test_r9_jobs_current_shows_the_last_weekly_outcome(client: TestClient, monke
                    "report": None, "result": None})
     body = client.get("/api/ai/jobs/current").json()
     assert (body["kind"], body["status"], body["done"]) == ("weekly_ai_analysis", "done", 3)
+
+
+def test_c1_price_coverage_kpi_is_a_count_not_a_percent(client: TestClient) -> None:
+    html = client.get("/").text
+    assert "price_data_coverage || 0}%" not in html
+    assert "price_data_coverage || 0}/" in html
 
 
 def test_c3_assessment_estimate_says_when_ai_is_not_configured(client: TestClient) -> None:

@@ -4305,8 +4305,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           <div class="kpi-sub">${(pnl>=0?'+':'')+pnlPct.toFixed(2)}%</div></div>
         <div class="kpi-card"><span class="kpi-icon">🗂</span>
           <div class="kpi-label">Price Coverage</div>
-          <div class="kpi-value">${summary.price_data_coverage || 0}%</div>
-          <div class="kpi-sub">Live quotes</div></div>`;
+          <div class="kpi-value">${summary.price_data_coverage || 0}/${(summary.holdings || []).length}</div>
+          <div class="kpi-sub">Holdings with a price</div></div>`;
 
       const holdings = summary.holdings || [];
       if (holdings.length === 0) {
@@ -4676,6 +4676,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seg) });
         const j = await r.json();
         if (!r.ok) { _segmentMsg(j.detail || 'Estimate failed', true); return; }
+        if (j.configured === false) { _segmentMsg(j.detail || 'AI is not configured.', true); return; }
         const n = (j.symbols || []).length;
         if (!n) { _segmentMsg('No assets match this segment.'); return; }
         _segmentMsg('');
