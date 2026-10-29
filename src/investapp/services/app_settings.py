@@ -32,6 +32,12 @@ _KEY_MAP: dict[str, tuple[str, str]] = {
     "ai_monthly_budget_usd":  ("INVESTAPP_AI_MONTHLY_BUDGET_USD",   "90"),
     "ai_tier3_share_pct":     ("INVESTAPP_AI_TIER3_SHARE_PCT",      "0"),
     "ai_share_portfolio_weights": ("INVESTAPP_AI_SHARE_PORTFOLIO_WEIGHTS", "0"),
+    # Outer cap bounds (fractions of the portfolio): user-only, the AI can never cross them.
+    # Defaults mirror caps.OUTER_DEFAULT.
+    "cap_outer_single_stock": ("INVESTAPP_CAP_OUTER_SINGLE_STOCK",  "0.10"),
+    "cap_outer_sector_fund":  ("INVESTAPP_CAP_OUTER_SECTOR_FUND",   "0.25"),
+    "cap_outer_sector":       ("INVESTAPP_CAP_OUTER_SECTOR",        "0.40"),
+    "cap_outer_region":       ("INVESTAPP_CAP_OUTER_REGION",        "0.85"),
 }
 
 ALL_KEYS: list[str] = list(_KEY_MAP.keys())

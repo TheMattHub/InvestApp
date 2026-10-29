@@ -278,6 +278,17 @@ class BlendedView(BaseModel):
     data_gaps: list[str] = Field(default_factory=list)
 
 
+class SizingSuggestion(BaseModel):
+    symbol: str
+    action: Literal["buy", "trim", "hold", "none"]
+    amount: float | None = None  # in `currency` (the portfolio's base currency)
+    currency: str
+    resulting_weight_pct: float | None = None
+    horizon_days: int | None = None
+    limiting_cap: str | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
 class Recommendation(BaseModel):
     candidate: AssetCandidate
     match_score: int = Field(..., ge=0, le=100)

@@ -313,6 +313,21 @@ _SCHEMA_STATEMENTS: list[str] = [
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ai_decisions_cache_key ON ai_decisions(cache_key)",
     "CREATE INDEX IF NOT EXISTS idx_ai_decisions_symbol ON ai_decisions(symbol, created_at)",
+    # Append-only cap log. A decision on a pending row (approved/rejected/superseded) is a new
+    # row pointing back at it through ref_change_id; rows are never updated.
+    """CREATE TABLE IF NOT EXISTS cap_changes (
+        change_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        cap_key TEXT NOT NULL,
+        old_value REAL NOT NULL,
+        new_value REAL NOT NULL,
+        status TEXT NOT NULL CHECK (status IN
+            ('applied', 'pending', 'approved', 'rejected', 'superseded')),
+        source TEXT NOT NULL CHECK (source IN ('default', 'ai_assessment', 'user')),
+        reason TEXT NOT NULL,
+        ref_change_id INTEGER REFERENCES cap_changes(change_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_cap_changes_key ON cap_changes(cap_key, change_id)",
 ]
 
 
@@ -2226,6 +2241,61 @@ class AppRepository:
                 (since_iso,),
             ).fetchall()
         return {r["job_type"]: float(r["total"]) for r in rows}
+
+    # --- Cap changes (append-only: no update/delete methods by design) ---
+
+    def insert_cap_change(
+        self,
+        cap_key: str,
+        old_value: float,
+        new_value: float,
+        status: str,
+        source: str,
+        reason: str,
+        ref_change_id: int | None = None,
+    ) -> int:
+        with get_connection() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO cap_changes (created_at, cap_key, old_value, new_value, status,
+                    source, reason, ref_change_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (_utc_now(), cap_key, old_value, new_value, status, source, reason, ref_change_id),
+            )
+            return int(cur.lastrowid)
+
+    def list_cap_changes(self, cap_key: str | None = None) -> list[dict[str, Any]]:
+        """All rows oldest first, optionally for one key."""
+        sql = "SELECT * FROM cap_changes"
+        params: list[Any] = []
+        if cap_key is not None:
+            sql += " WHERE cap_key = ?"
+            params.append(cap_key)
+        with get_connection() as conn:
+            return [dict(r) for r in conn.execute(sql + " ORDER BY change_id ASC", params)]
+
+    def latest_effective_caps(self) -> dict[str, float]:
+        """Newest applied/approved new_value per cap key (unclamped)."""
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT cap_key, new_value FROM cap_changes "
+                "WHERE status IN ('applied', 'approved') ORDER BY change_id ASC"
+            ).fetchall()
+        return {r["cap_key"]: float(r["new_value"]) for r in rows}  # later rows overwrite
+
+    def open_pending_cap_changes(self) -> dict[str, dict[str, Any]]:
+        """Pending rows that no later row references (still awaiting a decision), by key."""
+        with get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM cap_changes p
+                WHERE p.status = 'pending'
+                  AND NOT EXISTS (SELECT 1 FROM cap_changes d WHERE d.ref_change_id = p.change_id)
+                ORDER BY p.change_id ASC
+                """
+            ).fetchall()
+        return {r["cap_key"]: dict(r) for r in rows}
 
     # --- Fundamentals snapshots ---
 
