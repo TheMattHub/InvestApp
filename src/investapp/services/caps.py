@@ -53,6 +53,11 @@ _IGNORED_BY_DIMENSION = {"region": IGNORED_REGION_TAGS, "sector": IGNORED_SECTOR
 _LABEL_SCAN_LIMIT = 2000
 
 
+# new_value of the `user` row that removes a label override. A sentinel, not the generic value at
+# removal time: otherwise a later change of the generic cap would resurrect the override.
+REMOVED_OVERRIDE = 0.0
+
+
 def split_label_key(key: str) -> tuple[str, str] | None:
     """("region", "Europe") for "region:Europe"; None for a generic or malformed key."""
     dimension, sep, label = key.partition(":")
@@ -72,16 +77,15 @@ def clamp_cap(key: str, value: float, outer: dict[str, float]) -> float:
 
 
 def current_caps(repo: AppRepository, settings: AppSettingsService) -> dict[str, float]:
-    """Generic caps plus active label overrides. An override equal to its generic cap is not an
-    override (that is how removal works: the user row restores the generic value)."""
+    """Generic caps plus active label overrides. A label key whose latest value is the removal
+    sentinel (0, written by remove_override) has no override; the check runs before clamping,
+    which would lift 0 to the floor."""
     outer = outer_bounds(settings)
     stored = repo.latest_effective_caps()
     caps = {key: clamp_cap(key, stored.get(key, BALANCED[key]), outer) for key in CAP_KEYS}
     for key, value in stored.items():
-        if split_label_key(key) and math.isfinite(value):
-            clamped = clamp_cap(key, value, outer)
-            if not math.isclose(clamped, caps[_generic_key(key)], abs_tol=1e-9):
-                caps[key] = clamped
+        if split_label_key(key) and math.isfinite(value) and value != REMOVED_OVERRIDE:
+            caps[key] = clamp_cap(key, value, outer)
     return caps
 
 
@@ -205,14 +209,14 @@ def _supersede_open(repo: AppRepository, key: str, source: str) -> list[dict]:
 
 
 def remove_override(repo: AppRepository, settings: AppSettingsService, key: str) -> dict:
-    """User removes a label override: a `user` row restores the generic cap (current_caps then
-    drops the key). An open pending change for the key is superseded. LookupError if none exists."""
+    """User removes a label override: a `user` row with the REMOVED_OVERRIDE sentinel (current_caps
+    then drops the key). An open pending change for the key is superseded. LookupError if none."""
     caps = current_caps(repo, settings)
     match = next((k for k in caps if k not in CAP_KEYS and k.lower() == key.lower()), None)
     if match is None:
         raise LookupError(f"no override for {key}")
     _supersede_open(repo, match, "user")
-    cid = repo.insert_cap_change(match, caps[match], caps[_generic_key(match)], "applied", "user",
+    cid = repo.insert_cap_change(match, caps[match], REMOVED_OVERRIDE, "applied", "user",
                                  "override removed")
     return _row(repo, cid)
 

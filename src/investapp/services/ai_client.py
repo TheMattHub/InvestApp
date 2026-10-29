@@ -96,6 +96,11 @@ class AiClient:
         """Only the Anthropic provider has a batch API; callers fall back to complete()."""
         return self._provider() == "anthropic" and self.is_configured()
 
+    def can_collect_batches(self) -> bool:
+        """Open batches are collected with the stored Anthropic key whatever the current provider:
+        they were billed when submitted, even if the user has since switched to a local model."""
+        return bool(self._settings.get("anthropic_api_key"))
+
     def model_for(self, req: AiRequest) -> str:
         key = "ai_model_thorough" if req.model_role == "thorough" else "ai_model_default"
         return self._settings.get(key)
@@ -257,10 +262,19 @@ class AiClient:
         return out
 
     def expire_batch(self, batch_id: str) -> None:
-        """Give up on an open batch: mark it expired and release its reservation."""
+        """Give up on an open batch: mark it expired and release its reservation. Its replies
+        may have been billed, so each item's estimate is recorded as usage (the same fail-safe
+        as an unreadable reply), in the transaction that closes the row."""
         row = self._repo.get_ai_batch(batch_id)
         if row is not None and row["status"] == "submitted":
-            self._budget.close_batch(row["reservation_id"], batch_id, "expired", [])
+            usages = [AiUsage(
+                tier=row["tier"], job_type=item.get("job_type", row["kind"]), provider="anthropic",
+                model=item.get("model", self._settings.get("ai_model_default")),
+                input_tokens=item.get("input_tokens", 0),
+                output_tokens=item.get("max_output_tokens", 0), batch=True,
+                cost_usd=item.get("estimate_usd", 0.0))
+                for item in row["payload"].get("items", {}).values()]
+            self._budget.close_batch(row["reservation_id"], batch_id, "expired", usages)
 
     def restore_batch_reservations(self) -> list[dict]:
         """Re-create the reservation of every open batch (lost on restart); returns those rows."""

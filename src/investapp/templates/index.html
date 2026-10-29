@@ -3641,6 +3641,10 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
     // Folded cards (.fold <details>) start open for desktop; close them on phones.
     if (_isPhone()) document.querySelectorAll('details.fold').forEach(d => { d.open = false; });
+    // Desktop summaries are not clickable, so widening past 640 px must reopen the folds.
+    window.matchMedia('(max-width: 640px)').addEventListener('change', e => {
+      if (!e.matches) document.querySelectorAll('details.fold').forEach(d => { d.open = true; });
+    });
 
     // ── Inner form tabs ───────────────────────
     document.querySelectorAll('.form-tab').forEach(tab => {
@@ -5280,6 +5284,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
     // Caps are fractions in the API, percentages on screen.
     function _capPct(v) { return v == null ? 'no cap' : (Number(v) * 100).toFixed(1).replace(/\.0$/, '') + '%'; }
+    // A label key's 0 is the "override removed" sentinel (caps.REMOVED_OVERRIDE), not a 0% cap.
+    function _capVal(k, v) { return String(k || '').indexOf(':') > 0 && Number(v) === 0 ? 'removed' : _capPct(v); }
     function _capName(k) { return String(k || '').replace(/_/g, ' '); }
     // Label overrides are flat keys like "region:Europe"; the label is catalog text.
     function _capLabel(k) {
@@ -5325,13 +5331,13 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           <td>${c.outer && c.outer[k] != null
             ? `<input type="number" step="0.5" min="0.5" max="100" data-outer-key="${_esc(k)}" value="${_esc((Number(c.outer[k]) * 100).toFixed(1).replace(/\.0$/, ''))}" style="width:80px;" /> %`
             : '<span class="text-muted">none</span>'}</td></tr>`).join('');
-        const pending = (c.pending || []).map(p => `<li>${_esc(_capLabel(p.cap_key))}: ${_esc(_capPct(p.old_value))} → ${_esc(_capPct(p.new_value))}
+        const pending = (c.pending || []).map(p => `<li>${_esc(_capLabel(p.cap_key))}: ${_esc(_capVal(p.cap_key, p.old_value))} → ${_esc(_capVal(p.cap_key, p.new_value))}
           <div class="text-xs text-muted">${_esc(p.reason)}</div>
           <button class="btn btn-primary btn-sm" onclick="decideCap(${Number(p.change_id)}, 'approve')">Approve</button>
           <button class="btn btn-ghost btn-sm" onclick="decideCap(${Number(p.change_id)}, 'reject')">Reject</button></li>`).join('');
         const hist = (c.history || []).map(h => `<tr><td class="text-xs">${_esc((h.created_at || '').slice(0, 10))}</td>
           <td class="text-xs">${_esc(_capLabel(h.cap_key))}</td>
-          <td class="text-xs">${_esc(_capPct(h.old_value))} → ${_esc(_capPct(h.new_value))}</td>
+          <td class="text-xs">${_esc(_capVal(h.cap_key, h.old_value))} → ${_esc(_capVal(h.cap_key, h.new_value))}</td>
           <td class="text-xs">${_esc(h.status)} · ${_esc(h.source)}</td><td class="text-xs text-muted">${_esc(h.reason)}</td></tr>`).join('');
         body.innerHTML = `<table class="text-sm" style="width:100%;"><thead><tr><th align="left">Cap</th><th align="left">Current</th><th align="left">Outer bound (yours)</th></tr></thead><tbody>${rows}</tbody></table>
           <button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="saveOuterCaps()">Save outer bounds</button>

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from investapp.config import get_settings
 from investapp.models import UserProfile
 from investapp.services import providers as providers_module
+from investapp.services import fx as fx_module
 from investapp.services.fx import FxService
 from investapp.services.portfolio import PortfolioService, record_entry_fx
 from investapp.services.providers import QuoteSnapshot, YahooQuoteProvider
@@ -50,8 +51,7 @@ class FakeHistory:
         self.fail = fail
         self.calls: list[tuple[str, str, str]] = []
 
-    def fetch_historical_prices(self, symbol, start_date, end_date, *, exchange_dates=False):
-        assert exchange_dates  # FX bars must be labelled with their London date
+    def fetch_historical_prices(self, symbol, start_date, end_date):
         self.calls.append((symbol, start_date, end_date))
         if self.fail:
             raise RuntimeError("network down")
@@ -62,10 +62,19 @@ class FakeHistory:
         ]
 
 
+class _FxWithHistory(FxService):
+    """FxService whose history network call is served by a FakeHistory (as conftest stubs it)."""
+
+    def __init__(self, repo, today: dict[str, float], history: FakeHistory):
+        super().__init__(repo, FakeQuotes(today))
+        self._history = history
+
+    def _fetch_history(self, pair, start, end):
+        return self._history.fetch_historical_prices(pair, start, end)
+
+
 def _service(today: dict[str, float], history: FakeHistory) -> PortfolioService:
-    return PortfolioService(
-        fx_service_factory=lambda r: FxService(r, FakeQuotes(today), history_provider=history)
-    )
+    return PortfolioService(fx_service_factory=lambda r: _FxWithHistory(r, today, history))
 
 
 def _add(repo, symbol, currency, entry_price, price, qty=10.0, purchase_date=None) -> int:
@@ -201,6 +210,17 @@ def test_failure_stores_nothing_stops_the_batch_and_starts_cooldown(repo):
     assert _service({}, history).fill_entry_fx_rates(DEFAULT_PROFILE_ID, repo) == 0
     assert len(history.calls) == 1        # cooldown: no new network call
     assert all(m.entry_fx_rate is None for m in repo.get_all_holding_metadata(DEFAULT_PROFILE_ID).values())
+
+
+def test_no_data_for_one_holding_skips_it_without_cooldown(repo):
+    first = _add(repo, "BBB", "USD", 100.0, 100.0, purchase_date="2026-06-05")
+    second = _add(repo, "CCC", "GBP", 50.0, 50.0, purchase_date="2026-06-05")
+    history = FakeHistory({"GBPEUR=X": {"2026-06-05": 1.17}})  # nothing for USDEUR=X
+    assert _service({}, history).fill_entry_fx_rates(DEFAULT_PROFILE_ID, repo) == 1
+    assert len(history.calls) == 2  # went on past the holding with no data
+    assert repo.get_holding_metadata(first).entry_fx_rate is None
+    assert repo.get_holding_metadata(second).entry_fx_rate == 1.17
+    assert not fx_module.cooling_down()
 
 
 def test_no_purchase_date_uses_the_day_it_was_added(repo):

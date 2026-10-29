@@ -309,6 +309,18 @@ def test_no_call_when_cache_key_matches_latest_row(repo, cat):
     assert len(first.reqs) == 1 and second.reqs == []
 
 
+def test_same_key_8_days_later_reuses_thesis_without_a_call(repo, cat):
+    _run(repo, _FakeClient("Concentrated in semiconductor equipment."))
+    _age_rows(repo, 8)
+    second = _FakeClient("Other text.")
+    v = _run(repo, second)
+    assert second.reqs == [] and v.thesis == "Concentrated in semiconductor equipment."
+    with get_connection() as conn:
+        rows = conn.execute("SELECT thesis FROM ai_decisions WHERE source = 'etf_lookthrough' "
+                            "ORDER BY decision_id").fetchall()
+    assert [r["thesis"] for r in rows] == ["Concentrated in semiconductor equipment."] * 2
+
+
 def test_prompt_has_weights_in_percent_and_no_amounts(repo, cat):
     client = _FakeClient()
     _run(repo, client)

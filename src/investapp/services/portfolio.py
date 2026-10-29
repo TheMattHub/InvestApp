@@ -14,7 +14,7 @@ from investapp.models import (
     PortfolioAllocationContext,
     PortfolioSummary,
 )
-from investapp.services.fx import FxService, normalize_currency
+from investapp.services.fx import FxService, cooling_down, normalize_currency
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 logger = logging.getLogger(__name__)
@@ -227,8 +227,9 @@ class PortfolioService:
     ) -> int:
         """Store the purchase-date rate for holdings that lack a valid one; returns how many.
 
-        Holdings in the base currency or without an entry price need none. Stops at the first
-        failure: rate_on has then started the FX cooldown, and the next run retries.
+        Holdings in the base currency or without an entry price need none. A holding with no
+        rate for its date is skipped; a fetch failure (the FX cooldown is then on) stops the
+        batch, and the next run retries.
         """
         base = _base_currency(profile_id, repo)
         fx = self._fx_factory(repo)
@@ -247,7 +248,9 @@ class PortfolioService:
                 continue
             rate = fx.rate_on(cost_cur, base, day)
             if rate is None:
-                break
+                if cooling_down():
+                    break
+                continue
             repo.set_entry_fx(h.entry_id, rate, day.isoformat(), pair)
             filled += 1
         return filled

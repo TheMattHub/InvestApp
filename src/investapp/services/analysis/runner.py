@@ -236,7 +236,7 @@ def collect_ai_batches(repo: AppRepository | None = None,
     try:
         for row in open_rows:
             results = None
-            if client.supports_batch():
+            if client.can_collect_batches():
                 try:
                     results = client.collect_batch(row["batch_id"])
                 except Exception:
@@ -249,8 +249,11 @@ def collect_ai_batches(repo: AppRepository | None = None,
             collected += 1
             try:  # the batch is already settled and closed; one bad batch must not stop the rest
                 _apply_batch_results(repo, client, row, results)
-            except Exception:
-                logger.exception("writing the results of batch %s failed", row["batch_id"])
+            except Exception as exc:
+                # The batch is closed, so it is not re-collected; its results stay retrievable
+                # from the API for 29 days under this id.
+                logger.error("writing the results of batch %s failed: %r; the paid replies are "
+                             "not stored", row["batch_id"], exc, exc_info=True)
     finally:
         slot.release_ai_slot()
     return collected

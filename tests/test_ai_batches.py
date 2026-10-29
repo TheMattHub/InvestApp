@@ -234,6 +234,44 @@ def test_open_batch_expires_after_26_hours_and_releases(repo, cat):
     assert not repo.open_ai_batches()
 
 
+def test_batch_expiring_after_switch_to_local_records_its_estimate(repo, cat):
+    fake = FakeAnthropic()
+    client = _client(repo, fake)
+    batch_id = client.submit_batch({"a": _req(), "b": _req("hi")}, kind="weekly_ai_analysis")
+    estimate = _batch_row(repo, batch_id)["estimate_usd"]
+    repo.save_settings({"ai_provider": "local"})  # the key stays stored
+    retrieved = []
+    fake.batches.retrieve = lambda bid: retrieved.append(bid) or SimpleNamespace(
+        id=bid, processing_status="in_progress")
+    with get_connection() as conn:
+        conn.execute("UPDATE ai_batches SET created_at = '2026-01-01T00:00:00+00:00'")
+    local = _client(repo, fake, provider="local")
+    assert REAL_COLLECT(repo, local) == 0
+    assert retrieved == [batch_id]  # still polled with the stored key under the local provider
+    assert _batch_row(repo, batch_id)["status"] == "expired" and not ai_budget._reservations
+    rows = _usage_rows(repo)
+    assert len(rows) == 2 and all(r["batch"] for r in rows)
+    assert sum(r["cost_usd"] for r in rows) == pytest.approx(estimate)
+    assert repo.sum_ai_cost("2000-01-01", tier=2) == pytest.approx(estimate)  # the cap counts it
+
+
+def test_failed_write_after_collect_logs_batch_id(repo, cat, monkeypatch, caplog):
+    fake = FakeAnthropic()
+    client = _client(repo, fake)
+    batch_id = client.submit_batch({"a": _req()}, kind="weekly_ai_analysis")
+    fake.batches.finish([succeeded("a")])
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(runner, "_apply_batch_results", boom)
+    with caplog.at_level("ERROR", logger=runner.logger.name):
+        assert REAL_COLLECT(repo, client) == 1
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert any(batch_id in m and "disk full" in m for m in errors)
+    assert _batch_row(repo, batch_id)["status"] == "ended"
+
+
 def test_restart_recreates_the_reservation_of_an_open_batch(repo, cat):
     client = _client(repo, FakeAnthropic())
     batch_id = client.submit_batch({"a": _req()}, kind="weekly_ai_analysis")

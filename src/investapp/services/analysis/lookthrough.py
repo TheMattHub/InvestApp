@@ -117,11 +117,16 @@ class LookThroughAnalyst(Analyst):
             [self.name, self.prompt_version, symbol, f"{conviction:.4f}"]
             + sorted(f"{s}|{convictions[s][1]}|{convictions[s][0]:.4f}" for _, s in covered)
         ).encode()).hexdigest()
-        # Only a new cache_key pays for an AI thesis; a re-run with the same inputs makes no call.
+        # Only a new cache_key pays for an AI thesis: with the same inputs the latest row's thesis
+        # is reused, also when that row is re-inserted because it is older than REINSERT_AFTER.
+        latest = context.repo.latest_decisions([symbol], source=self.name).get(symbol)
         record = should_record(context.repo, symbol, self.name, key)
-        if record:
+        if latest is not None and latest["cache_key"] == key and latest.get("thesis"):
+            thesis = latest["thesis"]
+        else:  # a new key, so should_record is True
             thesis = self._ai_thesis(symbol, context, thesis, conviction, coverage, ter_pct, fund,
                                      [(h, s, convictions[s][0]) for h, s in top])
+        if record:
             info = price_info_for(context.repo, symbol, list(own.regions) if own else [])
             context.repo.insert_ai_decision({
                 "symbol": symbol, "source": self.name, "conviction": conviction,

@@ -11,7 +11,6 @@ import logging
 import threading
 import time
 from datetime import UTC, date, datetime, timedelta
-from typing import Protocol
 
 from investapp.services.providers import (
     QuoteProvider,
@@ -33,15 +32,14 @@ _shared_provider: QuoteProvider | None = None
 _HISTORY_WINDOW_DAYS = 10
 
 
-class HistoryProvider(Protocol):
-    def fetch_historical_prices(
-        self, symbol: str, start_date: str, end_date: str, *, exchange_dates: bool = False
-    ) -> list[dict]: ...
-
-
 def _cooling_down() -> bool:
     with _state_lock:
         return _last_failed_at is not None and time.monotonic() - _last_failed_at < _FAILURE_COOLDOWN_S
+
+
+def cooling_down() -> bool:
+    """True while fetches are paused after a network failure."""
+    return _cooling_down()
 
 
 def _mark_failed() -> None:
@@ -63,11 +61,9 @@ class FxService:
         repo: AppRepository,
         provider: QuoteProvider | None = None,
         max_age_hours: int = 24,
-        history_provider: HistoryProvider | None = None,
     ) -> None:
         self._repo = repo
         self._provider = provider
-        self._history_provider = history_provider
         self._max_age = timedelta(hours=max_age_hours)
 
     def rates_to(self, base: str, currencies: set[str]) -> dict[str, float]:
@@ -99,6 +95,8 @@ class FxService:
 
         Same convention as rates_to (base per 1 unit of currency); base -> 1.0. None when the
         rate is unavailable or the FX cooldown is active, so callers store nothing and retry.
+        Only a raised fetch starts the cooldown: no bar for one pair/date says nothing about the
+        network, and pausing on it would also stall live rates for everyone.
         """
         if currency == base:
             return 1.0
@@ -109,8 +107,10 @@ class FxService:
         try:
             rows = self._fetch_history(pair, start, day.isoformat())
         except Exception:
-            logger.warning("FX history fetch raised for %s", pair, exc_info=True)
-            rows = []
+            logger.warning("FX history fetch raised for %s; retrying in %d min",
+                           pair, _FAILURE_COOLDOWN_S // 60, exc_info=True)
+            _mark_failed()
+            return None
         # Bars are labelled with their London date, so "on or before" never picks the next day.
         closes = sorted(
             (r["recorded_at"], r["price"])
@@ -118,16 +118,13 @@ class FxService:
             if r.get("price") and r["price"] > 0 and r.get("recorded_at", "") <= day.isoformat()
         )
         if not closes:
-            logger.warning("No FX close for %s on or before %s; retrying in %d min",
-                           pair, day, _FAILURE_COOLDOWN_S // 60)
-            _mark_failed()
+            logger.warning("No FX close for %s on or before %s", pair, day)
             return None
         return float(closes[-1][1])
 
     def _fetch_history(self, pair: str, start: str, end: str) -> list[dict]:
         """Network call for historical closes (stubbed suite-wide in tests)."""
-        provider = self._history_provider or YahooQuoteProvider()
-        return provider.fetch_historical_prices(pair, start, end, exchange_dates=True)
+        return YahooQuoteProvider().fetch_historical_prices(pair, start, end, exchange_dates=True)
 
     def _fetch_rates(self, pairs: list[str]) -> dict[str, float]:
         """The only network call. Returns {} on failure so callers fall back to stale rates."""

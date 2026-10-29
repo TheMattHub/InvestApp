@@ -166,12 +166,25 @@ def test_rebalancing_target_clamped_to_label_override(repo):
 def test_removing_override_restores_generic_cap(repo):
     _propose(repo, "region:Europe", 0.50)
     row = remove_override(repo, AppSettingsService(repo), "region:europe")
-    assert (row["source"], row["status"], row["new_value"]) == ("user", "applied", 0.75)
+    assert (row["source"], row["status"], row["new_value"]) == ("user", "applied", 0.0)
     assert "region:Europe" not in _caps(repo) and _caps(repo)["region"] == 0.75
     with pytest.raises(LookupError):
         remove_override(repo, AppSettingsService(repo), "region:Europe")
     with pytest.raises(LookupError):  # a generic key is not an override
         remove_override(repo, AppSettingsService(repo), "region")
+
+
+def test_removed_override_stays_removed_after_generic_cap_changes(repo):
+    _propose(repo, "region:Europe", 0.50)
+    remove_override(repo, AppSettingsService(repo), "region:Europe")
+    (row,) = _propose(repo, "region", 0.50)  # generic tightening applies now
+    assert row["status"] == "applied"
+    caps = _caps(repo)
+    assert "region:Europe" not in caps and caps["region"] == 0.50
+    holdings = [_holding("X", 68_000, ["Europe"], ["diversified"]),
+                _holding("Y", 68_000, ["United States"], ["diversified"])]
+    eu = _suggest(_candidate("SIE.DE", ["Europe"], ["industrials"]), holdings, caps)
+    assert eu.limiting_cap == "region" and eu.amount == 5000.0  # 0.5·146k − 68k
 
 
 def test_removing_override_supersedes_its_open_pending_change(repo):
@@ -191,6 +204,6 @@ def test_caps_api_lists_overrides_and_delete_removes(repo):
     assert client.delete("/api/ai/caps/override/region:Nowhere").status_code == 404
     assert client.delete("/api/ai/caps/override/region").status_code == 404
     resp = client.delete("/api/ai/caps/override/region:United%20States")
-    assert resp.status_code == 200 and resp.json()["new_value"] == 0.75
+    assert resp.status_code == 200 and resp.json()["new_value"] == 0.0
     assert "region:United States" not in client.get("/api/ai/caps").json()["current"]
     assert client.delete("/api/ai/caps/override/region:United%20States").status_code == 404
