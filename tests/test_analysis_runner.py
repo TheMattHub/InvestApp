@@ -28,6 +28,9 @@ class FakeClient:
     def is_configured(self):
         return self.configured
 
+    def supports_batch(self):  # synchronous path; batches are covered in test_ai_batches.py
+        return False
+
     def model_for(self, req):
         return "fake-model"
 

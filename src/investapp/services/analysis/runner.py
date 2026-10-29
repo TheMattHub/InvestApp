@@ -2,21 +2,25 @@
 
 `analyse_symbols` holds no global state, so a caller (the weekly job here, the segment API
 in Task 7) decides who may run it by taking the AI job slot first.
+
+Weekly job on Anthropic: it submits every uncached persona request as one half-price batch and
+returns; `collect_ai_batches` (every 15 min) writes the decision rows when the batch has ended,
+then runs look-through and blends for the batch's symbols. A local provider runs synchronously.
 """
 import logging
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 
 from investapp import catalog
-from investapp.models import AnalysisRunReport, AnalystView, BlendedView
+from investapp.models import AiRequest, AnalysisRunReport, AnalystView, BlendedView
 from investapp.services.ai_budget import AiBudget, BudgetExceeded
-from investapp.services.ai_client import AiClient, AiNotConfigured
-from investapp.services.ai_privacy import held_symbols
+from investapp.services.ai_client import BATCH_MAX_AGE, AiClient, AiNotConfigured
+from investapp.services.ai_privacy import PrivacyViolation, held_symbols
 from investapp.services.analysis import slot
 from investapp.services.analysis.base import AnalysisContext
 from investapp.services.analysis.blend import blend, price_info_for, record_blend
 from investapp.services.analysis.lookthrough import LookThroughAnalyst
-from investapp.services.analysis.personas import DEEP_VALUE, GARP, QUALITY
+from investapp.services.analysis.personas import DEEP_VALUE, GARP, QUALITY, input_estimate
 from investapp.services.analysis.segments import pinned_segments, shortlist
 from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
@@ -41,7 +45,10 @@ def analyse_symbols(
     client: AiClient,
     symbols: list[str],
     on_progress: Callable[[int, int], None] | None = None,
+    provided: dict[tuple[str, str], AnalystView] | None = None,
 ) -> tuple[dict[str, BlendedView], AnalysisRunReport]:
+    """`provided` maps (symbol, persona name) to a view already obtained (a collected batch
+    item); those personas are not asked again."""
     unique = list(dict.fromkeys(symbols))
     total = len(unique)
     blends: dict[str, BlendedView] = {}
@@ -77,7 +84,9 @@ def analyse_symbols(
                         horizon_days=252, data_gaps=["no_fundamentals"]))
                 else:
                     for persona in PERSONAS:
-                        view = persona.analyse(symbol, snapshot, ctx)
+                        view = (provided or {}).get((symbol, persona.name))
+                        if view is None:
+                            view = persona.analyse(symbol, snapshot, ctx)
                         views.append(view)
                         counts["cost"] += view.cost_usd or 0.0
                         if view.cache_key and not view.cost_usd and not view.abstained:
@@ -144,7 +153,9 @@ def run_weekly_job(repo: AppRepository | None = None,
     try:
         symbols = weekly_symbols(repo)
         outcome["total"] = len(symbols)
-        _, rep = analyse_symbols(repo, client, symbols, slot.set_progress)
+        rep = _submit_weekly_batch(repo, client, symbols) if client.supports_batch() else None
+        if rep is None:  # local provider, or nothing left to ask: run synchronously
+            _, rep = analyse_symbols(repo, client, symbols, slot.set_progress)
         outcome.update(status=rep.status, report=rep.model_dump(),
                        done=(slot.current_job() or {}).get("done", 0))
     finally:
@@ -152,3 +163,117 @@ def run_weekly_job(repo: AppRepository | None = None,
         slot.release_ai_slot()
     logger.info("weekly_ai_analysis: %s", rep.model_dump())
     return rep
+
+
+def _submit_weekly_batch(repo: AppRepository, client: AiClient,
+                         symbols: list[str]) -> AnalysisRunReport | None:
+    """Submit one batch with every uncached persona request. None when there is nothing to
+    ask, so the caller runs the (call-free) synchronous pass instead."""
+    def report(status: str, message: str) -> AnalysisRunReport:
+        return AnalysisRunReport(symbols=len(symbols), analysed=0, cache_hits=0, abstained=0,
+                                 cost_usd=0.0, status=status, message=message)
+
+    if any(row["kind"] == SLOT_KIND for row in repo.open_ai_batches()):
+        return report("done", "The previous weekly batch is still open; nothing submitted")
+    snapshots = repo.get_fundamentals(symbols)
+    reqs: dict[str, AiRequest] = {}
+    meta: dict[str, dict] = {}
+    for symbol in symbols:
+        snapshot = snapshots.get(symbol)
+        if snapshot is None or snapshot.kind != "stock":
+            continue
+        for persona in PERSONAS:
+            req = persona.build_request(snapshot)
+            key = persona.key_for(client, symbol, snapshot, req)
+            if repo.latest_decision_by_cache_key(key) is not None:
+                continue
+            try:
+                client.check_privacy(req)
+            except PrivacyViolation:
+                # Left out: at collect time the synchronous pass blocks it again (no spend)
+                # and the persona abstains with privacy_block.
+                logger.warning("persona %s for %s left out of the batch: privacy", persona.name,
+                               symbol)
+                continue
+            # custom_id must match ^[a-zA-Z0-9_-]{1,64}$; the payload maps it back.
+            cid = f"r{len(reqs)}"
+            reqs[cid] = req
+            meta[cid] = {"symbol": symbol, "analyst": persona.name, "cache_key": key}
+    if not reqs:
+        return None
+    try:
+        batch_id = client.submit_batch(
+            reqs, kind=SLOT_KIND, meta=meta, context={"symbols": symbols},
+            input_tokens={cid: input_estimate(req) for cid, req in reqs.items()})
+    except BudgetExceeded as exc:
+        return report("stopped_budget", str(exc))
+    except AiNotConfigured as exc:
+        return report("not_configured", str(exc))
+    return report("done", f"Batch {batch_id} submitted with {len(reqs)} request(s); "
+                          "results are collected within 24 h")
+
+
+def _age(row: dict) -> float:
+    created = datetime.fromisoformat(row["created_at"])
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - created).total_seconds()
+
+
+def collect_ai_batches(repo: AppRepository | None = None,
+                       client: AiClient | None = None) -> int:
+    """The `collect_ai_batches` job (every 15 min). Re-creates the reservations of open batches
+    (lost on restart), collects ended ones, and expires those older than BATCH_MAX_AGE.
+    Returns how many batches were collected."""
+    repo = repo or AppRepository()
+    client = client or default_client(repo)
+    open_rows = client.restore_batch_reservations()
+    if not open_rows:
+        return 0
+    if not slot.try_acquire_ai_slot(SLOT_KIND):
+        return 0  # the next tick retries
+    collected = 0
+    try:
+        for row in open_rows:
+            results = None
+            if client.supports_batch():
+                try:
+                    results = client.collect_batch(row["batch_id"])
+                except Exception:
+                    logger.exception("collecting batch %s failed", row["batch_id"])
+            if results is None:
+                if _age(row) > BATCH_MAX_AGE.total_seconds():
+                    logger.warning("batch %s expired after %s", row["batch_id"], BATCH_MAX_AGE)
+                    client.expire_batch(row["batch_id"])
+                continue
+            collected += 1
+            try:  # the batch is already settled and closed; one bad batch must not stop the rest
+                _apply_batch_results(repo, client, row, results)
+            except Exception:
+                logger.exception("writing the results of batch %s failed", row["batch_id"])
+    finally:
+        slot.release_ai_slot()
+    return collected
+
+
+def _apply_batch_results(repo: AppRepository, client: AiClient, row: dict,
+                         results: list) -> None:
+    """Write the collected persona views (same path as synchronous calls), then look-through
+    and blends for every symbol of the batch."""
+    items = row["payload"].get("items", {})
+    ctx = AnalysisContext(repo=repo, client=client, as_of=date.today().isoformat())
+    personas = {p.name: p for p in PERSONAS}
+    provided: dict[tuple[str, str], AnalystView] = {}
+    for cid, outcome in results:  # keyed by custom_id: results arrive in any order
+        item = items.get(cid) or {}
+        persona = personas.get(item.get("analyst"))
+        if persona is None:
+            logger.warning("batch %s: unknown item %s", row["batch_id"], cid)
+            continue
+        provided[(item["symbol"], persona.name)] = persona.view_from_outcome(
+            item["symbol"], ctx, item["cache_key"], outcome)
+    symbols = row["payload"].get("symbols") or sorted({i["symbol"] for i in items.values()})
+    _, rep = analyse_symbols(repo, client, symbols, slot.set_progress, provided=provided)
+    slot.set_last({"status": rep.status, "kind": SLOT_KIND, "done": len(symbols),
+                   "total": len(symbols), "report": rep.model_dump(), "result": None})
+    logger.info("collect_ai_batches %s: %s", row["batch_id"], rep.model_dump())

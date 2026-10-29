@@ -75,5 +75,6 @@ def _fast_test_defaults(request, monkeypatch):
     # The weekly/monthly AI jobs must never fire from a test (it would build a real AiClient).
     from investapp.services.analysis import runner as _runner
     monkeypatch.setattr(_runner, "run_weekly_job", lambda *a, **k: None)
+    monkeypatch.setattr(_runner, "collect_ai_batches", lambda *a, **k: 0)
     from investapp.services import portfolio_assessment as _assessment
     monkeypatch.setattr(_assessment, "run_monthly_job", lambda *a, **k: None)

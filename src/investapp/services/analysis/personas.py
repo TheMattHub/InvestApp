@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 
-from investapp.models import AiRequest, AnalystView, FundamentalsSnapshot
+from investapp.models import AiRequest, AiResult, AnalystView, FundamentalsSnapshot
 from investapp.services.ai_budget import BudgetExceeded
 from investapp.services.ai_client import AiNotConfigured, AiRefusal
 from investapp.services.ai_payload import render, snapshot_view
@@ -79,6 +79,17 @@ class PersonaAnalyst(Analyst):
         # The model is part of the key so switching model re-asks.
         return cache_key(self, client.model_for(req), symbol, snapshot)
 
+    def cached_view(self, symbol: str, context: AnalysisContext, key: str) -> AnalystView | None:
+        """The view logged under `key`, served at no cost, or None when there is none."""
+        hit = context.repo.latest_decision_by_cache_key(key)
+        if hit is None:
+            return None
+        return AnalystView(
+            analyst=self.name, symbol=symbol, as_of=context.as_of,
+            conviction=hit["conviction"], abstained=hit["conviction"] is None,
+            thesis=hit["thesis"], horizon_days=hit["horizon_days"] or self.horizon_days,
+            data_gaps=hit["data_gaps"], model=hit["model"], cost_usd=0.0, cache_key=key)
+
     def analyse(
         self, symbol: str, snapshot: FundamentalsSnapshot, context: AnalysisContext
     ) -> AnalystView:
@@ -89,26 +100,32 @@ class PersonaAnalyst(Analyst):
 
         req = self.build_request(snapshot)
         key = self.key_for(context.client, symbol, snapshot, req)
-
-        hit = context.repo.latest_decision_by_cache_key(key)
+        hit = self.cached_view(symbol, context, key)
         if hit is not None:
-            return AnalystView(
-                analyst=self.name, symbol=symbol, as_of=context.as_of,
-                conviction=hit["conviction"], abstained=hit["conviction"] is None,
-                thesis=hit["thesis"], horizon_days=hit["horizon_days"] or self.horizon_days,
-                data_gaps=hit["data_gaps"], model=hit["model"], cost_usd=0.0, cache_key=key)
-
+            return hit
         try:
-            result = context.client.complete(req, input_tokens_estimate=input_estimate(req))
-        except (BudgetExceeded, AiNotConfigured):
-            raise
-        except AiRefusal:
+            outcome: AiResult | Exception = context.client.complete(
+                req, input_tokens_estimate=input_estimate(req))
+        except Exception as exc:
+            outcome = exc
+        return self.view_from_outcome(symbol, context, key, outcome)
+
+    def view_from_outcome(
+        self, symbol: str, context: AnalysisContext, key: str, outcome: AiResult | Exception
+    ) -> AnalystView:
+        """Turn a reply, or the error in its place, into a view and (when readable) a decision
+        row. Synchronous calls and collected batch items both come through here, so parsing
+        and abstain rules are the same for both. Budget and configuration errors stop the run."""
+        if isinstance(outcome, (BudgetExceeded, AiNotConfigured)):
+            raise outcome
+        if isinstance(outcome, AiRefusal):
             return self._view(symbol, context, gaps=["ai_refused"])
-        except PrivacyViolation:
+        if isinstance(outcome, PrivacyViolation):
             return self._view(symbol, context, gaps=["privacy_block"])
-        except Exception:
-            logger.exception("persona %s failed for %s", self.name, symbol)
+        if isinstance(outcome, Exception):
+            logger.error("persona %s failed for %s", self.name, symbol, exc_info=outcome)
             return self._view(symbol, context, gaps=["ai_error"])
+        result = outcome
 
         parsed = _parse_reply(result.text)
         if parsed is None:  # no row: the next run retries

@@ -85,6 +85,7 @@ TIERS (cost partition)
 | `refresh_cold_tier` | Sunday 03:00 |
 | `refresh_fundamentals` | Sunday 07:30 |
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
+| `collect_ai_batches` | every 15 min, and at start-up |
 | `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |
 | `verify_catalog` | every 2h |
@@ -241,7 +242,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - **Base currency**: portfolio and recommendations convert holdings into the profile base currency via `FxService`; currencies with no rate are listed as unconverted, never mixed.
 - **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` (built from `PortfolioService`) collects the user's figures; whole numbers under 100 only count next to a held symbol or a unit word (shares, units, qty), numbers followed by % are ignored. Prompt data comes only from the fail-closed allow-lists in `services/ai_payload.py` (`profile_view`, `snapshot_view`, `weights_view`); fields added to models stay out until listed there. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
 - **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0.
-- **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`.
+- **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`, `ai_batches`.
+- **Batch (weekly job, Anthropic only)**: `run_weekly_job` submits every uncached persona request as one half-price batch (`AiClient.submit_batch`: privacy-checks each, reserves the summed `batch=True` estimate, writes an `ai_batches` row) and returns; `collect_ai_batches` (every 15 min, and once at start-up) re-creates open batches' in-process reservations, collects ended ones (`collect_batch` settles usage and closes the row in one transaction), writes views through `PersonaAnalyst.view_from_outcome` (same path as sync) and runs look-through + blends via `analyse_symbols(provided=...)`; open batches older than 26 h are `expired` and released. Local provider: synchronous.
 - **Sizing base**: `sizing.suggest` weighs against P = holdings value + deployable (lump sum + monthly budget); the assessment's `target_pct`, its caps clamp and its amounts use holdings value only (the weights sent are % of holdings).
 - **AI-view freshness**: cards show a blend younger than 30 days (`views.MAX_AGE`); `record_blend` and the look-through compare against the symbol's latest row for that source and write a new row when the key differs or that row is older than 7 days (`blend.REINSERT_AFTER`).
 - **UI**: Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.

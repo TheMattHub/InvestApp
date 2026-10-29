@@ -3,6 +3,7 @@ import secrets
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
@@ -184,6 +185,18 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         hour=8,
         minute=30,
         id="weekly_ai_analysis",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # Collects the weekly batch. Also runs once at start-up: that re-creates the reservations of
+    # open batches (in-process only), so money already committed stays counted after a restart.
+    scheduler.add_job(
+        lambda: analysis_runner.collect_ai_batches(),
+        trigger="interval",
+        minutes=15,
+        next_run_time=datetime.now(timezone.utc),  # aware: the scheduler's zone may differ
+        id="collect_ai_batches",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

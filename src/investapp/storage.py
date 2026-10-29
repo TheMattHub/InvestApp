@@ -328,6 +328,21 @@ _SCHEMA_STATEMENTS: list[str] = [
         ref_change_id INTEGER REFERENCES cap_changes(change_id)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_cap_changes_key ON cap_changes(cap_key, change_id)",
+    # One row per Anthropic message batch (weekly analysis). status: submitted -> ended | expired.
+    # payload_json maps custom_id -> item metadata; estimate_usd and tier let a restart
+    # re-create the in-process reservation; cost_usd is the settled cost once ended.
+    """CREATE TABLE IF NOT EXISTS ai_batches (
+        batch_id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('submitted', 'ended', 'expired')),
+        kind TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        tier INTEGER NOT NULL,
+        reservation_id TEXT NOT NULL,
+        estimate_usd REAL NOT NULL,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        completed_at TEXT
+    )""",
     # One row per portfolio assessment run that got a reply (status done | unparseable).
     """CREATE TABLE IF NOT EXISTS portfolio_assessments (
         assessment_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2165,16 +2180,65 @@ class AppRepository:
 
     def insert_ai_usage(self, row: AiUsage) -> None:
         with get_connection() as conn:
+            self._insert_ai_usage(conn, row)
+
+    @staticmethod
+    def _insert_ai_usage(conn: Any, row: AiUsage) -> None:
+        conn.execute(
+            """
+            INSERT INTO ai_usage (recorded_at, tier, job_type, provider, model, input_tokens,
+                output_tokens, cache_read_tokens, cache_write_tokens, batch, cost_usd)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (_utc_now(), row.tier, row.job_type, row.provider, row.model, row.input_tokens,
+             row.output_tokens, row.cache_read_tokens, row.cache_write_tokens,
+             int(row.batch), row.cost_usd),
+        )
+
+    # --- AI message batches ---
+
+    def insert_ai_batch(self, batch_id: str, kind: str, tier: int, reservation_id: str,
+                        estimate_usd: float, payload: dict[str, Any]) -> None:
+        with get_connection() as conn:
             conn.execute(
-                """
-                INSERT INTO ai_usage (recorded_at, tier, job_type, provider, model, input_tokens,
-                    output_tokens, cache_read_tokens, cache_write_tokens, batch, cost_usd)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (_utc_now(), row.tier, row.job_type, row.provider, row.model, row.input_tokens,
-                 row.output_tokens, row.cache_read_tokens, row.cache_write_tokens,
-                 int(row.batch), row.cost_usd),
+                "INSERT INTO ai_batches (batch_id, created_at, status, kind, payload_json, tier, "
+                "reservation_id, estimate_usd) VALUES (?, ?, 'submitted', ?, ?, ?, ?, ?)",
+                (batch_id, _utc_now(), kind, json.dumps(payload), tier, reservation_id,
+                 estimate_usd),
             )
+
+    @staticmethod
+    def _batch_dict(r: Any) -> dict[str, Any]:
+        d = dict(r)
+        d["payload"] = json.loads(d.pop("payload_json") or "{}")
+        return d
+
+    def get_ai_batch(self, batch_id: str) -> dict[str, Any] | None:
+        with get_connection() as conn:
+            r = conn.execute("SELECT * FROM ai_batches WHERE batch_id = ?", (batch_id,)).fetchone()
+        return self._batch_dict(r) if r else None
+
+    def open_ai_batches(self) -> list[dict[str, Any]]:
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM ai_batches WHERE status = 'submitted' ORDER BY created_at").fetchall()
+        return [self._batch_dict(r) for r in rows]
+
+    def close_ai_batch(self, batch_id: str, status: str, usages: list[AiUsage]) -> bool:
+        """Mark an open batch ended/expired and record its usage, in one transaction, so a crash
+        never leaves usage recorded for a batch that still looks open (it would be re-collected
+        and charged twice). False, with nothing written, when the batch was not open."""
+        with get_connection() as conn:
+            cur = conn.execute(
+                "UPDATE ai_batches SET status = ?, cost_usd = ?, completed_at = ? "
+                "WHERE batch_id = ? AND status = 'submitted'",
+                (status, sum(u.cost_usd for u in usages), _utc_now(), batch_id),
+            )
+            if cur.rowcount == 0:
+                return False
+            for usage in usages:
+                self._insert_ai_usage(conn, usage)
+            return True
 
     # --- AI decision log (append-only: no update/delete methods by design) ---
 

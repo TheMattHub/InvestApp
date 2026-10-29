@@ -48,17 +48,19 @@ def cost_usd(
 
 
 def worst_case_cost_usd(
-    input_tokens: int, output_tokens: int, cache_read_tokens: int = 0, cache_write_tokens: int = 0
+    input_tokens: int, output_tokens: int, cache_read_tokens: int = 0, cache_write_tokens: int = 0,
+    batch: bool = False,
 ) -> float:
     """Cost at the highest known input and output prices, for usage on a model with no price."""
     in_price = max(p[0] for p in PRICES_PER_MTOK.values())
     out_price = max(p[1] for p in PRICES_PER_MTOK.values())
-    return (
+    total = (
         input_tokens * in_price
         + output_tokens * out_price
         + cache_read_tokens * in_price * _CACHE_READ_FACTOR
         + cache_write_tokens * in_price * _CACHE_WRITE_FACTOR
     ) / 1_000_000
+    return total * _BATCH_FACTOR if batch else total
 
 
 # Reservations are process-wide on purpose: two AiBudget instances (or threads) in one process
@@ -133,4 +135,21 @@ class AiBudget:
 
     def release(self, reservation_id: str) -> None:
         with _lock:
+            _reservations.pop(reservation_id, None)
+
+    def restore(self, reservation_id: str, tier: int, amount_usd: float) -> None:
+        """Re-create a reservation lost with the process (an open batch after a restart). No cap
+        check: the money was committed before the restart, so it must count whatever is left.
+        Idempotent: an existing reservation with that id is kept."""
+        self._check_tier(tier)
+        with _lock:
+            _reservations.setdefault(reservation_id, (tier, max(0.0, float(amount_usd))))
+
+    def close_batch(self, reservation_id: str, batch_id: str, status: str,
+                    usages: list[AiUsage]) -> None:
+        """Close an open batch: record its usage and its final status in one transaction, then
+        free its reservation. Same fail-safe as settle(): if the write raises, the reservation
+        is kept. A batch already closed (another collector got there first) only frees it."""
+        with _lock:
+            self._repo.close_ai_batch(batch_id, status, usages)
             _reservations.pop(reservation_id, None)
