@@ -289,6 +289,30 @@ _SCHEMA_STATEMENTS: list[str] = [
         cost_usd REAL NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ai_usage_recorded ON ai_usage(recorded_at)",
+    # Append-only decision log. Phase C settlement fills settled_at/excess_return later.
+    """CREATE TABLE IF NOT EXISTS ai_decisions (
+        decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        source TEXT NOT NULL,
+        rating TEXT,
+        conviction REAL,
+        horizon_days INTEGER,
+        thesis TEXT NOT NULL DEFAULT '',
+        price_at_decision REAL,
+        price_currency TEXT,
+        benchmark TEXT NOT NULL,
+        benchmark_price REAL,
+        model TEXT,
+        prompt_version TEXT,
+        cache_key TEXT,
+        data_gaps_json TEXT NOT NULL DEFAULT '[]',
+        cost_usd REAL NOT NULL DEFAULT 0,
+        settled_at TEXT,
+        excess_return REAL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_ai_decisions_cache_key ON ai_decisions(cache_key)",
+    "CREATE INDEX IF NOT EXISTS idx_ai_decisions_symbol ON ai_decisions(symbol, created_at)",
 ]
 
 
@@ -2127,6 +2151,62 @@ class AppRepository:
                  row.output_tokens, row.cache_read_tokens, row.cache_write_tokens,
                  int(row.batch), row.cost_usd),
             )
+
+    # --- AI decision log (append-only: no update/delete methods by design) ---
+
+    def insert_ai_decision(self, row: dict[str, Any]) -> int:
+        """Append one decision. `benchmark` is required; created_at defaults to now."""
+        data_gaps = json.dumps(row.get("data_gaps") or [])
+        with get_connection() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO ai_decisions (created_at, symbol, source, rating, conviction,
+                    horizon_days, thesis, price_at_decision, price_currency, benchmark,
+                    benchmark_price, model, prompt_version, cache_key, data_gaps_json, cost_usd)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (row.get("created_at") or _utc_now(), row["symbol"], row["source"],
+                 row.get("rating"), row.get("conviction"), row.get("horizon_days"),
+                 row.get("thesis", ""), row.get("price_at_decision"), row.get("price_currency"),
+                 row["benchmark"], row.get("benchmark_price"), row.get("model"),
+                 row.get("prompt_version"), row.get("cache_key"), data_gaps,
+                 row.get("cost_usd", 0.0)),
+            )
+            return int(cur.lastrowid)
+
+    def latest_decision_by_cache_key(self, cache_key: str) -> dict[str, Any] | None:
+        with get_connection() as conn:
+            r = conn.execute(
+                "SELECT * FROM ai_decisions WHERE cache_key = ? "
+                "ORDER BY created_at DESC, decision_id DESC LIMIT 1",
+                (cache_key,),
+            ).fetchone()
+        return self._decision_dict(r) if r else None
+
+    def latest_decisions(
+        self, symbols: list[str], source: str | None = None
+    ) -> dict[str, dict[str, Any]]:
+        """Newest decision per symbol (optionally for one source), keyed by symbol as stored."""
+        if not symbols:
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        with get_connection() as conn:
+            # Chunked to stay under SQLite's bound-variable limit.
+            for i in range(0, len(symbols), 500):
+                chunk = symbols[i:i + 500]
+                sql = (f"SELECT * FROM ai_decisions WHERE symbol IN ({','.join('?' * len(chunk))})"
+                       + (" AND source = ?" if source else "")
+                       + " ORDER BY created_at ASC, decision_id ASC")
+                params = chunk + ([source] if source else [])
+                for r in conn.execute(sql, params).fetchall():
+                    out[r["symbol"]] = self._decision_dict(r)  # later rows overwrite earlier
+        return out
+
+    @staticmethod
+    def _decision_dict(r: Any) -> dict[str, Any]:
+        d = dict(r)
+        d["data_gaps"] = json.loads(d.pop("data_gaps_json") or "[]")
+        return d
 
     def sum_ai_cost(self, since_iso: str, tier: int | None = None) -> float:
         """Total cost recorded at or after since_iso (UTC ISO), optionally for one tier."""

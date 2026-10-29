@@ -254,6 +254,30 @@ class QuantSignalSet(BaseModel):
     composite: float | None = None  # mean of non-abstaining convictions
 
 
+class AnalystView(BaseModel):
+    analyst: str
+    symbol: str
+    as_of: str
+    conviction: float | None = None  # -1..+1; None when abstained
+    abstained: bool = False
+    thesis: str = ""
+    horizon_days: int
+    data_gaps: list[str] = Field(default_factory=list)
+    model: str | None = None
+    cost_usd: float = 0.0
+    cache_key: str | None = None
+
+
+class BlendedView(BaseModel):
+    symbol: str
+    as_of: str
+    rating: Literal["Buy", "Overweight", "Hold", "Underweight", "Sell"] | None = None
+    conviction: float | None = None
+    horizon_days: int | None = None
+    views: list[AnalystView] = Field(default_factory=list)
+    data_gaps: list[str] = Field(default_factory=list)
+
+
 class Recommendation(BaseModel):
     candidate: AssetCandidate
     match_score: int = Field(..., ge=0, le=100)
