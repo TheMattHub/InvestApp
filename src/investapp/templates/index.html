@@ -242,6 +242,9 @@
     ───────────────────────────────────────── */
     .grid-2 { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
     .grid-2-narrow { display: grid; grid-template-columns: 1fr 280px; gap: 20px; align-items: start; }
+    .grid-2-profile { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
+    .grid-2-tight { display: grid; grid-template-columns: 1fr 1fr; }
+    .grid-auto-320 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
     .grid-2-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
     .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
     .stack { display: flex; flex-direction: column; gap: 16px; }
@@ -649,6 +652,7 @@
     .btn-ghost     { background: var(--surface2); border: 1px solid var(--border2); color: var(--text); }
     .btn-danger    { background: var(--red-dim); color: var(--red); border: 1px solid rgba(240,86,106,0.2); }
     .btn-sm        { padding: 6px 12px; font-size: 0.79rem; }
+    .btn-xs        { padding: 3px 8px; font-size: 0.70rem; }
 
     .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
@@ -818,18 +822,18 @@
         margin-left: 60px;
         padding: 20px 16px 40px;
       }
+      /* minmax(0,1fr), not 1fr: a plain 1fr track is minmax(auto,1fr) and grows to
+         its widest child (a long table, a nowrap chip row), which scrolls the page. */
       .kpi-grid,
-      .grid-4 { grid-template-columns: repeat(2, 1fr); }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid-2,
       .grid-2-narrow,
-      .grid-2-eq { grid-template-columns: 1fr; }
+      .grid-2-profile,
+      .grid-2-eq { grid-template-columns: minmax(0, 1fr); }
+      .grid-2 > *, .grid-2-narrow > *, .grid-2-profile > *, .grid-2-eq > *,
+      .grid-4 > *, .kpi-grid > *, .news-grid > *, .grid-2-tight > *, .grid-auto-320 > * { min-width: 0; }
     }
 
-    @media (max-width: 640px) {
-      .kpi-grid,
-      .grid-4 { grid-template-columns: 1fr 1fr; }
-      .form-tabs { flex-wrap: wrap; }
-    }
 
     /* ─────────────────────────────────────────
        UX POLISH & ANIMATION LAYER
@@ -1408,12 +1412,14 @@
       font-size: 0.88rem;
       font-weight: 500;
       box-shadow: 0 8px 32px rgba(0,0,0,0.45);
-      pointer-events: auto;
+      /* Hidden toast must not swallow taps (on phones it spans the width above the tab bar). */
+      pointer-events: none;
       opacity: 0;
       transform: translateY(16px);
       transition: opacity 0.28s ease, transform 0.28s ease;
     }
     #build-toast.toast-visible {
+      pointer-events: auto;
       opacity: 1;
       transform: translateY(0);
     }
@@ -1438,6 +1444,136 @@
       opacity: 0.7;
     }
     #build-toast-close:hover { opacity: 1; }
+
+    /* ── Phone (≤640 px): bottom tab bar, single column, 40 px touch targets ──
+       641–960 px keeps the icon rail: at tablet width 60 px is <10% of the screen
+       and the rail already exists, so a second nav pattern is not worth it there. */
+    .tabbar, .more-sheet, .more-backdrop, .board-more { display: none; }
+
+    @media (max-width: 640px) {
+      :root { --tabbar-h: 60px; }
+      .sidebar { display: none; }
+      .main-content {
+        margin-left: 0;
+        padding: 16px 12px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24px);
+      }
+      .page-header h1 { font-size: 1.3rem; }
+
+      .kpi-grid,
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .kpi-card { padding: 14px; }
+      .kpi-value { font-size: 1.2rem; overflow-wrap: anywhere; }
+      .news-grid,
+      .grid-2-tight,
+      .grid-auto-320,
+      .filter-double { grid-template-columns: minmax(0, 1fr); }
+      .filter-double .filter-section:first-child { border-right: none; border-bottom: 1px solid var(--border); }
+      .form-tabs { flex-wrap: wrap; }
+      .card { padding: 16px; }
+
+      /* Bottom tab bar */
+      .tabbar {
+        display: flex;
+        position: fixed; left: 0; right: 0; bottom: 0;
+        z-index: 900;                       /* below modals (1000+) and the toast */
+        height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+        padding-bottom: env(safe-area-inset-bottom);
+        background: var(--surface);
+        border-top: 1px solid var(--border2);
+      }
+      .tab-btn {
+        flex: 1 1 0; min-width: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+        border: none; background: transparent; color: var(--muted);
+        font: inherit; font-size: 0.75rem; font-weight: 600;
+        position: relative; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .tab-icon { font-style: normal; font-size: 1.2rem; line-height: 1; }
+      .tab-btn > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tab-btn.active { color: var(--blue); }
+      .tab-btn.active::before {
+        content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 3px;
+        border-radius: 0 0 3px 3px; background: var(--blue);
+      }
+      .more-backdrop.open {
+        display: block; position: fixed; inset: 0; z-index: 940;
+        background: rgba(7,12,24,0.6);
+      }
+      .more-sheet.open {
+        display: block; position: fixed; left: 0; right: 0;
+        bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+        z-index: 950;
+        background: var(--surface); border-top: 1px solid var(--border2);
+        border-radius: 16px 16px 0 0; padding: 8px 8px 12px;
+        box-shadow: 0 -12px 32px rgba(0,0,0,0.4);
+      }
+      .more-row {
+        display: flex; align-items: center; gap: 12px; width: 100%;
+        min-height: 48px; padding: 0 14px;
+        border: none; border-radius: var(--radius); background: transparent;
+        color: var(--text); font: inherit; font-size: 0.95rem; text-align: left; cursor: pointer;
+      }
+      .more-row.active { background: var(--blue-dim); color: var(--blue); }
+      .more-row .tab-icon { width: 24px; text-align: center; }
+
+      /* Toast sits above the tab bar, full width */
+      #build-toast {
+        left: 12px; right: 12px;
+        bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+      }
+
+      /* Touch targets ≥ 40 px */
+      .btn, .form-tab, .filter-chip, .chip-label, .filter-reset-btn, .trend-horizon-btn, .trend-link { min-height: 40px; }
+      .trend-horizon-btn { min-width: 44px; justify-content: center; }
+      .btn-xs { font-size: 0.75rem; padding: 6px 12px; min-width: 40px; justify-content: center; }
+      .filter-toggle-btn { font-size: 0.75rem; }
+      input:not([type="checkbox"]):not([type="radio"]) { min-height: 40px; }
+      .chart-btn, .filter-toggle-btn, .trend-modal-close, #build-toast-close { width: 40px; height: 40px; }
+      input[type="text"], input[type="email"], input[type="number"], input[type="search"],
+      input[type="date"], input[type="password"], select { min-height: 40px; font-size: 16px; }
+      input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+      label:has(> input[type="checkbox"]) { min-height: 40px; align-items: center; }
+
+      /* 12 px text floor */
+      .ring-text, .section-title, .filter-bar-title, .filter-section-label, .filter-ranked-hint,
+      .filter-count-badge, .filter-reset-btn, .chip-group-sep, .big-ring-label, .kpi-label { font-size: 0.75rem; }
+      /* Card pills carry inline font-size:0.72rem (desktop density); only !important beats inline. */
+      .pill[style*="font-size"] { font-size: 0.75rem !important; }
+
+      /* Markets: filter bar starts folded (JS) and is capped when open */
+      .filter-bar:not(.is-minimized) { max-height: 60vh; overflow-y: auto; }
+      .filter-bar-header { position: sticky; top: 0; z-index: 1; background: var(--surface2); }
+      .market-board-entry.over-cap { display: none !important; }
+      .board-more.has-more { display: flex; justify-content: center; width: 100%; margin-top: 10px; }
+
+      /* Folded cards: closed on phones by JS, summary is the heading */
+      .fold > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 6px; }
+
+      /* Modals become full-screen sheets */
+      .trend-modal-backdrop, .pam-backdrop { padding: 0; align-items: stretch; }
+      .trend-modal, .pam-box {
+        max-width: none; max-height: none; height: 100%;
+        border-radius: 0; border: none; overflow-y: auto;
+        padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+      }
+      .trend-chart-wrap { height: 240px; padding: 8px; }
+    }
+
+    /* Tabular digits so live numbers do not jiggle when they update. */
+    .kpi-value, .kpi-sub, .trend-modal-price, .alloc-pct, .ring-text, .big-ring-text,
+    .up, .down, .pill, .asset-meta { font-variant-numeric: tabular-nums; }
+
+    /* Fold: a <details> card that reads as a plain card on desktop (always open,
+       no marker, not clickable) and folds on phones. */
+    .fold > summary { list-style: none; }
+    .fold > summary::-webkit-details-marker { display: none; }
+    @media (min-width: 641px) { .fold > summary { pointer-events: none; } }
+    @media (max-width: 640px) {
+      .fold > summary::after { content: ' ▾'; color: var(--muted); }
+      .fold:not([open]) > summary::after { content: ' ▸'; }
+      .fold:not([open]) > summary { margin-bottom: 0; }
+    }
   </style>
 </head>
 <body>
@@ -1768,14 +1904,16 @@
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
               <button id="segment-analyse-btn" class="btn btn-amber btn-sm" onclick="segmentAnalyse()">🧠 Analyse this segment</button>
               <span id="segment-status" class="text-xs text-muted"></span>
+              <!-- Progress lives in the button row (flex-basis 0, shorter than the button),
+                   so showing it never pushes the content below down. -->
+              <div id="segment-progress" style="display:none;flex:1 1 0;min-width:0;">
+                <div style="height:6px;background:var(--border,#ccc);border-radius:3px;overflow:hidden;">
+                  <div id="segment-progress-bar" style="height:100%;width:0;background:var(--amber,#e0a030);transition:width .3s;"></div>
+                </div>
+                <div id="segment-progress-text" class="text-xs text-muted" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+              </div>
             </div>
             <div id="segment-confirm" style="display:none;margin-bottom:12px;" class="card-sm"></div>
-            <div id="segment-progress" style="display:none;margin-bottom:12px;">
-              <div style="height:8px;background:var(--border,#ccc);border-radius:4px;overflow:hidden;">
-                <div id="segment-progress-bar" style="height:100%;width:0;background:var(--amber,#e0a030);transition:width .3s;"></div>
-              </div>
-              <div id="segment-progress-text" class="text-xs text-muted" style="margin-top:4px;"></div>
-            </div>
             <div id="segment-report" class="card-sm" style="display:none;margin-bottom:12px;"></div>
 
             {% if monitoring_board and monitoring_board.overall %}
@@ -1994,9 +2132,9 @@
                         </div>
                       {% endif %}
                       <div style="display:flex;gap:4px;margin-top:6px;">
-                        <button class="btn btn-ghost btn-sm" style="font-size:0.70rem;padding:3px 8px;"
+                        <button class="btn btn-ghost btn-sm btn-xs"
                                 onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆ Watch</button>
-                        <button class="btn btn-ghost btn-sm" style="font-size:0.70rem;padding:3px 8px;"
+                        <button class="btn btn-ghost btn-sm btn-xs"
                                 onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋ Portfolio</button>
                       </div>
                     </div>
@@ -2007,6 +2145,8 @@
                   </div>
                 {% endfor %}
             </div>
+            <!-- Phone only (CSS): the board shows 20 rows at a time. -->
+            <button id="market-board-more" class="btn btn-ghost board-more" onclick="showMoreBoard()">Show more</button>
 
             <div id="market-board-empty" class="empty-state" style="display:none;">
               <div class="empty-state-icon">🔍</div>
@@ -2031,7 +2171,7 @@
           {% if monitoring_board and monitoring_board.categories %}
           <div class="card" id="market-category-card">
             <h2>Category Leaders</h2>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div class="grid-2-tight" style="gap:12px;">
               {% for category in monitoring_board.categories %}
                 {% if category.entries %}
                   <div class="market-category-group"
@@ -2059,9 +2199,9 @@
                             <div class="text-xs text-subtle">TER {{ "%.2f"|format(c.ter_pct) }}%</div>
                           {% endif %}
                           <div style="display:flex;gap:4px;margin-top:5px;">
-                            <button class="btn btn-ghost btn-sm" style="font-size:0.68rem;padding:2px 7px;"
+                            <button class="btn btn-ghost btn-sm btn-xs"
                                     onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆</button>
-                            <button class="btn btn-ghost btn-sm" style="font-size:0.68rem;padding:2px 7px;"
+                            <button class="btn btn-ghost btn-sm btn-xs"
                                     title="Add to Portfolio"
                                     onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋</button>
                           </div>
@@ -2077,7 +2217,7 @@
           {% endif %}
 
           <!-- Digest + Spotlight previews -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+          <div class="grid-2-tight" style="gap:16px;">
             <div class="card">
               <h2>Daily Digest Preview</h2>
               <div class="row gap-6" style="margin-bottom:10px;">
@@ -2207,7 +2347,7 @@
         </p>
       </div>
 
-      <div class="grid-2-narrow" style="grid-template-columns:1fr 300px;">
+      <div class="grid-2-profile">
         <!-- Form -->
         <div class="card">
           <form method="post" action="/dashboard/profile" class="stack">
@@ -2671,18 +2811,22 @@
           <h2 style="margin:0;">🩺 Portfolio assessment</h2>
           <button id="assessment-run-btn" class="btn btn-amber btn-sm" onclick="assessmentEstimate()">Run assessment</button>
         </div>
-        <div id="assessment-status" class="text-xs text-muted" style="margin-top:8px;"></div>
+        <!-- One reserved status line holds both the message and "Assessing…",
+             so neither shifts the card when it appears. -->
+        <div style="margin-top:8px;min-height:1.4em;">
+          <span id="assessment-status" class="text-xs text-muted"></span>
+          <span id="assessment-progress" class="text-xs text-muted" style="display:none;">Assessing…</span>
+        </div>
         <div id="assessment-confirm" style="display:none;margin-top:10px;" class="card-sm"></div>
-        <div id="assessment-progress" class="text-xs text-muted" style="display:none;margin-top:8px;">Assessing…</div>
         <div id="assessment-result" style="margin-top:12px;"></div>
       </div>
 
       <!-- Position-size caps -->
-      <div class="card" id="caps-panel" style="margin-top:20px;">
-        <h2>Position caps</h2>
-        <div id="caps-msg" class="text-xs text-muted" style="margin-bottom:8px;"></div>
+      <details class="card fold" id="caps-panel" style="margin-top:20px;" open>
+        <summary><h2 style="display:inline;">Position caps</h2></summary>
+        <div id="caps-msg" class="text-xs text-muted" style="margin:14px 0 8px;"></div>
         <div id="caps-body"></div>
-      </div>
+      </details>
 
       <!-- Add a Holding -->
       <div class="card" style="margin-top:20px;">
@@ -3069,7 +3213,7 @@
       <div class="card">
         <h2>All Alerts</h2>
         {% if alerts %}
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;">
+          <div class="grid-auto-320" style="gap:12px;">
             {% for alert in alerts %}
               <div class="card-sm">
                 <div class="row gap-6" style="margin-bottom:5px;">
@@ -3180,7 +3324,7 @@
           </p>
           <div class="card-sm" style="margin-top:14px;">
             <div class="text-xs text-muted" style="margin-bottom:6px;">Required .env entries</div>
-            <code style="display:block;white-space:pre;">INVESTAPP_GITHUB_TOKEN=ghp_...
+            <code style="display:block;white-space:pre;overflow-x:auto;">INVESTAPP_GITHUB_TOKEN=ghp_...
 INVESTAPP_GITHUB_REPO=yourname/investapp-backups
 INVESTAPP_BACKUP_USERNAME=yourname</code>
           </div>
@@ -3190,7 +3334,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       <!-- What is included / excluded -->
       <div class="card">
         <h2>What is included</h2>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:4px;">
+        <div class="grid-2-tight" style="gap:16px;margin-top:4px;">
           <div>
             <div class="text-xs text-muted" style="margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em;">Included in backup</div>
             <div class="stack" style="gap:6px;">
@@ -3408,6 +3552,24 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
   </main>
 
+  <!-- Phone navigation (≤640 px): bottom tab bar + "More" sheet. Hidden on wider screens. -->
+  <nav class="tabbar" aria-label="Main">
+    <button class="tab-btn" data-tab="dashboard"><em class="tab-icon">🏠</em><span>Dashboard</span></button>
+    <button class="tab-btn" data-tab="portfolio"><em class="tab-icon">💼</em><span>Portfolio</span></button>
+    <button class="tab-btn" data-tab="markets"><em class="tab-icon">📊</em><span>Markets</span></button>
+    <button class="tab-btn" data-tab="watchlist"><em class="tab-icon">★</em><span>Watchlist</span></button>
+    <button class="tab-btn" data-tab="more" aria-haspopup="dialog" aria-controls="more-sheet"><em class="tab-icon">☰</em><span>More</span></button>
+  </nav>
+  <div id="more-backdrop" class="more-backdrop" onclick="closeMoreSheet()"></div>
+  <div id="more-sheet" class="more-sheet" role="dialog" aria-modal="true" aria-label="More pages">
+    <button class="more-row" data-tab="profile"><em class="tab-icon">🧭</em>Profile</button>
+    <button class="more-row" data-tab="news"><em class="tab-icon">📰</em>News</button>
+    <button class="more-row" data-tab="notifications"><em class="tab-icon">🔔</em>Notifications</button>
+    <button class="more-row" data-tab="system"><em class="tab-icon">⚙</em>System</button>
+    <button class="more-row" data-tab="data"><em class="tab-icon">⬆</em>Data</button>
+    <button class="more-row" data-tab="config"><em class="tab-icon">🔧</em>Config</button>
+  </div>
+
   <!-- ═══════════════════════════════════════
        JAVASCRIPT
   ═══════════════════════════════════════ -->
@@ -3420,6 +3582,13 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const btn  = document.querySelector('[data-target="' + target + '"]');
       if (page) page.classList.add('active');
       if (btn)  btn.classList.add('active');
+      // Phone tab bar: pages without their own tab light up "More".
+      const ownTab = document.querySelector('.tab-btn[data-tab="' + target + '"]');
+      document.querySelectorAll('.tab-btn').forEach(b =>
+        b.classList.toggle('active', ownTab ? b === ownTab : b.dataset.tab === 'more'));
+      document.querySelectorAll('.more-row').forEach(b =>
+        b.classList.toggle('active', b.dataset.tab === target));
+      closeMoreSheet();
       history.replaceState(null, '', '#' + target);
       setTimeout(initAnimations, 30);
       if (target === 'news') initNewsPage();
@@ -3428,8 +3597,9 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         _loadExplorerDynamicChips();
         _applyExplorer();
         // Reset auto-minimize one-shot and start fully expanded on re-entry.
+        // On phones the bar starts folded: expanded it fills the screen.
         _filterAutoMinimizedOnce = false;
-        _setFilterBarMinimized(false);
+        _setFilterBarMinimized(_isPhone());
       }
       if (target === 'system') { _loadCatalogStatus(); _loadAiSpend(); }
     }
@@ -3437,6 +3607,31 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
     document.querySelectorAll('.nav-btn').forEach(b =>
       b.addEventListener('click', () => showPage(b.dataset.target))
     );
+
+    // ── Phone tab bar + More sheet ────────────
+    // Same breakpoint as the CSS phone block.
+    function _isPhone() { return window.matchMedia('(max-width: 640px)').matches; }
+    function openMoreSheet() {
+      document.getElementById('more-sheet').classList.add('open');
+      document.getElementById('more-backdrop').classList.add('open');
+    }
+    function closeMoreSheet() {
+      const s = document.getElementById('more-sheet');
+      if (!s) return;
+      s.classList.remove('open');
+      document.getElementById('more-backdrop').classList.remove('open');
+    }
+    document.querySelectorAll('.tab-btn, .more-row').forEach(b =>
+      b.addEventListener('click', () => {
+        if (b.dataset.tab !== 'more') { showPage(b.dataset.tab); window.scrollTo(0, 0); return; }
+        const s = document.getElementById('more-sheet');
+        s.classList.contains('open') ? closeMoreSheet() : openMoreSheet();
+      })
+    );
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMoreSheet(); });
+
+    // Folded cards (.fold <details>) start open for desktop; close them on phones.
+    if (_isPhone()) document.querySelectorAll('details.fold').forEach(d => { d.open = false; });
 
     // ── Inner form tabs ───────────────────────
     document.querySelectorAll('.form-tab').forEach(tab => {
@@ -3788,6 +3983,24 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       }, 200);
     }
 
+    // Phone: the ranked board renders every row (hundreds); CSS hides rows marked
+    // .over-cap below 640 px, and "Show more" raises the cap. Desktop shows all.
+    const _BOARD_PAGE = 20;
+    let _boardCap = _BOARD_PAGE;
+    function _capBoard() {
+      let n = 0;
+      document.querySelectorAll('.market-board-entry').forEach(card => {
+        const visible = !card.classList.contains('hidden');
+        card.classList.toggle('over-cap', visible && n++ >= _boardCap);
+      });
+      const more = document.getElementById('market-board-more');
+      if (!more) return;
+      const rest = Math.max(0, n - _boardCap);
+      more.classList.toggle('has-more', rest > 0);
+      more.textContent = `Show more (${rest} left)`;
+    }
+    function showMoreBoard() { _boardCap += _BOARD_PAGE; _capBoard(); }
+
     async function _applyExplorer() {
       const gen = ++_explorerGen;
       const { query, filters, view } = _explorerState;
@@ -3867,6 +4080,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         card.classList.toggle('hidden', !show);
         if (show) { rankedVisible++; rankedSymbols.add(cardSymbol); }
       });
+      _boardCap = _BOARD_PAGE;
+      _capBoard();
 
       // 3. Dim Score/Risk sections when no ranked entries are visible AND
       //    we're in catalog mode — signals "these filters don't apply here".
