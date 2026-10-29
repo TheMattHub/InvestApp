@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**253 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**431 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -25,7 +25,11 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
 - `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
 - `services/ai_client.py` — `AiClient.complete(req, input_tokens_estimate)` for Anthropic (lazy SDK) and OpenAI-compatible local models; `AiNotConfigured`, `AiRefusal`
-- `routers/ai.py` — `/api/ai/status`, `/api/ai/test`
+- `services/analysis/` — `base` (Segment, benchmarks), `personas` (3 stock analysts), `lookthrough` (ETF, math only), `blend` (5-step rating), `runner` (segment jobs, decision log), `segments`, `segment_report`, `slot` (one AI job at a time)
+- `services/sizing.py` — deterministic amounts within caps (AI never outputs amounts); `services/caps.py` — current caps, outer bounds, tighten-now / loosen-on-approval, append-only `cap_changes`
+- `services/market_context.py` — macro + regional valuations for the assessment; `services/ai_payload.py` also has `weights_view` (percentages only, by currency too)
+- `services/portfolio_assessment.py` — one AI call: diagnosis, 5 scores, proposed caps, rebalancing ideas (amounts computed locally); stored in `portfolio_assessments`
+- `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
@@ -80,6 +84,8 @@ TIERS (cost partition)
 | `refresh_warm_tier` | daily 04:00 |
 | `refresh_cold_tier` | Sunday 03:00 |
 | `refresh_fundamentals` | Sunday 07:30 |
+| `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
+| `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |
 | `verify_catalog` | every 2h |
 
@@ -170,6 +176,9 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
 - `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
+- `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: assessment|segment_analysis|null, done, total, report, result, detail}`
+- `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
+- `GET /api/ai/caps` → `{current, outer, pending, history}`; `POST /api/ai/caps/{id}/approve|reject` (404/409); `PUT /api/ai/caps/outer` ({key: fraction in (0,1]}, 422)
 - `GET /api/config` masks secrets (API keys, passwords, tokens) as `"__set__"`; saving `"__set__"` keeps the stored value
 - `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.
 
@@ -227,11 +236,13 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 ---
 
-## AI tier (Phase A)
+## AI tier (Phases A and B)
 
 - **Base currency**: portfolio and recommendations convert holdings into the profile base currency via `FxService`; currencies with no rate are listed as unconverted, never mixed.
 - **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` (built from `PortfolioService`) collects the user's figures; whole numbers under 100 only count next to a held symbol or a unit word (shares, units, qty), numbers followed by % are ignored. Prompt data comes only from the fail-closed allow-lists in `services/ai_payload.py` (`profile_view`, `snapshot_view`, `weights_view`); fields added to models stay out until listed there. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
 - **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0.
+- **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`.
+- **UI**: Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.
 - Missing SDK with a key set -> `AiNotConfigured("Install the AI extra: pip install -e .[ai]")`.
 
 ---

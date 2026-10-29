@@ -6,7 +6,7 @@ used on its own.
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phase A built; Phase B next |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A and B built |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
@@ -29,7 +29,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 - **1. Fundamentals and quant signals:** Yahoo fundamentals for US, EU and emerging-market stocks and ETFs, with data gaps listed; free momentum, quality and value signals in the fast ranking.
 - **2. AI client, privacy rule, budget:** Anthropic and local-model client; monthly cap ($90 default) with tier shares; cloud payloads never carry amounts.
 
-### Phase B — Analysis and sizing (plan written after Phase A ships)
+### Phase B — Analysis and sizing · done (branch `feature/ai-tier`)
 
 - **3. Persona analysts and ETF look-through:** three investor personas for stocks, a holdings-based analyst for ETFs, weekly half-price batch on holdings, watchlist and pinned segments; append-only decision log.
 - **4. Segment report and sizing:** "Analyse this segment" in the Markets Explorer; comparison table; suggested amounts from the profile budget within the balanced caps (stock 5%, sector/theme ETF or fund 15%, sector 30%, region 75%).
