@@ -23,16 +23,21 @@ _NUMBER_RE = re.compile(
 
 
 def held_symbols(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> set[str]:
-    """Upper-case symbols of holdings (watchlist entries that carry holding metadata)."""
+    """Upper-case symbols of holdings (watchlist entries with holding metadata or a quantity)."""
     metadata = repo.get_all_holding_metadata(profile_id)
-    return {e.symbol.upper() for e in repo.get_watchlist(profile_id) if e.entry_id in metadata}
+    return {
+        e.symbol.upper() for e in repo.get_watchlist(profile_id)
+        if e.entry_id in metadata or e.quantity
+    }
 
 
 def forbidden_numbers(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> set[float]:
     """Non-zero amounts that must never reach a cloud prompt.
 
-    Built from PortfolioService so the base-currency figures the app shows (value, cost, P&L,
-    totals) are covered, plus the native-currency products a prompt could be built from.
+    Union of two sources: PortfolioService (the base-currency figures the app shows) and a raw
+    watchlist pass (un-normalised native/pence products, entries PortfolioService skips).
+    Stored as magnitudes: a loss of -250 must also block "250.00", and the parsed tokens are
+    unsigned.
     """
     summary = PortfolioService().get_portfolio_summary(profile_id, repo)
     values: set[float | None] = {
@@ -47,11 +52,25 @@ def forbidden_numbers(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID)
             price, _ = _normalize_money(snapshot.price, snapshot.price_currency)
             values.add(price * h.quantity)
 
+    # Raw pass: covers pence products and entries without holding metadata or a price.
+    metadata = repo.get_all_holding_metadata(profile_id)
+    for entry in repo.get_watchlist(profile_id):
+        meta = metadata.get(entry.entry_id)
+        qty = (meta.quantity if meta else None) or entry.quantity
+        if not qty:
+            continue
+        values.add(qty)
+        if entry.entry_price:
+            values.add(entry.entry_price * qty)
+        snapshot = repo.get_latest_price_snapshot(entry.symbol)
+        if snapshot and snapshot.price:
+            values.add(snapshot.price * qty)
+
     saved = repo.get_profile(profile_id)
     if saved is not None:
         values.update({saved[0].lump_sum_amount, saved[0].monthly_budget})
 
-    return {round(v, 2) for v in values if v}
+    return {round(abs(v), 2) for v in values if v}
 
 
 def _candidates(token: str) -> set[float]:
@@ -88,7 +107,7 @@ def _leaks(text: str, large: set[float], small: set[float], held: frozenset[str]
     for m in _NUMBER_RE.finditer(text):
         if text[m.end():m.end() + 1] == "%":
             continue  # a percentage ("12.5%") is not an amount, and weights are sent that way
-        values = {round(v, 2) for v in _candidates(m.group())}
+        values = {round(abs(v), 2) for v in _candidates(m.group())}
         if values & large:
             return True
         if values & small and _near_holding_context(text, m.start(), m.end(), held_patterns):
@@ -109,8 +128,8 @@ def check_cloud_request(
     # Small whole numbers (< 100) such as share counts collide with dates, years and ratios, so
     # they only count as a leak next to a held symbol or a unit word ("7 shares"). Fractional
     # values and anything >= 100 are matched everywhere.
-    rounded = {round(v, 2) for v in forbidden}
-    small = {v for v in rounded if v == int(v) and abs(v) < 100}
+    rounded = {round(abs(v), 2) for v in forbidden}  # callers may pass signed values
+    small = {v for v in rounded if v == int(v) and v < 100}
     large = rounded - small
     if rounded and _leaks(f"{req.system}\n{req.prompt}", large, small, held):
         raise PrivacyViolation("request text contains a holding quantity or amount")

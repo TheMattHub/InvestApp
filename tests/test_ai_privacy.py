@@ -200,3 +200,31 @@ def test_forbidden_numbers_minor_unit_normalised(repo: AppRepository) -> None:
     _price("BBB.L", 1600.0, "GBp")
     got = forbidden_numbers(repo)
     assert {300.0, 320.0} <= got  # 15 GBP x 20 and 16 GBP x 20, not the pence figures
+
+
+def test_negative_pnl_blocks_both_signs(repo: AppRepository) -> None:
+    _holding(repo, "LOSS", 10.0, entry_price=50.0)
+    _price("LOSS", 30.0)  # value 300, P&L = -200
+    got = forbidden_numbers(repo)
+    for text in ("lost -200.00", "lost 200.00", "lost (200.00)"):
+        with pytest.raises(PrivacyViolation):
+            check_cloud_request(_req(text), False, got)
+
+
+def test_gbp_pence_holding_blocks_raw_and_pound_amounts(repo: AppRepository) -> None:
+    _holding(repo, "BBB.L", 20.0, entry_price=1500.0, currency="GBp")
+    _price("BBB.L", 1600.0, "GBp")
+    got = forbidden_numbers(repo)
+    assert {30000.0, 32000.0, 300.0, 320.0} <= got  # raw pence and pound products
+
+
+def test_watchlist_quantity_without_metadata_is_covered(repo: AppRepository, monkeypatch) -> None:
+    entry = repo.add_to_watchlist(
+        profile_id=DEFAULT_PROFILE_ID, symbol="ZZZ", name="x", asset_id="ZZZ",
+        entry_price=None, price_currency="EUR",
+    )
+    patched = entry.model_copy(update={"quantity": 37.5})
+    monkeypatch.setattr(repo, "get_watchlist", lambda profile_id=DEFAULT_PROFILE_ID: [patched])
+    _price("ZZZ", 10.0)
+    assert {37.5, 375.0} <= forbidden_numbers(repo)
+    assert "ZZZ" in held_symbols(repo)
