@@ -249,6 +249,7 @@ class Recommendation(BaseModel):
     reasons: list[str]
     platform_availability: PlatformAvailability | None = None
     trend_context: TrendContext | None = None
+    quant_signals: "QuantSignalSet | None" = None
     investment_strategy: InvestmentStrategy | None = None
 
 

@@ -22,6 +22,7 @@ from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.news import NewsService
 from investapp.services.notifications import NotificationService
 from investapp.services.profile import ProfileService
+from investapp.services.quant_signals import compute_quant_signals
 from investapp.services.recommendations import RecommendationService
 from investapp.services.trend import TrendAnalyzer
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
@@ -107,6 +108,13 @@ class MonitoringWorkflow:
             except Exception:
                 trend_contexts = None
 
+            try:
+                quant_signals = compute_quant_signals(
+                    [c.symbol for c in discovery_summary.candidates], self.repository
+                )
+            except Exception:
+                quant_signals = None
+
             # Fetch news for top candidate symbols (cached, fails silently).
             top_symbols = [c.symbol for c in discovery_summary.candidates[:8]]
             news_items = self.news_service.fetch_all(top_symbols)
@@ -118,6 +126,7 @@ class MonitoringWorkflow:
                 news_items=news_items,
                 price_positions=price_positions,
                 trend_contexts=trend_contexts,
+                quant_signals=quant_signals,
                 limit=None,
             )
 

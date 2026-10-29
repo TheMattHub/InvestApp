@@ -9,6 +9,7 @@ from investapp.models import (
     NewsItem,
     PortfolioAllocationContext,
     ProfileFitSummary,
+    QuantSignalSet,
     Recommendation,
     RiskTolerance,
     TradingStyle,
@@ -23,6 +24,10 @@ RISK_ORDER = {
     RiskTolerance.growth: 2,
     RiskTolerance.aggressive: 3,
 }
+
+# Quant signals nudge the fast ranking by at most this many points either way:
+# well below region (+14) / primary sector (+12) so they refine, never override, profile fit.
+QUANT_MAX_POINTS = 8
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,7 @@ class RecommendationService:
         price_positions: dict[str, float] | None = None,
         portfolio_context: PortfolioAllocationContext | None = None,
         trend_contexts: dict[str, TrendContext] | None = None,
+        quant_signals: dict[str, QuantSignalSet] | None = None,
     ) -> list[Recommendation]:
         """Score and rank candidates.
 
@@ -103,9 +109,10 @@ class RecommendationService:
             dip_pct = (price_positions or {}).get(candidate.symbol.upper())
             symbol_news = news_by_symbol.get(candidate.symbol.upper(), [])
             trend_ctx = (trend_contexts or {}).get(candidate.symbol.upper())
+            quant = (quant_signals or {}).get(candidate.symbol.upper())
             score, reasons = self._score_candidate(
                 profile, profile_summary, candidate, dip_pct, symbol_news, cfg,
-                portfolio_context, trend_ctx,
+                portfolio_context, trend_ctx, quant,
             )
             if score < cfg.min_score:
                 continue
@@ -113,7 +120,7 @@ class RecommendationService:
             scored.append(
                 Recommendation(
                     candidate=candidate,
-                    match_score=min(score, 100),
+                    match_score=max(0, min(score, 100)),
                     portfolio_role=self._infer_portfolio_role(candidate, profile_summary),
                     reasons=reasons,
                     platform_availability=self.trading_platform_service.build_availability(
@@ -121,6 +128,7 @@ class RecommendationService:
                         candidate,
                     ),
                     trend_context=trend_ctx,
+                    quant_signals=quant,
                     investment_strategy=self._compute_investment_strategy(
                         profile, candidate, trend_ctx
                     ),
@@ -148,6 +156,7 @@ class RecommendationService:
         cfg: _ScoringConfig | None = None,
         portfolio_context: PortfolioAllocationContext | None = None,
         trend_context: TrendContext | None = None,
+        quant: QuantSignalSet | None = None,
     ) -> tuple[int, list[str]]:
         if cfg is None:
             cfg = _STYLE_CONFIG[profile.trading_style]
@@ -358,6 +367,11 @@ class RecommendationService:
                     reasons.append(
                         "Positive news flow against the current downtrend — potential reversal forming."
                     )
+
+        # --- Quant signals (momentum / quality / value) ---
+        if quant is not None and quant.composite is not None:
+            score += round(quant.composite * QUANT_MAX_POINTS)
+            reasons.extend(sig.reason for sig in quant.signals if sig.conviction is not None)
 
         return score, reasons
 

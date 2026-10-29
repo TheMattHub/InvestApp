@@ -6,12 +6,14 @@ from investapp.models import (
     InvestmentHorizon,
     InvestmentObjective,
     NotificationPreferences,
+    QuantSignal,
+    QuantSignalSet,
     RiskTolerance,
     TradingStyle,
     UserProfile,
 )
 from investapp.services.profile import ProfileService
-from investapp.services.recommendations import RecommendationService
+from investapp.services.recommendations import QUANT_MAX_POINTS, RecommendationService
 
 
 def _profile(**overrides) -> UserProfile:
@@ -141,3 +143,44 @@ def test_dip_bonus_applied_for_active_trader() -> None:
     score_no_dip = no_dip[0].match_score if no_dip else 0
     score_dip = dip[0].match_score if dip else 0
     assert score_dip >= score_no_dip
+
+
+def _quant(composite: float | None) -> QuantSignalSet:
+    return QuantSignalSet(
+        symbol="VWCE",
+        signals=[
+            QuantSignal(name="momentum", conviction=composite, reason="6-month momentum +25%"),
+            QuantSignal(name="quality", conviction=None, reason="not a stock"),
+        ],
+        composite=composite,
+    )
+
+
+def _score(quant: QuantSignalSet | None) -> tuple[int, list[str]]:
+    profile = _profile()
+    summary = ProfileService().summarize_fit(profile)
+    return RecommendationService()._score_candidate(profile, summary, _candidate(), quant=quant)
+
+
+def test_quant_composite_adds_and_subtracts_capped_points() -> None:
+    base, _ = _score(None)
+    assert _score(_quant(1.0))[0] == base + QUANT_MAX_POINTS == base + 8
+    assert _score(_quant(-1.0))[0] == base - 8
+    assert _score(_quant(None))[0] == base
+
+
+def test_quant_reasons_only_from_non_abstaining_signals() -> None:
+    _, reasons = _score(_quant(0.5))
+    assert "6-month momentum +25%" in reasons
+    assert "not a stock" not in reasons
+
+
+def test_quant_signals_exposed_on_recommendation_and_never_push_score_below_zero() -> None:
+    profile = _profile()
+    summary = ProfileService().summarize_fit(profile)
+    quant = {"VWCE": _quant(-1.0)}
+    recs = RecommendationService().build_recommendations(
+        profile, summary, [_candidate()], limit=10, quant_signals=quant
+    )
+    assert recs and recs[0].quant_signals == quant["VWCE"]
+    assert recs[0].match_score >= 0

@@ -10,6 +10,7 @@ from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.profile import ProfileService
+from investapp.services.quant_signals import compute_quant_signals
 from investapp.services.recommendations import RecommendationService
 from investapp.services.trend import TrendAnalyzer
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
@@ -56,12 +57,18 @@ def recommendation_preview(
     except Exception:
         pass
 
+    try:
+        quant_signals = compute_quant_signals([c.symbol for c in candidates], AppRepository())
+    except Exception:
+        quant_signals = None
+
     recommendations = recommendation_service.build_recommendations(
         profile=profile,
         profile_summary=profile_summary,
         candidates=candidates,
         portfolio_context=portfolio_context,
         trend_contexts=trend_contexts,
+        quant_signals=quant_signals,
     )
 
     return RecommendationPreviewResponse(
