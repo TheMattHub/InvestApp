@@ -21,6 +21,16 @@ _KEY_MAP: dict[str, tuple[str, str]] = {
     "active_universe_budget": ("INVESTAPP_ACTIVE_UNIVERSE_BUDGET",  "2500"),
     "tier_hot_size":          ("INVESTAPP_TIER_HOT_SIZE",           "500"),
     "tier_warm_size":         ("INVESTAPP_TIER_WARM_SIZE",          "1500"),
+    # AI tier: provider, models and the hard monthly spend cap (USD).
+    "ai_provider":            ("INVESTAPP_AI_PROVIDER",             "none"),
+    "anthropic_api_key":      ("INVESTAPP_ANTHROPIC_API_KEY",       ""),
+    "ai_local_base_url":      ("INVESTAPP_AI_LOCAL_BASE_URL",       "http://localhost:11434/v1"),
+    "ai_local_model":         ("INVESTAPP_AI_LOCAL_MODEL",          ""),
+    "ai_model_default":       ("INVESTAPP_AI_MODEL_DEFAULT",        "claude-sonnet-5-5"),
+    "ai_model_thorough":      ("INVESTAPP_AI_MODEL_THOROUGH",       "claude-opus-5-5"),
+    "ai_monthly_budget_usd":  ("INVESTAPP_AI_MONTHLY_BUDGET_USD",   "90"),
+    "ai_tier3_share_pct":     ("INVESTAPP_AI_TIER3_SHARE_PCT",      "0"),
+    "ai_share_portfolio_weights": ("INVESTAPP_AI_SHARE_PORTFOLIO_WEIGHTS", "0"),
 }
 
 ALL_KEYS: list[str] = list(_KEY_MAP.keys())

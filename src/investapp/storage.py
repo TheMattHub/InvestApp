@@ -8,6 +8,7 @@ from typing import Any
 from investapp.config import get_settings, resolve_path
 from investapp.models import (
     AssetCandidate,
+    AiUsage,
     AssetPriceSnapshot,
     FundamentalsSnapshot,
     HoldingMetadata,
@@ -273,6 +274,21 @@ _SCHEMA_STATEMENTS: list[str] = [
         content_hash TEXT NOT NULL,
         fetched_at TEXT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS ai_usage (
+        usage_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recorded_at TEXT NOT NULL,
+        tier INTEGER NOT NULL,
+        job_type TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        batch INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_ai_usage_recorded ON ai_usage(recorded_at)",
 ]
 
 
@@ -2096,6 +2112,40 @@ class AppRepository:
                 ).fetchall()
                 result.update({row["symbol"]: row["asset_type"] for row in rows})
         return result
+
+    # --- AI usage ledger ---
+
+    def insert_ai_usage(self, row: AiUsage) -> None:
+        with get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO ai_usage (recorded_at, tier, job_type, provider, model, input_tokens,
+                    output_tokens, cache_read_tokens, cache_write_tokens, batch, cost_usd)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (_utc_now(), row.tier, row.job_type, row.provider, row.model, row.input_tokens,
+                 row.output_tokens, row.cache_read_tokens, row.cache_write_tokens,
+                 int(row.batch), row.cost_usd),
+            )
+
+    def sum_ai_cost(self, since_iso: str, tier: int | None = None) -> float:
+        """Total cost recorded at or after since_iso (UTC ISO), optionally for one tier."""
+        sql = "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ai_usage WHERE recorded_at >= ?"
+        params: list[Any] = [since_iso]
+        if tier is not None:
+            sql += " AND tier = ?"
+            params.append(tier)
+        with get_connection() as conn:
+            return float(conn.execute(sql, params).fetchone()["total"])
+
+    def ai_cost_by_job_type(self, since_iso: str) -> dict[str, float]:
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT job_type, SUM(cost_usd) AS total FROM ai_usage "
+                "WHERE recorded_at >= ? GROUP BY job_type",
+                (since_iso,),
+            ).fetchall()
+        return {r["job_type"]: float(r["total"]) for r in rows}
 
     # --- Fundamentals snapshots ---
 

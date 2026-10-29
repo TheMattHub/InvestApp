@@ -769,3 +769,16 @@ class QuantSignalSet(BaseModel):
     symbol: str
     signals: list[QuantSignal] = Field(default_factory=list)
     composite: float | None = None  # mean of non-abstaining convictions
+
+
+class AiUsage(BaseModel):
+    tier: int
+    job_type: str
+    provider: Literal["anthropic", "local"]
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    batch: bool = False
+    cost_usd: float
