@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from investapp.config import get_settings
+from investapp.services import fx as fx_module
 from investapp.services.fx import FxService, normalize_currency
 from investapp.services.providers import QuoteSnapshot
 from investapp.storage import AppRepository, get_connection, init_db
@@ -17,6 +18,11 @@ _REAL_FETCH_RATES = FxService._fetch_rates  # captured before conftest stubs it
 def _real_fetch_rates(monkeypatch):
     """conftest stubs _fetch_rates suite-wide; these tests exercise it via a fake provider."""
     monkeypatch.setattr(FxService, "_fetch_rates", _REAL_FETCH_RATES)
+
+
+@pytest.fixture(autouse=True)
+def _reset_cooldown(monkeypatch):
+    monkeypatch.setattr(fx_module, "_last_failed_at", None)
 
 
 @pytest.fixture()
@@ -95,3 +101,35 @@ def test_normalize_currency():
     assert normalize_currency("usd") == "USD"
     assert normalize_currency("") is None
     assert normalize_currency(None) is None
+
+
+def test_no_retry_within_cooldown_after_failure(repo, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(fx_module.time, "monotonic", lambda: clock[0])
+    provider = FakeProvider({})  # returns nothing -> failed fetch
+    svc = FxService(repo, provider)
+    svc.rates_to("EUR", {"USD"})
+    assert len(provider.calls) == 1
+    clock[0] += 60
+    svc.rates_to("EUR", {"USD"})
+    assert len(provider.calls) == 1  # cooldown: no provider call
+
+
+def test_fetch_retried_after_cooldown(repo, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(fx_module.time, "monotonic", lambda: clock[0])
+    provider = FakeProvider({})
+    svc = FxService(repo, provider)
+    svc.rates_to("EUR", {"USD"})
+    clock[0] += fx_module._FAILURE_COOLDOWN_S + 1
+    svc.rates_to("EUR", {"USD"})
+    assert len(provider.calls) == 2
+
+
+def test_cooldown_serves_stale_rate(repo, monkeypatch):
+    monkeypatch.setattr(fx_module, "_last_failed_at", fx_module.time.monotonic())
+    repo.upsert_fx_rates({"USDEUR=X": 0.88})
+    _age_rate("USDEUR=X", 100)
+    provider = FakeProvider({"USDEUR=X": 0.99})
+    assert FxService(repo, provider).rates_to("EUR", {"USD"}) == {"USD": 0.88}
+    assert provider.calls == []

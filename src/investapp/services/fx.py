@@ -7,10 +7,23 @@ unconverted instead of mixing currencies.
 """
 from __future__ import annotations
 
+import logging
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 from investapp.services.providers import QuoteProvider, YahooBatchedQuoteProvider
 from investapp.storage import AppRepository
+
+logger = logging.getLogger(__name__)
+
+# Rates are fetched inside request handlers. After a failed fetch we stop retrying for a while
+# (each retry costs cookie + crumb + quote calls with long timeouts) and serve stored rates.
+_FAILURE_COOLDOWN_S = 15 * 60
+_state_lock = threading.Lock()
+_last_failed_at: float | None = None
+# Shared so Yahoo cookie/crumb auth is not redone on every request.
+_shared_provider: QuoteProvider | None = None
 
 
 def normalize_currency(code: str | None) -> str | None:
@@ -57,14 +70,28 @@ class FxService:
 
     def _fetch_rates(self, pairs: list[str]) -> dict[str, float]:
         """The only network call. Returns {} on failure so callers fall back to stale rates."""
-        if self._provider is None:
-            self._provider = YahooBatchedQuoteProvider()
+        global _last_failed_at, _shared_provider
+        with _state_lock:
+            if _last_failed_at is not None and time.monotonic() - _last_failed_at < _FAILURE_COOLDOWN_S:
+                return {}
+            provider = self._provider
+            if provider is None:
+                if _shared_provider is None:
+                    _shared_provider = YahooBatchedQuoteProvider()
+                provider = _shared_provider
         try:
-            quotes = self._provider.fetch_quotes(pairs)
+            quotes = provider.fetch_quotes(pairs)
         except Exception:
-            return {}
-        return {
+            logger.warning("FX fetch raised for %s", pairs, exc_info=True)
+            quotes = {}
+        rates = {
             pair: q.latest_price
             for pair, q in quotes.items()
             if q.latest_price and q.latest_price > 0
         }
+        if not rates:
+            logger.warning("FX fetch returned no usable rates for %s; retrying in %d min",
+                           pairs, _FAILURE_COOLDOWN_S // 60)
+            with _state_lock:
+                _last_failed_at = time.monotonic()
+        return rates
