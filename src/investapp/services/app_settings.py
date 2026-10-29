@@ -35,6 +35,13 @@ _KEY_MAP: dict[str, tuple[str, str]] = {
 
 ALL_KEYS: list[str] = list(_KEY_MAP.keys())
 
+# Secrets are never sent to the browser: the API shows SECRET_PLACEHOLDER when one is stored,
+# and a save that echoes the placeholder back leaves the stored value alone.
+SECRET_KEYS: frozenset[str] = frozenset(
+    {"anthropic_api_key", "smtp_password", "telegram_bot_token", "github_token"}
+)
+SECRET_PLACEHOLDER = "__set__"
+
 
 class AppSettingsService:
     """Priority: DB (UI-saved) > .env / env var > hardcoded default."""

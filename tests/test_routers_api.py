@@ -252,3 +252,75 @@ def test_health_returns_ok(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+# ---------------------------------------------------------------------------
+# Config secret masking
+# ---------------------------------------------------------------------------
+
+_SECRET_KEYS = ["anthropic_api_key", "smtp_password", "telegram_bot_token", "github_token"]
+
+
+def test_get_config_masks_secrets(client: TestClient) -> None:
+    config = client.get("/api/config/").json()
+    assert all(config[k] == "" for k in _SECRET_KEYS)
+
+    client.post("/api/config/", json={k: f"real-{k}" for k in _SECRET_KEYS})
+    response = client.get("/api/config/")
+    config = response.json()
+    assert all(config[k] == "__set__" for k in _SECRET_KEYS)
+    assert "real-" not in response.text
+
+
+def test_save_config_ignores_secret_placeholder(client: TestClient) -> None:
+    client.post("/api/config/", json={"anthropic_api_key": "sk-real", "smtp_host": "a"})
+    client.post("/api/config/", json={"anthropic_api_key": "__set__", "smtp_host": "b"})
+    from investapp.services.app_settings import AppSettingsService
+    from investapp.storage import AppRepository
+
+    svc = AppSettingsService(AppRepository())
+    assert svc.get("anthropic_api_key") == "sk-real"
+    assert svc.get("smtp_host") == "b"
+
+
+# ---------------------------------------------------------------------------
+# AI status / test
+# ---------------------------------------------------------------------------
+
+def test_ai_status_defaults_and_no_key_material(client: TestClient) -> None:
+    status = client.get("/api/ai/status").json()
+    assert status["configured"] is False
+    assert status["monthly_cap"] == 90.0
+    assert status["remaining_tier2"] == 90.0
+    assert status["remaining_tier3"] == 0.0
+    assert status["spent_this_month"] == 0.0
+    assert status["by_job_type"] == {}
+    assert status["share_portfolio_weights"] is False
+
+    client.post("/api/config/", json={"anthropic_api_key": "sk-secret-123", "ai_provider": "anthropic"})
+    response = client.get("/api/ai/status")
+    assert "sk-secret-123" not in response.text
+    assert "api_key" not in response.text
+
+
+def test_ai_test_when_not_configured(client: TestClient) -> None:
+    response = client.post("/api/ai/test")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert "not configured" in body["error"]
+
+
+def test_ai_test_error_never_leaks_key(client: TestClient, monkeypatch) -> None:
+    from investapp.services.ai_client import AiClient
+
+    monkeypatch.setattr(AiClient, "is_configured", lambda self: True)
+
+    def boom(self, req, n):
+        raise RuntimeError("401 bad key sk-secret-123")
+
+    monkeypatch.setattr(AiClient, "complete", boom)
+    client.post("/api/config/", json={"anthropic_api_key": "sk-secret-123", "ai_provider": "anthropic"})
+    body = client.post("/api/ai/test").json()
+    assert body["ok"] is False
+    assert "sk-secret-123" not in body["error"]

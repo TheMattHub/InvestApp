@@ -3012,6 +3012,13 @@
             </div>
             <div id="catalog-init-result" style="margin-top:10px;"></div>
           </div>
+
+          <!-- AI spend -->
+          <div class="card" id="ai-spend-card">
+            <h2>AI spend</h2>
+            <div id="ai-spend-line" class="text-sm text-muted">Loading…</div>
+            <ul id="ai-spend-jobs" class="text-xs text-muted" style="margin:8px 0 0 18px;"></ul>
+          </div>
         </div>
       </div>
 
@@ -3278,8 +3285,61 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           </div>
         </div>
 
+        <!-- AI -->
+        <div class="card">
+          <h2 style="margin-bottom:12px;">AI assistant</h2>
+          <div class="form-row">
+            <label class="form-label">Provider</label>
+            <select id="cfg-ai-provider" class="form-input">
+              <option value="none">none — AI features off</option>
+              <option value="anthropic">anthropic — Claude API (cloud)</option>
+              <option value="local">local — OpenAI-compatible server (e.g. Ollama)</option>
+            </select>
+          </div>
+          <div class="grid-2-eq" style="margin-top:12px;gap:12px;">
+            <div>
+              <label class="form-label">Anthropic API key</label>
+              <input id="cfg-anthropic-api-key" type="password" class="form-input" placeholder="sk-ant-..." autocomplete="off" />
+            </div>
+            <div>
+              <label class="form-label">Monthly budget (USD)</label>
+              <input id="cfg-ai-monthly-budget-usd" type="text" class="form-input" placeholder="90" />
+            </div>
+            <div>
+              <label class="form-label">Default model</label>
+              <input id="cfg-ai-model-default" type="text" class="form-input" />
+            </div>
+            <div>
+              <label class="form-label">Thorough model</label>
+              <input id="cfg-ai-model-thorough" type="text" class="form-input" />
+            </div>
+            <div>
+              <label class="form-label">Local server URL</label>
+              <input id="cfg-ai-local-base-url" type="text" class="form-input" placeholder="http://localhost:11434/v1" />
+            </div>
+            <div>
+              <label class="form-label">Local model</label>
+              <input id="cfg-ai-local-model" type="text" class="form-input" placeholder="e.g. llama3.1" />
+            </div>
+            <div>
+              <label class="form-label">Tier-3 (deep analysis) share of budget, %</label>
+              <input id="cfg-ai-tier3-share-pct" type="text" class="form-input" placeholder="0" />
+            </div>
+          </div>
+          <label class="text-sm" style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;">
+            <input id="cfg-ai-share-portfolio-weights" type="checkbox" style="margin-top:3px;" />
+            <span>Share portfolio weights (percentages only) with cloud AI
+              <span class="text-xs text-muted" style="display:block;">Amounts, quantities and cash are never sent; this adds only each holding's percentage of the portfolio.</span></span>
+          </label>
+          <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button id="cfg-ai-test-btn" type="button" class="btn btn-amber">Test connection</button>
+            <span class="text-xs text-muted">Save first. One test call costs well under $0.01 on a cloud model, nothing locally.</span>
+          </div>
+          <div id="cfg-ai-test-result" class="text-sm" style="margin-top:8px;"></div>
+        </div>
+
         <div>
-          <button id="cfg-save-btn" class="btn btn-primary" style="min-width:160px;">Save settings</button>
+          <button id="cfg-save-btn"class="btn btn-primary" style="min-width:160px;">Save settings</button>
         </div>
 
       </div>
@@ -3324,7 +3384,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         _filterAutoMinimizedOnce = false;
         _setFilterBarMinimized(false);
       }
-      if (target === 'system') _loadCatalogStatus();
+      if (target === 'system') { _loadCatalogStatus(); _loadAiSpend(); }
     }
 
     document.querySelectorAll('.nav-btn').forEach(b =>
@@ -4391,7 +4451,22 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         'notification_email_from': 'cfg-notification-email-from',
         'alpha_vantage_key':       'cfg-alpha-vantage-key',
         'twelve_data_key':         'cfg-twelve-data-key',
+        'ai_provider':             'cfg-ai-provider',
+        'anthropic_api_key':       'cfg-anthropic-api-key',
+        'ai_local_base_url':       'cfg-ai-local-base-url',
+        'ai_local_model':          'cfg-ai-local-model',
+        'ai_model_default':        'cfg-ai-model-default',
+        'ai_model_thorough':       'cfg-ai-model-thorough',
+        'ai_monthly_budget_usd':   'cfg-ai-monthly-budget-usd',
+        'ai_tier3_share_pct':      'cfg-ai-tier3-share-pct',
       };
+      // The server never returns secrets: it sends this placeholder when one is stored. The input
+      // stays empty (placeholder text "set"), and saving it blank re-sends the placeholder, which
+      // the server ignores, so the stored secret survives.
+      const SECRET_PLACEHOLDER = '__set__';
+      const secretKeys = ['telegram_bot_token', 'github_token', 'smtp_password', 'anthropic_api_key'];
+      const secretIsSet = {};
+      const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
       const banner  = document.getElementById('config-save-banner');
       const saveBtn = document.getElementById('cfg-save-btn');
 
@@ -4410,8 +4485,16 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         .then(cfg => {
           for (const [key, elId] of Object.entries(fields)) {
             const el = document.getElementById(elId);
-            if (el && cfg[key] !== undefined) el.value = cfg[key];
+            if (!el || cfg[key] === undefined) continue;
+            if (secretKeys.includes(key)) {
+              secretIsSet[key] = cfg[key] === SECRET_PLACEHOLDER;
+              el.value = '';
+              if (secretIsSet[key]) el.placeholder = 'set (type to replace)';
+            } else {
+              el.value = cfg[key];
+            }
           }
+          if (shareEl) shareEl.checked = cfg['ai_share_portfolio_weights'] === '1';
         })
         .catch(() => {});
 
@@ -4421,8 +4504,12 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           const payload = {};
           for (const [key, elId] of Object.entries(fields)) {
             const el = document.getElementById(elId);
-            if (el) payload[key] = el.value;
+            if (!el) continue;
+            payload[key] = (secretKeys.includes(key) && !el.value && secretIsSet[key])
+              ? SECRET_PLACEHOLDER : el.value;
           }
+          // The AI client only treats "1" as on.
+          if (shareEl) payload['ai_share_portfolio_weights'] = shareEl.checked ? '1' : '0';
           try {
             const r = await fetch('/api/config/', {
               method: 'POST',
@@ -4432,6 +4519,10 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
             const j = await r.json();
             if (r.ok && j.ok) {
               showBanner('Settings saved successfully.', true);
+              for (const k of secretKeys) {
+                const el = document.getElementById(fields[k]);
+                if (el && el.value) { secretIsSet[k] = true; el.value = ''; el.placeholder = 'set (type to replace)'; }
+              }
             } else {
               showBanner('Save failed: ' + (j.detail || JSON.stringify(j)), false);
             }
@@ -4443,6 +4534,40 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         });
       }
     })();
+
+    // ── AI test connection + spend meter ─────
+    document.getElementById('cfg-ai-test-btn')?.addEventListener('click', async () => {
+      const out = document.getElementById('cfg-ai-test-result');
+      if (!confirm('Run one test call? It costs well under $0.01 on a cloud model (nothing locally).')) return;
+      out.textContent = 'Testing…';
+      try {
+        const r = await fetch('/api/ai/test', { method: 'POST', credentials: 'same-origin' });
+        const j = await r.json();
+        out.innerHTML = j.ok
+          ? `<span style="color:var(--green);">OK: ${_esc(j.model)}, cost $${Number(j.cost_usd).toFixed(4)}</span>`
+          : `<span style="color:var(--red);">${_esc(j.error || 'Failed')}</span>`;
+      } catch (e) {
+        out.innerHTML = `<span style="color:var(--red);">${_esc(e.message)}</span>`;
+      }
+    });
+
+    async function _loadAiSpend() {
+      const line = document.getElementById('ai-spend-line');
+      const list = document.getElementById('ai-spend-jobs');
+      if (!line || !list) return;
+      try {
+        const r = await fetch('/api/ai/status', { credentials: 'same-origin' });
+        const s = await r.json();
+        line.textContent = `AI spend this month: $${Number(s.spent_this_month).toFixed(2)} of $${Number(s.monthly_cap).toFixed(2)}`
+          + (s.configured ? '' : ' (AI not configured)');
+        const jobs = Object.entries(s.by_job_type || {});
+        list.innerHTML = jobs.length
+          ? jobs.map(([k, v]) => `<li>${_esc(k)}: $${Number(v).toFixed(4)}</li>`).join('')
+          : '<li>No AI calls yet this month</li>';
+      } catch (e) {
+        line.textContent = 'AI spend unavailable';
+      }
+    }
 
     // ── Init ─────────────────────────────────
     window.addEventListener('load', () => {

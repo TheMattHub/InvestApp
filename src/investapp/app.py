@@ -11,6 +11,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from investapp.config import get_settings
+from investapp.routers.ai import router as ai_router
 from investapp.routers.alerts import router as alerts_router
 from investapp.routers.config import router as config_router
 from investapp.routers.data import router as data_router
@@ -215,6 +216,7 @@ def create_app() -> FastAPI:
     app.include_router(data_router)
     app.include_router(universe_router)
     app.include_router(prices_router)
+    app.include_router(ai_router)
 
     return app
 
