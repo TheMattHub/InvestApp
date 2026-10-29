@@ -18,10 +18,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
-| R2-7 | fixed (minor-items commit) | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
-| U2-3 | fixed (minor-items commit) | 641–960 px icon rail still unlabelled |
-| D3-1 | fixed (minor-items commit) | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
-| D4-1 | fixed (minor-items commit) | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
+| R2-7 | fixed | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
+| U2-3 | fixed | 641–960 px icon rail still unlabelled |
+| D3-1 | fixed | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
+| D4-1 | fixed | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
 | R2-1 | fixed (b132bbd) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
 | R2-2 | fixed (b132bbd) | Expired batch releases its reservation with zero usage although billed |
 | R2-3 | fixed (b132bbd) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |
