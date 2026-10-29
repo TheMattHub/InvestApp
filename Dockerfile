@@ -5,7 +5,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src/ ./src/
 
-RUN pip install --no-cache-dir -e .
+RUN pip install --no-cache-dir -e ".[ai]"
 
 ENV INVESTAPP_WEB_HOST=0.0.0.0
 ENV INVESTAPP_WEB_PORT=8080
