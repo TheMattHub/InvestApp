@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**157 tests**).
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**253 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -18,7 +18,14 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/runtime.py` — monitoring cycle, tier refresh, catalog build/verify, `recompute_active_universe()`
 - `services/trend.py` — `analyze_all()` bulk history + per-symbol analysis
 - `services/history_backfill.py` — `HistoryBackfillService.backfill_symbols(symbols, years=10, max_workers=4)` daemon-thread post-monitoring. Env: `INVESTAPP_BACKFILL_ENABLED=1`, `_TOP_N=400`, `_YEARS=10`, `_MAX_WORKERS=4`.
-- `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`
+- `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`, AI keys (`ai_provider=none|anthropic|local`, `anthropic_api_key`, `ai_local_base_url`, `ai_local_model`, `ai_model_default`, `ai_model_thorough`, `ai_monthly_budget_usd=90`, `ai_tier3_share_pct=0`, `ai_share_portfolio_weights=0`)
+- `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
+- `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
+- `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
+- `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
+- `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`; raises `PrivacyViolation`
+- `services/ai_client.py` — `AiClient.complete(req, input_tokens_estimate)` for Anthropic (lazy SDK) and OpenAI-compatible local models; `AiNotConfigured`, `AiRefusal`
+- `routers/ai.py` — `/api/ai/status`, `/api/ai/test`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
@@ -51,6 +58,9 @@ TIERS (cost partition)
 - `load_active_catalog(tier=None)`, `load_full_catalog()` → `list[AssetCandidate]` (neither carries `index_memberships`)
 - `get_symbol_tiers(symbols)`, `get_latest_price_snapshots_as_dicts(symbols)`
 - `bulk_set_catalog_tier({symbol: tier})`, `reset_catalog_all_tiers()`
+- FX: `upsert_fx_rates({pair: rate})`, `get_fx_rates(pairs) → {pair: (rate, fetched_at)}`
+- Fundamentals: `upsert_fundamentals(snapshot)`, `get_fundamentals(symbols)`, `get_fundamentals_by_sector(sector)`, `get_stale_fundamentals_symbols(symbols, max_age_days)`
+- AI usage: `insert_ai_usage(row)`, `sum_ai_cost(since_iso, tier=None)`, `ai_cost_by_job_type(since_iso)`
 - `get_symbols_to_verify(limit, cooldown_days)`, `mark_verification_attempt_failed(symbol)`
 - `get_curated_symbols()`, `get_recently_viewed_symbols(days=30)`, `get_verified_index_members(limit)`
 
@@ -69,6 +79,7 @@ TIERS (cost partition)
 | `recompute_active_universe` | daily 06:00 |
 | `refresh_warm_tier` | daily 04:00 |
 | `refresh_cold_tier` | Sunday 03:00 |
+| `refresh_fundamentals` | Sunday 07:30 |
 | `build_catalog` | Saturday 02:00 |
 | `verify_catalog` | every 2h |
 
@@ -157,6 +168,9 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `GET /api/system/catalog-status` → `{verified, active, has_catalog, building}`
 - `POST /api/system/initialize-catalog?include_web=false` → `{status, verified, active, message}`
 - `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
+- `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
+- `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
+- `GET /api/config` masks secrets (API keys, passwords, tokens) as `"__set__"`; saving `"__set__"` keeps the stored value
 - `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.
 
 ---
@@ -209,6 +223,16 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 | Dividend pref + income theme | +8 |
 | Portfolio income need + income/bond | +6 |
 | TER ≤0.10% / ≤0.30% / >0.50% | +6/+2/−5 |
+| Quant signals composite × 8 (±8 max) | ±8 |
+
+---
+
+## AI tier (Phase A)
+
+- **Base currency**: portfolio and recommendations convert holdings into the profile base currency via `FxService`; currencies with no rate are listed as unconverted, never mixed.
+- **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` collects the user's figures; whole numbers under 100 are not matched. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
+- **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0.
+- Missing SDK with a key set -> `AiNotConfigured("Install the AI extra: pip install -e .[ai]")`.
 
 ---
 
@@ -219,3 +243,5 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `INVESTAPP_DATABASE_PATH`
 - `INVESTAPP_ALPHA_VANTAGE_KEY` (optional, daily scout only)
 - `INVESTAPP_TWELVE_DATA_KEY` (optional)
+- `INVESTAPP_FUNDAMENTALS_ENABLED` (default on; `0` disables fundamentals job)
+- `INVESTAPP_AI_PROVIDER`, `_ANTHROPIC_API_KEY`, `_AI_LOCAL_BASE_URL`, `_AI_LOCAL_MODEL`, `_AI_MODEL_DEFAULT`, `_AI_MODEL_THOROUGH`, `_AI_MONTHLY_BUDGET_USD`, `_AI_TIER3_SHARE_PCT`, `_AI_SHARE_PORTFOLIO_WEIGHTS` (seed the matching app_settings)
