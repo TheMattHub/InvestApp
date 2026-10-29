@@ -569,3 +569,10 @@ def test_preview_attaches_ai_view_only_when_younger_than_30_days(client) -> None
     repo.insert_ai_decision(_blend_row(symbol, age_days=2))
     card = next(r for r in cards() if r["candidate"]["symbol"] == symbol)
     assert card["ai_view"]["rating"] == "Buy" and card["ai_sizing"] is not None
+
+
+def test_markets_page_has_segment_analysis_button(client: TestClient) -> None:
+    html = client.get("/").text
+    assert 'id="segment-analyse-btn"' in html
+    assert 'id="segment-report"' in html
+    assert 'id="cfg-ai-pinned-list"' in html

@@ -1,3 +1,6 @@
+{# AI view badge + sizing suggestion, shared by the Dashboard and Markets cards. Autoescaped. #}
+{% macro ai_badge(rec) %}{% if rec.ai_view and rec.ai_view.rating %}<span class="pill pill-purple ai-view-badge" data-asof="{{ rec.ai_view.as_of }}" style="font-size:0.72rem;" title="AI view. AI opinion, not advice.{% if rec.ai_view.data_gaps %} Gaps: {{ rec.ai_view.data_gaps|join(', ') }}{% endif %}">🧠 AI view: {{ rec.ai_view.rating }} <span class="ai-view-age"></span></span>{% endif %}{% endmacro %}
+{% macro ai_sizing_block(rec, fs) %}{% set z = rec.ai_sizing %}{% if z %}<div class="ai-sizing" style="margin-top:5px;"><span class="pill {{ 'pill-green' if z.action == 'buy' else ('pill-red' if z.action == 'trim' else 'pill-blue') }}" style="font-size:{{ fs }};">🧠 AI: {{ z.action|capitalize }}{% if z.amount is not none %} {{ '%.0f'|format(z.amount) }} {{ z.currency }}{% endif %}{% if z.resulting_weight_pct is not none %} → {{ '%.1f'|format(z.resulting_weight_pct) }}%{% endif %}</span>{% if z.limiting_cap %}<span class="text-xs text-muted" style="margin-left:4px;">capped: {{ z.limiting_cap }}</span>{% endif %}{% if z.notes %}<span class="text-xs text-muted" style="margin-left:4px;">{{ z.notes|join(' · ') }}</span>{% endif %}<div class="text-xs text-subtle">AI opinion, not advice</div></div>{% endif %}{% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1636,8 +1639,10 @@
                         <span class="text-xs text-muted" style="margin-left:4px;">{{ tc.signal_reason }}</span>
                       </div>
                     {% endif %}
+                    {{ ai_badge(entry.recommendation) }}
+                    {{ ai_sizing_block(entry.recommendation, '0.75rem') }}
                     {% set s = entry.recommendation.investment_strategy %}
-                    {% if s %}
+                    {% if s and not entry.recommendation.ai_sizing %}
                       <div style="margin-top:5px;">
                         {% if s.signal == 'lump_sum' %}
                           <span class="pill pill-green" style="font-size:0.75rem;" title="{{ s.rationale }}">💰 Lump sum</span>
@@ -1758,6 +1763,20 @@
               style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--border,#ccc);font-size:14px;margin-bottom:12px;"
               oninput="explorerSearch(this.value)"
             />
+
+            <!-- AI segment analysis: always rendered, so it works before a board exists -->
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <button id="segment-analyse-btn" class="btn btn-amber btn-sm" onclick="segmentAnalyse()">🧠 Analyse this segment</button>
+              <span id="segment-status" class="text-xs text-muted"></span>
+            </div>
+            <div id="segment-confirm" style="display:none;margin-bottom:12px;" class="card-sm"></div>
+            <div id="segment-progress" style="display:none;margin-bottom:12px;">
+              <div style="height:8px;background:var(--border,#ccc);border-radius:4px;overflow:hidden;">
+                <div id="segment-progress-bar" style="height:100%;width:0;background:var(--amber,#e0a030);transition:width .3s;"></div>
+              </div>
+              <div id="segment-progress-text" class="text-xs text-muted" style="margin-top:4px;"></div>
+            </div>
+            <div id="segment-report" class="card-sm" style="display:none;margin-bottom:12px;"></div>
 
             {% if monitoring_board and monitoring_board.overall %}
             <!-- Filter bar -->
@@ -1958,8 +1977,10 @@
                           {% endif %}
                         </div>
                       {% endif %}
+                      {{ ai_badge(entry.recommendation) }}
+                      {{ ai_sizing_block(entry.recommendation, '0.72rem') }}
                       {% set s = entry.recommendation.investment_strategy %}
-                      {% if s %}
+                      {% if s and not entry.recommendation.ai_sizing %}
                         <div style="margin-top:4px;">
                           {% if s.signal == 'lump_sum' %}
                             <span class="pill pill-green" style="font-size:0.72rem;" title="{{ s.rationale }}">💰 Lump sum</span>
@@ -3336,6 +3357,10 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
             <span class="text-xs text-muted">Save first. One test call costs well under $0.01 on a cloud model, nothing locally.</span>
           </div>
           <div id="cfg-ai-test-result" class="text-sm" style="margin-top:8px;"></div>
+          <div style="margin-top:14px;">
+            <label class="form-label">Pinned segments (analysed weekly)</label>
+            <ul id="cfg-ai-pinned-list" class="text-sm" style="margin:4px 0 0 18px;"></ul>
+          </div>
         </div>
 
         <div>
@@ -4595,6 +4620,173 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         line.textContent = 'AI spend unavailable';
       }
     }
+
+
+    // ── AI segment analysis ───────────────────
+    const _SEGMENT_NOTES = 'AI opinion, not advice. Financials are dated by period end, not publication date.';
+    let _segmentPoll = null;
+    let _segmentLast = null;   // the Segment of the report on screen (used by Pin)
+
+    function _segmentFromFilters() {
+      const f = _explorerState.filters;
+      const v = x => (x && x !== 'all') ? x : null;
+      return { asset_type: v(f.type), sector: v(f.sector), region: v(f.region), index: v(f.index) };
+    }
+    function _segmentLabel(s) {
+      const parts = [s.asset_type, s.sector, s.region, s.index].filter(Boolean);
+      return parts.length ? parts.join(' / ') : 'everything';
+    }
+    function _segmentMsg(text, isErr) {
+      const el = document.getElementById('segment-status');
+      el.textContent = text;
+      el.style.color = isErr ? 'var(--red)' : '';
+    }
+    async function segmentAnalyse() {
+      const seg = _segmentFromFilters();
+      const conf = document.getElementById('segment-confirm');
+      conf.style.display = 'none';
+      _segmentMsg('Estimating…');
+      try {
+        const r = await fetch('/api/ai/segments/estimate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seg) });
+        const j = await r.json();
+        if (!r.ok) { _segmentMsg(j.detail || 'Estimate failed', true); return; }
+        const n = (j.symbols || []).length;
+        if (!n) { _segmentMsg('No assets match this segment.'); return; }
+        _segmentMsg('');
+        conf.innerHTML = `<div class="text-sm">Analyse ${n} assets · ~$${Number(j.estimated_cost_usd).toFixed(2)} · $${Number(j.remaining_usd).toFixed(2)} left this month</div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button class="btn btn-primary btn-sm" id="segment-confirm-btn">Run</button>
+            <button class="btn btn-ghost btn-sm" onclick="document.getElementById('segment-confirm').style.display='none'">Cancel</button>
+          </div>`;
+        conf.style.display = '';
+        document.getElementById('segment-confirm-btn').onclick = () => _segmentRun(seg);
+      } catch (e) { _segmentMsg(e.message, true); }
+    }
+    async function _segmentRun(seg) {
+      document.getElementById('segment-confirm').style.display = 'none';
+      try {
+        const r = await fetch('/api/ai/segments/run', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seg) });
+        const j = await r.json();
+        if (r.status === 409) { _segmentMsg('Another AI job is already running. Try again when it finishes.', true); return; }
+        if (j.ok === false) {
+          _segmentMsg(`Not enough AI budget: ~$${Number(j.estimated_cost_usd).toFixed(2)} needed, $${Number(j.remaining_usd).toFixed(2)} left.`, true);
+          return;
+        }
+        if (!r.ok) { _segmentMsg(j.detail || 'Run failed', true); return; }
+        _segmentLast = seg;
+        document.getElementById('segment-report').style.display = 'none';
+        document.getElementById('segment-progress').style.display = '';
+        _segmentPollStart(j.total);
+      } catch (e) { _segmentMsg(e.message, true); }
+    }
+    function _segmentPollStart(total) {
+      clearInterval(_segmentPoll);
+      const tick = async () => {
+        try {
+          const j = await (await fetch('/api/ai/jobs/current')).json();
+          if (j.status === 'running') {
+            const t = j.total || total || 1;
+            document.getElementById('segment-progress-bar').style.width = Math.min(100, 100 * j.done / t) + '%';
+            document.getElementById('segment-progress-text').textContent = `${j.done} of ${t} analysed…`;
+            return;
+          }
+          clearInterval(_segmentPoll);
+          document.getElementById('segment-progress').style.display = 'none';
+          _segmentFinish(j);
+        } catch (e) { clearInterval(_segmentPoll); _segmentMsg(e.message, true); }
+      };
+      _segmentPoll = setInterval(tick, 2000);
+      tick();
+    }
+    function _segmentFinish(j) {
+      if (j.status === 'not_configured') {
+        _segmentMsg('AI not configured. Choose a provider in Settings, then try again.', true); return;
+      }
+      if (j.status === 'error' && !j.result) { _segmentMsg('The analysis failed. See the server log.', true); return; }
+      if (j.status === 'idle') { _segmentMsg('No analysis result yet.'); return; }
+      if (j.status === 'stopped_budget') _segmentMsg(`Stopped: budget used up after ${j.done} of ${j.total}.`, true);
+      else _segmentMsg('');
+      if (j.result) _renderSegmentReport(j.result);
+    }
+    function _ratingPill(r) {
+      const cls = { Buy: 'pill-green', Overweight: 'pill-green', Hold: 'pill-blue', Underweight: 'pill-amber', Sell: 'pill-red' }[r] || 'pill-blue';
+      return `<span class="pill ${cls}" style="font-size:0.72rem;">${_esc(r || 'n/a')}</span>`;
+    }
+    function _renderSegmentReport(rep) {
+      const rows = (rep.rows || []).map(r => {
+        const z = r.sizing;
+        const size = z ? `${_esc(z.action)}${z.amount != null ? ' ' + Math.round(z.amount) + ' ' + _esc(z.currency) : ''}${z.resulting_weight_pct != null ? ' → ' + Number(z.resulting_weight_pct).toFixed(1) + '%' : ''}${z.limiting_cap ? ' <span class="text-muted">(cap: ' + _esc(z.limiting_cap) + ')</span>' : ''}` : '–';
+        const convs = (r.views || []).map(v => `${_esc(v.analyst)} ${v.abstained || v.conviction == null ? '–' : Number(v.conviction).toFixed(2)}`).join(', ');
+        return `<tr><td><strong>${_esc(r.symbol)}</strong>${r.held ? ' <span class="text-xs text-muted">held</span>' : ''}<div class="text-xs text-muted">${_esc(r.name)}</div></td>
+          <td>${_ratingPill(r.rating)}</td><td class="text-xs">${convs}</td>
+          <td class="text-xs">${r.horizon_days != null ? _esc(r.horizon_days) + 'd' : '–'}</td>
+          <td class="text-xs">${size}</td><td class="text-xs">${_esc(r.key_risk)}</td>
+          <td class="text-xs text-muted">${_esc((r.data_gaps || []).join(', '))}</td></tr>`;
+      }).join('');
+      const list = a => (a && a.length) ? a.map(_esc).join(', ') : 'none';
+      const el = document.getElementById('segment-report');
+      el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>AI segment report: ${_esc(_segmentLabel(rep.segment || {}))}</strong>
+          <button class="btn btn-ghost btn-sm" onclick="pinSegment()">📌 Pin this segment</button></div>
+        <div style="overflow-x:auto;margin-top:8px;"><table class="text-sm" style="width:100%;border-collapse:collapse;">
+          <thead><tr><th align="left">Asset</th><th align="left">Rating</th><th align="left">Analysts</th><th align="left">Horizon</th><th align="left">Suggested</th><th align="left">Key risk</th><th align="left">Data gaps</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="7" class="text-muted">No rated assets.</td></tr>'}</tbody></table></div>
+        <div class="text-sm" style="margin-top:8px;"><strong>Consider buying:</strong> ${list(rep.consider_buying)}</div>
+        <div class="text-sm"><strong>Consider trimming:</strong> ${list(rep.consider_trimming)}</div>
+        <div class="text-xs text-muted" style="margin-top:8px;">Generated ${_esc(rep.generated_at)} · cost $${Number(rep.cost_usd || 0).toFixed(4)}</div>
+        <div class="text-xs text-muted">${_SEGMENT_NOTES}</div>`;
+      el.style.display = '';
+    }
+    async function _getPinned() {
+      const cfg = await (await fetch('/api/config/')).json();
+      try { const p = JSON.parse(cfg.ai_pinned_segments || '[]'); return Array.isArray(p) ? p : []; } catch (e) { return []; }
+    }
+    async function _setPinned(list) {
+      const r = await fetch('/api/config/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ai_pinned_segments: JSON.stringify(list) }) });
+      return r.ok;
+    }
+    async function pinSegment() {
+      const seg = _segmentLast || _segmentFromFilters();
+      try {
+        const list = await _getPinned();
+        const key = s => JSON.stringify([s.asset_type || null, s.sector || null, s.region || null, s.index || null]);
+        if (list.some(s => key(s) === key(seg))) { showBuildToast('Segment already pinned'); return; }
+        list.push(seg);
+        if (await _setPinned(list)) { showBuildToast('Segment pinned'); _loadPinnedSegments(); }
+        else showBuildToast('Could not pin segment', 'error');
+      } catch (e) { showBuildToast('Could not pin segment', 'error'); }
+    }
+    async function unpinSegment(i) {
+      try {
+        const list = await _getPinned();
+        list.splice(i, 1);
+        if (await _setPinned(list)) _loadPinnedSegments();
+        else showBuildToast('Could not remove segment', 'error');
+      } catch (e) { showBuildToast('Could not remove segment', 'error'); }
+    }
+    async function _loadPinnedSegments() {
+      const ul = document.getElementById('cfg-ai-pinned-list');
+      if (!ul) return;
+      try {
+        const list = await _getPinned();
+        ul.innerHTML = list.length
+          ? list.map((s, i) => `<li>${_esc(_segmentLabel(s))} <button class="btn btn-ghost btn-sm" style="padding:0 6px;" onclick="unpinSegment(${i})" aria-label="Remove pinned segment">✕</button></li>`).join('')
+          : '<li class="text-muted">None pinned</li>';
+      } catch (e) { ul.innerHTML = '<li class="text-muted">Unavailable</li>'; }
+    }
+    // Age of each AI view badge, in whole days.
+    function _fillAiViewAges() {
+      document.querySelectorAll('.ai-view-badge').forEach(b => {
+        const d = new Date(b.dataset.asof);
+        const age = isNaN(d) ? null : Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+        const el = b.querySelector('.ai-view-age');
+        if (el && age !== null) el.textContent = age === 0 ? '(today)' : `(${age}d)`;
+      });
+    }
+    window.addEventListener('load', () => { _fillAiViewAges(); _loadPinnedSegments(); });
 
     // ── Init ─────────────────────────────────
     window.addEventListener('load', () => {
