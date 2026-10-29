@@ -119,3 +119,19 @@ def test_forbidden_numbers_includes_current_value(repo: AppRepository) -> None:
             "INSERT INTO asset_price_snapshots (symbol, recorded_at, price, price_currency, data_source)"
             " VALUES ('VWCE', '2026-10-29T00:00:00+00:00', 120.5, 'EUR', 'test')")
     assert 482.0 in forbidden_numbers(repo)
+
+
+def test_space_separated_numbers_also_read_individually() -> None:
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("10 250 shares"), False, {250.0})
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("top 5 500"), False, {500.0})
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("1 250,50"), False, {1250.5})
+
+
+def test_nbsp_test_string_uses_real_nbsp() -> None:
+    text = "1" + chr(0xA0) + "250,50"
+    assert " " in text and " " not in text
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req(text), False, {1250.5})

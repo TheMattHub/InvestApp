@@ -59,6 +59,12 @@ def _candidates(token: str) -> set[float]:
     if last > 0:  # last separator is the decimal point, earlier ones grouping
         head = re.sub(r"[.,' \u00a0]", "", token[:last])
         out.add(float(head + "." + token[last + 1:]))
+    # A space/NBSP/apostrophe may also just separate two numbers ("10 250"),
+    # so read each part on its own too; over-reading is the safe side.
+    parts = re.split(r"[' \u00a0]", token)
+    if len(parts) > 1:
+        for part in parts:
+            out |= _candidates(part)
     return out
 
 
