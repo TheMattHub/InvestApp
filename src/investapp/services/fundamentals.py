@@ -16,7 +16,12 @@ from datetime import date
 
 import httpx
 
-from investapp.models import FundamentalsRefreshReport, FundamentalsSnapshot, FundProfile, PeriodFigures
+from investapp.models import (
+    FundamentalsRefreshReport,
+    FundamentalsSnapshot,
+    FundProfile,
+    PeriodFigures,
+)
 from investapp.services.providers import YahooAuth
 
 logger = logging.getLogger(__name__)

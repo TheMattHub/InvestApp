@@ -7,8 +7,8 @@ from typing import Any
 
 from investapp.config import get_settings, resolve_path
 from investapp.models import (
-    AssetCandidate,
     AiUsage,
+    AssetCandidate,
     AssetPriceSnapshot,
     FundamentalsSnapshot,
     HoldingMetadata,
