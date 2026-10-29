@@ -13,8 +13,12 @@ class PrivacyViolation(Exception):
     """A cloud AI request would leak personal or portfolio data."""
 
 
-# Number tokens including grouping/decimal separators ("1,250.50", "1.250,50").
-_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+# Number tokens. Grouped form first: a thousands separator (. , space, NBSP,
+# apostrophe) must be followed by exactly 3 digits, so "3.7" and "0.37" stay
+# ordinary decimals while "1,250.50", "1.250,50", "1 250,50", "1'250.50" group.
+_NUMBER_RE = re.compile(
+    r"(?<!\d)(?:\d{1,3}(?:[.,' \u00a0]\d{3})+(?:[.,]\d+)?(?!\d)|\d+(?:[.,]\d+)?)"
+)
 
 
 def forbidden_numbers(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> set[float]:
@@ -47,12 +51,14 @@ def forbidden_numbers(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID)
 
 
 def _candidates(token: str) -> set[float]:
-    """Plausible numeric readings of a token; separators are ambiguous
-    ("12,000" is 12000 or 12.0), so over-reading is the safe side here."""
-    out = {float(re.sub(r"[.,]", "", token))}  # all separators are grouping
+    """Plausible numeric readings of a token."""
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", token) and not re.fullmatch(r"\d{1,3}[.,]\d{3}", token):
+        return {float(token.replace(",", "."))}  # plain decimal
+    out = {float(re.sub(r"[.,' \u00a0]", "", token))}  # all separators grouping
     last = max(token.rfind("."), token.rfind(","))
     if last > 0:  # last separator is the decimal point, earlier ones grouping
-        out.add(float(re.sub(r"[.,]", "", token[:last]) + "." + token[last + 1:]))
+        head = re.sub(r"[.,' \u00a0]", "", token[:last])
+        out.add(float(head + "." + token[last + 1:]))
     return out
 
 
@@ -69,5 +75,9 @@ def check_cloud_request(req: AiRequest, share_weights: bool, forbidden: set[floa
         raise PrivacyViolation("request uses personal data; not allowed on cloud providers")
     if req.uses_portfolio_weights and not share_weights:
         raise PrivacyViolation("portfolio weights are not shared with cloud providers (setting off)")
-    if forbidden and _leaks(f"{req.system}\n{req.prompt}", {round(v, 2) for v in forbidden}):
+    # Small whole numbers (< 100) are not matched: share counts like 10 or 37
+    # collide with dates, years and percentages and would block nearly every
+    # prompt. Fractional values and anything >= 100 are still matched.
+    matchable = {round(v, 2) for v in forbidden if v != int(v) or abs(v) >= 100}
+    if matchable and _leaks(f"{req.system}\n{req.prompt}", matchable):
         raise PrivacyViolation("request text contains a holding quantity or amount")

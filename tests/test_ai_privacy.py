@@ -6,7 +6,7 @@ import pytest
 from investapp.config import get_settings
 from investapp.models import AiRequest, InvestmentHorizon, RiskTolerance, UserProfile
 from investapp.services.ai_privacy import PrivacyViolation, check_cloud_request, forbidden_numbers
-from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, init_db
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection, init_db
 
 
 @pytest.fixture()
@@ -36,16 +36,16 @@ def test_weights_need_sharing_enabled() -> None:
 
 def test_forbidden_integer_in_prompt_raises() -> None:
     with pytest.raises(PrivacyViolation):
-        check_cloud_request(_req("I hold 37 shares"), False, {37.0})
+        check_cloud_request(_req("I hold 137 shares"), False, {137.0})
 
 
 def test_forbidden_integer_in_system_raises() -> None:
     with pytest.raises(PrivacyViolation):
-        check_cloud_request(_req(system="qty 37"), False, {37.0})
+        check_cloud_request(_req(system="qty 137"), False, {137.0})
 
 
 def test_number_match_is_token_based() -> None:
-    check_cloud_request(_req("value 370 and 1370"), False, {37.0})
+    check_cloud_request(_req("value 1370 and 13"), False, {137.0})
     check_cloud_request(_req("value 1000"), False, {100.0})
 
 
@@ -85,3 +85,37 @@ def test_forbidden_numbers_collects_amounts(repo: AppRepository) -> None:
 
 def test_forbidden_numbers_empty_db(repo: AppRepository) -> None:
     assert forbidden_numbers(repo) == set()
+
+
+def test_plain_decimals_are_not_thousands_groups() -> None:
+    check_cloud_request(_req("P/E 3.7, yield 0.37%"), False, {37.0, 370.0 / 10})
+    check_cloud_request(_req("ROE 12.50"), False, {1250.0})
+
+
+def test_small_integers_are_not_matched() -> None:
+    check_cloud_request(_req("date 2026-10-29, 10%"), False, {10.0, 37.0})
+
+
+def test_small_fractional_still_matched() -> None:
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("cost 12.37"), False, {12.37})
+
+
+@pytest.mark.parametrize("text", ["1 250,50", "1 250,50", "1'250.50", "1.250,50"])
+def test_space_nbsp_apostrophe_thousands(text: str) -> None:
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req(f"worth {text}"), False, {1250.5})
+
+
+def test_forbidden_numbers_includes_current_value(repo: AppRepository) -> None:
+    entry = repo.add_to_watchlist(
+        profile_id=DEFAULT_PROFILE_ID, symbol="VWCE", name="x", asset_id="VWCE",
+        entry_price=None, price_currency="EUR",
+    )
+    repo.save_holding_metadata(entry_id=entry.entry_id, quantity=4.0, is_external=True,
+                               asset_type="etf", regions=["Europe"], sectors=["diversified"])
+    with get_connection() as c:
+        c.execute(
+            "INSERT INTO asset_price_snapshots (symbol, recorded_at, price, price_currency, data_source)"
+            " VALUES ('VWCE', '2026-10-29T00:00:00+00:00', 120.5, 'EUR', 'test')")
+    assert 482.0 in forbidden_numbers(repo)
