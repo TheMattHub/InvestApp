@@ -19,7 +19,17 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C1 | fixed (d76a9c0..69bfb63) | Portfolio "Price coverage" KPI shows a count with a % sign |
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
-| C4 | open (likely pre-existing) | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
+| C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
+| U1-1 | open (U2) | Grid columns `1fr` = `minmax(auto,1fr)` stretch on wide items: markets 506, data 467, news 416, segment report 620 px at 360 |
+| U1-2 | open (U2) | Profile `.grid-2-narrow` inline `1fr 300px` beats the media query (618 px) |
+| U1-3 | open (U2) | Markets filter bar 1004 px tall on a phone, sticky; covers the screen until scroll >240 |
+| U1-4 | open (U2) | Markets page 48k px (294 board rows in DOM); first row at y=1297 |
+| U1-5 | open (U2) | Touch targets <40 px (`.btn` 29-31, chart/horizon buttons 28-29, checkbox 13, inputs 19) |
+| U1-6 | open (U2) | Text <12 px (`.pill`, `.ring-text`, `.section-title`) |
+| U1-7 | open (U2) | Sidebar is a 60 px unlabelled icon rail at <=960 px (18% of width at 360) |
+| U1-8 | open (U2) | Portfolio KPI cards 4 px past the edge at 360 (same root as U1-1) |
+| U1-9 | open (U2) | Modals are centred boxes, not full-screen sheets; close button 21x32 |
+| U1-10 | open (U2) | Progress blocks shift content 24-40 px when shown; toast can cover last row |
 | R1 | fixed (d76a9c0..69bfb63) | Segment report never suggests buys for assets not held (catalog has no prices) |
 | R2 | fixed (d76a9c0..69bfb63) | Blend/look-through dedupe on any historical key: stale views, A→B→A wrong |
 | R3 | fixed (d76a9c0..69bfb63) | Assessment targets and amounts use different bases (holdings vs holdings + deployable) |
@@ -75,3 +85,9 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   - Opus review: R1–R10, "ready after fixes".
   - One fix round dispatched (R1–R9, C1–C3).
 - Wave-end fix round done (d76a9c0..69bfb63, tests 448); scoped re-review: all addressed.
+
+### 2026-10-29 (B2)
+- B2 plan committed (fb6d89f). Wave 1: D1 Batch API ∥ D2 ETF thesis ∥ U1 phone audit.
+- D2 done (222e04c): look-through ETF thesis can be AI-written (tier 2, 300 tokens, `ai_etf_thesis` default on); conviction stays math; skipped on a cache hit; template kept on any AI error. Tests 457.
+- User: keep a later UI/UX overhaul in mind; wants the app usable from the phone alone. Plan gained an overhaul gate and U3 (always-on host, login, PWA) (2e0952a).
+- U1 done: U1-1..U1-10 above. 1920 px clean. U1-1 (one grid rule) likely clears most horizontal scroll, so no overhaul needed for U2. Clutter notes: fold Top Picks to 5, Position caps card, Config cards as accordions.
