@@ -75,10 +75,16 @@ def composite_of(signals: list[QuantSignal]) -> float | None:
 
 
 def compute_quant_signals(symbols: list[str], repo: AppRepository) -> dict[str, QuantSignalSet]:
+    # The repository matches symbols case-sensitively: query with the spelling the caller has,
+    # and only then key the results by upper case so lookups are uniform.
+    originals = list(dict.fromkeys(symbols))
     upper = list(dict.fromkeys(s.upper() for s in symbols))
     end = date.today()
-    history = repo.get_price_history_bulk(upper, (end - timedelta(days=_HISTORY_DAYS)).isoformat(), end.isoformat())
-    fundamentals = repo.get_fundamentals(upper)
+    raw_history = repo.get_price_history_bulk(
+        originals, (end - timedelta(days=_HISTORY_DAYS)).isoformat(), end.isoformat()
+    )
+    history = {k.upper(): v for k, v in raw_history.items()}
+    fundamentals = {k.upper(): v for k, v in repo.get_fundamentals(originals).items()}
     peers_by_sector: dict[str, list[FundamentalsSnapshot]] = {}
     out: dict[str, QuantSignalSet] = {}
     for sym in upper:

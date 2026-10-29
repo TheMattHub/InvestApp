@@ -77,7 +77,7 @@ class _Repo:
 
 def test_compute_fund_gets_momentum_only():
     repo = _Repo({"FND": _snap("FND", kind="fund")}, {"FND": [100.0] * 160})
-    out = compute_quant_signals(["fnd"], repo)
+    out = compute_quant_signals(["FND"], repo)
     assert isinstance(out["FND"], QuantSignalSet)
     assert [s.name for s in out["FND"].signals] == ["momentum"]
 
@@ -89,3 +89,11 @@ def test_compute_stock_has_all_three_and_missing_fundamentals_momentum_only():
     out = compute_quant_signals(["STK", "NOF"], repo)
     assert [s.name for s in out["STK"].signals] == ["momentum", "quality", "value"]
     assert [s.name for s in out["NOF"].signals] == ["momentum"]
+
+
+def test_compute_queries_stored_case_and_keys_by_upper():
+    """A13: the repository matches symbols case-sensitively, so look up the original spelling."""
+    repo = _Repo({"abc.l": _snap("abc.l", kind="fund")}, {"abc.l": [100.0] * 160})
+    out = compute_quant_signals(["abc.l"], repo)
+    assert list(out) == ["ABC.L"]
+    assert out["ABC.L"].signals[0].conviction is not None
