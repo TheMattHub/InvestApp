@@ -381,3 +381,191 @@ def test_ai_caps_outer_put_validates(client: TestClient) -> None:
     for bad in ({"region": 0}, {"region": 1.5}, {"region": "x"}, {"region": True}, {"nope": 0.5}, {}):
         assert client.put("/api/ai/caps/outer", json=bad).status_code == 422, bad
     assert client.get("/api/ai/caps").json()["outer"]["region"] == 0.8
+
+
+# ---------------------------------------------------------------------------
+# AI segment analysis and AI views on recommendations
+# ---------------------------------------------------------------------------
+
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from investapp import catalog as _catalog
+from investapp.models import (
+    AiResult, AllocationSlice, AssetCandidate, FundamentalsSnapshot, PeriodFigures,
+    ProfileFitSummary, Recommendation, SuitabilityAssessment,
+)
+from investapp.routers import ai as ai_router
+from investapp.services.analysis import slot
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
+
+_REPLY = json.dumps({"signal": "bullish", "confidence": 80, "reasoning": "Strong margins. Fine."})
+
+
+class _SegClient:
+    """Fake AiClient: never touches the network. `gate` blocks call number `block_at`."""
+
+    def __init__(self, configured=True, cost=0.01, block_at=None):
+        self.configured, self.cost, self.block_at = configured, cost, block_at
+        self.requests: list = []
+        self.reached, self.gate = threading.Event(), threading.Event()
+
+    def is_configured(self):
+        return self.configured
+
+    def model_for(self, req):
+        return "fake-model"
+
+    def estimate_cost(self, req, input_tokens=None):
+        return self.cost
+
+    def complete(self, req, input_tokens_estimate=None):
+        self.requests.append(req)
+        if self.block_at is not None and len(self.requests) == self.block_at:
+            self.reached.set()
+            assert self.gate.wait(10)
+        return AiResult(text=_REPLY, provider="anthropic", model="fake-model", input_tokens=10,
+                        output_tokens=5, cost_usd=0.01, stop_reason="end_turn")
+
+
+def _stock_cand(symbol: str) -> AssetCandidate:
+    return AssetCandidate(
+        asset_id=symbol.lower(), symbol=symbol, name=symbol, asset_type="stock",
+        regions=["United States"], sectors=["Technology"], risk_level="balanced", notes="",
+        latest_price=10.0, price_currency="EUR")
+
+
+@pytest.fixture()
+def seg(client: TestClient, monkeypatch):
+    """Two stocks AAA > BBB in the latest ranking, with fundamentals; a fake AI client."""
+    client.get("/api/ai/status")
+    cands = [_stock_cand("AAA"), _stock_cand("BBB")]
+    monkeypatch.setattr(_catalog, "load_catalog", lambda: cands)
+    repo = AppRepository()
+    summary = ProfileFitSummary(
+        investor_style="x",
+        suitability_assessment=SuitabilityAssessment(
+            risk_capacity_score=50, recommended_risk_tolerance="balanced", liquidity_posture="x"),
+        core_allocations=[AllocationSlice(sleeve="core", target_weight=100, rationale="x")],
+        satellite_allocations=[], watchlist_themes=[], recommended_channels=[])
+    repo.save_recommendation_snapshot(DEFAULT_PROFILE_ID, summary, [
+        Recommendation(candidate=c, match_score=90 - i, portfolio_role="core", reasons=[])
+        for i, c in enumerate(cands)])
+    for i, sym in enumerate(("AAA", "BBB")):
+        repo.upsert_fundamentals(FundamentalsSnapshot(
+            symbol=sym, fetched_at="2026-10-01T00:00:00", kind="stock", sector="Tech",
+            metrics={"roe": 0.3}, content_hash=sym,
+            annual=[PeriodFigures(period_end="2025-12-31", revenue=100.0 + i, net_income=20.0)]))
+    fake = _SegClient()
+    monkeypatch.setattr(ai_router, "_make_client", lambda: fake)
+    monkeypatch.setattr(ai_router, "_last", None)
+    yield fake, repo
+    slot.release_ai_slot()
+
+
+def _wait_finished(client: TestClient) -> dict:
+    for _ in range(100):
+        body = client.get("/api/ai/jobs/current").json()
+        if body["status"] != "running":
+            return body
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def test_segment_estimate_counts_uncached_calls_and_makes_none(client, seg) -> None:
+    fake, _ = seg
+    fake.cost = 0.5
+    body = client.post("/api/ai/segments/estimate", json={}).json()
+    assert body["symbols"] == ["AAA", "BBB"] and body["uncached_calls"] == 6
+    assert body["estimated_cost_usd"] == pytest.approx(3.0) and body["remaining_usd"] == 90.0
+    assert fake.requests == []
+
+
+def test_segment_run_reports_rows_by_conviction(client, seg) -> None:
+    fake, repo = seg
+    assert client.post("/api/ai/segments/run", json={}).json()["ok"] is True
+    body = _wait_finished(client)
+    assert body["status"] == "done" and body["done"] == body["total"] == 2
+    assert body["report"]["analysed"] == 2
+    rows = body["result"]["rows"]
+    assert {r["symbol"] for r in rows} == {"AAA", "BBB"}
+    convictions = [r["conviction"] for r in rows]
+    assert convictions == sorted(convictions, reverse=True)
+    assert rows[0]["rating"] == "Buy" and rows[0]["key_risk"] == "Strong margins."
+    assert body["result"]["consider_buying"]
+
+
+def test_second_concurrent_run_is_refused(client, seg) -> None:
+    fake, _ = seg
+    fake.block_at = 1
+    assert client.post("/api/ai/segments/run", json={}).json()["ok"] is True
+    assert fake.reached.wait(5)
+    assert client.post("/api/ai/segments/run", json={}).status_code == 409
+    fake.gate.set()
+    assert _wait_finished(client)["status"] == "done"
+
+
+def test_jobs_current_progress_moves_while_a_slow_client_runs(client, seg) -> None:
+    fake, _ = seg
+    fake.block_at = 4  # first call of the second symbol
+    client.post("/api/ai/segments/run", json={})
+    assert fake.reached.wait(5)
+    mid = client.get("/api/ai/jobs/current").json()
+    assert (mid["status"], mid["done"], mid["total"]) == ("running", 1, 2)
+    fake.gate.set()
+    end = _wait_finished(client)
+    assert (end["status"], end["done"]) == ("done", 2)
+
+
+def test_run_refused_up_front_when_estimate_exceeds_remaining(client, seg) -> None:
+    fake, _ = seg
+    fake.cost = 40.0  # 6 uncached calls = 240 > 90 left in tier 2
+    body = client.post("/api/ai/segments/run", json={}).json()
+    assert body["ok"] is False and body["remaining_usd"] == 90.0
+    assert fake.requests == [] and slot.current_job() is None
+    assert client.get("/api/ai/jobs/current").json()["status"] == "idle"
+
+
+def test_run_when_not_configured_ends_not_configured(client, seg) -> None:
+    fake, _ = seg
+    fake.configured = False
+    client.post("/api/ai/segments/run", json={})
+    body = _wait_finished(client)
+    assert body["status"] == "not_configured" and body["result"] is None
+    assert fake.requests == []
+
+
+_PREVIEW_PROFILE = {
+    "display_name": "T", "age_range": "35-44", "country": "Italy", "base_currency": "EUR",
+    "lump_sum_amount": 10000, "monthly_budget": 500, "risk_tolerance": "balanced",
+    "investment_horizon": "long", "objectives": ["wealth_growth"], "preferred_regions": [],
+    "preferred_sectors": [], "preferred_assets": ["etf", "stock"], "excluded_sectors": [],
+    "notification_preferences": {},
+}
+
+
+def _blend_row(symbol: str, age_days: int) -> dict:
+    when = datetime.now(timezone.utc) - timedelta(days=age_days)
+    return {"symbol": symbol, "source": "blend", "rating": "Buy", "conviction": 0.7,
+            "horizon_days": 252, "thesis": "x", "benchmark": "SWDA.L",
+            "created_at": when.isoformat(timespec="seconds")}
+
+
+def test_preview_attaches_ai_view_only_when_younger_than_30_days(client) -> None:
+    def cards():
+        resp = client.post("/api/recommendations/preview", json=_PREVIEW_PROFILE)
+        assert resp.status_code == 200
+        return resp.json()["recommendations"]
+
+    first = cards()
+    assert first and all(r["ai_view"] is None for r in first)
+    symbol = first[0]["candidate"]["symbol"]
+    repo = AppRepository()
+
+    repo.insert_ai_decision(_blend_row(symbol, age_days=40))
+    assert next(r for r in cards() if r["candidate"]["symbol"] == symbol)["ai_view"] is None
+
+    repo.insert_ai_decision(_blend_row(symbol, age_days=2))
+    card = next(r for r in cards() if r["candidate"]["symbol"] == symbol)
+    assert card["ai_view"]["rating"] == "Buy" and card["ai_sizing"] is not None

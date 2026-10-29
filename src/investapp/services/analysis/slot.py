@@ -12,7 +12,8 @@ def try_acquire_ai_slot(kind: str) -> bool:
     global _job
     if not _lock.acquire(blocking=False):
         return False
-    _job = {"kind": kind, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    _job = {"kind": kind, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "done": 0, "total": 0}
     return True
 
 
@@ -23,6 +24,12 @@ def release_ai_slot() -> None:
         _lock.release()
     except RuntimeError:  # not held: releasing twice must not raise inside a finally
         pass
+
+
+def set_progress(done: int, total: int) -> None:
+    job = _job
+    if job is not None:
+        job["done"], job["total"] = done, total
 
 
 def current_job() -> dict | None:

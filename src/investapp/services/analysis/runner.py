@@ -22,13 +22,13 @@ from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
 
 logger = logging.getLogger(__name__)
-_PERSONAS = (QUALITY, DEEP_VALUE, GARP)
+PERSONAS = (QUALITY, DEEP_VALUE, GARP)
 _LOOKTHROUGH = LookThroughAnalyst()
 _FUND_TYPES = {"etf", "fund", "bond"}
 _DEFAULT_SHORTLIST = 20
 
 
-def _is_stock(symbol: str, snapshot, candidates: dict) -> bool:
+def is_stock(symbol: str, snapshot, candidates: dict) -> bool:
     """Route by the data when there is some, else by the catalog type (unknown = stock)."""
     if snapshot is not None:
         return snapshot.kind == "stock"
@@ -62,7 +62,7 @@ def analyse_symbols(
     snapshots = repo.get_fundamentals(unique)
     candidates = {c.symbol.upper(): c for c in catalog.load_catalog()}
     # Stocks first: the look-through analyst reads the stocks' blends written in this run.
-    ordered = sorted(unique, key=lambda s: not _is_stock(s, snapshots.get(s), candidates))
+    ordered = sorted(unique, key=lambda s: not is_stock(s, snapshots.get(s), candidates))
     ctx = AnalysisContext(repo=repo, client=client, as_of=date.today().isoformat())
     failures = 0
 
@@ -70,13 +70,13 @@ def analyse_symbols(
         snapshot = snapshots.get(symbol)
         try:
             views: list[AnalystView] = []
-            if _is_stock(symbol, snapshot, candidates):
+            if is_stock(symbol, snapshot, candidates):
                 if snapshot is None:
                     views.append(AnalystView(
                         analyst="fundamentals", symbol=symbol, as_of=ctx.as_of, abstained=True,
                         horizon_days=252, data_gaps=["no_fundamentals"]))
                 else:
-                    for persona in _PERSONAS:
+                    for persona in PERSONAS:
                         view = persona.analyse(symbol, snapshot, ctx)
                         views.append(view)
                         counts["cost"] += view.cost_usd or 0.0
@@ -107,7 +107,7 @@ def analyse_symbols(
     return blends, report()
 
 
-def _shortlist_size(repo: AppRepository) -> int:
+def shortlist_size(repo: AppRepository) -> int:
     try:
         return max(1, int(AppSettingsService(repo).get("ai_segment_shortlist_size")))
     except ValueError:
@@ -119,7 +119,7 @@ def weekly_symbols(repo: AppRepository) -> list[str]:
     held = held_symbols(repo)
     watch = [e.symbol for e in repo.get_watchlist()]
     out = [s for s in watch if s.upper() in held] + watch
-    n = _shortlist_size(repo)
+    n = shortlist_size(repo)
     for segment in pinned_segments(repo):
         out.extend(shortlist(repo, segment, n))
     seen: set[str] = set()

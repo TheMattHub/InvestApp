@@ -69,6 +69,15 @@ class PersonaAnalyst(Analyst):
             abstained=conviction is None, thesis=thesis, horizon_days=self.horizon_days,
             data_gaps=list(gaps), model=model, cost_usd=cost, cache_key=key)
 
+    def build_request(self, snapshot: FundamentalsSnapshot) -> AiRequest:
+        return AiRequest(
+            tier=2, job_type=f"persona:{self.name}", system=self.system,
+            prompt=snapshot_prompt(snapshot), max_output_tokens=600, effort="low")
+
+    def key_for(self, client, symbol: str, snapshot: FundamentalsSnapshot, req: AiRequest) -> str:
+        # The model is part of the key so switching model re-asks.
+        return cache_key(self, client.model_for(req), symbol, snapshot)
+
     def analyse(
         self, symbol: str, snapshot: FundamentalsSnapshot, context: AnalysisContext
     ) -> AnalystView:
@@ -77,12 +86,8 @@ class PersonaAnalyst(Analyst):
         if context.client is None:
             raise AiNotConfigured("AI is not configured")
 
-        prompt = snapshot_prompt(snapshot)
-        req = AiRequest(
-            tier=2, job_type=f"persona:{self.name}", system=self.system, prompt=prompt,
-            max_output_tokens=600, effort="low")
-        # The model is part of the key so switching model re-asks.
-        key = cache_key(self, context.client.model_for(req), symbol, snapshot)
+        req = self.build_request(snapshot)
+        key = self.key_for(context.client, symbol, snapshot, req)
 
         hit = context.repo.latest_decision_by_cache_key(key)
         if hit is not None:
@@ -93,7 +98,7 @@ class PersonaAnalyst(Analyst):
                 data_gaps=hit["data_gaps"], model=hit["model"], cost_usd=0.0, cache_key=key)
 
         try:
-            result = context.client.complete(req, input_tokens_estimate=len(prompt) // 3 + 800)
+            result = context.client.complete(req, input_tokens_estimate=input_estimate(req))
         except (BudgetExceeded, AiNotConfigured):
             raise
         except AiRefusal:
@@ -144,6 +149,10 @@ def _parse_reply(text: str) -> tuple[float, str] | None:
         return None
     confidence = min(max(confidence, 0.0), 100.0)
     return sign * confidence / 100, str(data.get("reasoning", ""))
+
+
+def input_estimate(req: AiRequest) -> int:
+    return len(req.prompt) // 3 + 800
 
 
 def snapshot_prompt(snapshot: FundamentalsSnapshot) -> str:

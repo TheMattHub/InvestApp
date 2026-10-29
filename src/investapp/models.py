@@ -307,6 +307,29 @@ class SizingSuggestion(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class SegmentRow(BaseModel):
+    symbol: str
+    name: str = ""
+    asset_type: str = ""
+    rating: Literal["Buy", "Overweight", "Hold", "Underweight", "Sell"] | None = None
+    conviction: float | None = None
+    views: list[AnalystView] = Field(default_factory=list)
+    horizon_days: int | None = None
+    sizing: SizingSuggestion | None = None
+    key_risk: str = ""  # first sentence of the most bearish analyst's thesis
+    data_gaps: list[str] = Field(default_factory=list)
+    held: bool = False
+
+
+class SegmentReport(BaseModel):
+    segment: Segment
+    generated_at: str
+    rows: list[SegmentRow] = Field(default_factory=list)  # by conviction, highest first
+    consider_buying: list[str] = Field(default_factory=list)
+    consider_trimming: list[str] = Field(default_factory=list)
+    cost_usd: float = 0.0
+
+
 class Recommendation(BaseModel):
     candidate: AssetCandidate
     match_score: int = Field(..., ge=0, le=100)
@@ -316,6 +339,9 @@ class Recommendation(BaseModel):
     trend_context: TrendContext | None = None
     quant_signals: QuantSignalSet | None = None
     investment_strategy: InvestmentStrategy | None = None
+    # Attached by the routers at read time from the decision log; never stored in snapshots.
+    ai_view: BlendedView | None = None
+    ai_sizing: SizingSuggestion | None = None
 
 
 class RecommendationPreviewResponse(BaseModel):

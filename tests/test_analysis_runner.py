@@ -231,3 +231,55 @@ def test_weekly_job_registered_for_sunday_0830():
     fields = {f.name: str(f) for f in job.trigger.fields}
     assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("sun", "8", "30")
     assert job.max_instances == 1 and job.coalesce
+
+
+# ---- segment report: money allocation and estimate -------------------------------------
+
+def _row(symbol, conviction, amount, rating="Buy"):
+    from investapp.models import SegmentRow, SizingSuggestion
+    return SegmentRow(
+        symbol=symbol, rating=rating, conviction=conviction,
+        sizing=SizingSuggestion(symbol=symbol, action="buy", amount=amount, currency="EUR",
+                                limiting_cap="region", resulting_weight_pct=1.0))
+
+
+def test_deployable_is_shared_across_buy_rows_in_conviction_order():
+    from investapp.services.analysis.segment_report import allocate_deployable
+    rows = [_row("A", 0.9, 600.0), _row("B", 0.7, 600.0), _row("C", 0.6, 600.0),
+            _row("D", 0.5, 100.0, rating="Overweight")]
+    allocate_deployable(rows, 1000.0, 5000.0, {"B": 200.0})
+    amounts = [r.sizing.amount for r in rows]
+    assert amounts == [600.0, 400.0, None, None]
+    assert [r.sizing.action for r in rows] == ["buy", "buy", "hold", "hold"]
+    assert sum(a or 0 for a in amounts) <= 1000.0
+    assert rows[1].sizing.resulting_weight_pct == pytest.approx(12.0)  # (200+400)/5000
+    assert rows[1].sizing.limiting_cap is None and "shared" in rows[1].sizing.notes[-1]
+    assert rows[0].sizing.limiting_cap == "region"  # untouched row keeps its own note
+
+
+def test_deployable_fractional_pot_never_overspent():
+    from investapp.services.analysis.segment_report import allocate_deployable
+    rows = [_row("A", 0.9, 700.0), _row("B", 0.8, 700.0)]
+    allocate_deployable(rows, 1000.5, 5000.0, {})
+    assert sum(r.sizing.amount or 0 for r in rows) <= 1000.5
+
+
+def test_estimate_counts_uncached_persona_calls_and_makes_none(repo, cat):
+    from investapp.services.analysis.segment_report import estimate
+    repo.upsert_fundamentals(_stock("AAA"))
+    client = FakeClient()
+    client.estimate_cost = lambda req, n=None: 0.25
+    assert estimate(repo, client, ["AAA", "ETF1.L", "ZZZ"]) == (3, pytest.approx(0.75))
+    runner.analyse_symbols(repo, FakeClient(), ["AAA"])
+    assert estimate(repo, client, ["AAA"]) == (0, 0.0)
+    assert not client.requests
+
+
+def test_progress_setter_updates_the_running_job():
+    assert slot.try_acquire_ai_slot("x")
+    slot.set_progress(2, 5)
+    job = slot.current_job()
+    assert (job["done"], job["total"]) == (2, 5)
+    slot.release_ai_slot()
+    slot.set_progress(1, 1)  # no job: ignored
+    assert slot.current_job() is None

@@ -6,6 +6,7 @@ from investapp.models import (
     RecommendationPreviewResponse,
     UserProfile,
 )
+from investapp.services.analysis.views import attach_ai_views
 from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.portfolio import PortfolioService
@@ -70,6 +71,7 @@ def recommendation_preview(
         trend_contexts=trend_contexts,
         quant_signals=quant_signals,
     )
+    attach_ai_views(repository, recommendations)
 
     return RecommendationPreviewResponse(
         profile_summary=profile_summary,
@@ -79,7 +81,10 @@ def recommendation_preview(
 
 @router.get("/latest", response_model=LatestRecommendationResponse)
 def latest_recommendation_snapshot() -> LatestRecommendationResponse:
-    return LatestRecommendationResponse(snapshot=repository.get_latest_snapshot())
+    snapshot = repository.get_latest_snapshot()
+    if snapshot is not None:
+        attach_ai_views(repository, snapshot.recommendations)
+    return LatestRecommendationResponse(snapshot=snapshot)
 
 
 @router.get("/board", response_model=MonitoringBoardResponse)
@@ -93,4 +98,6 @@ def recommendation_board() -> MonitoringBoardResponse:
         profile_summary=profile_summary,
         discovery_summary=discovery_summary,
     )
+    entries = [*board.overall, *(e for c in board.categories for e in c.entries)]
+    attach_ai_views(repository, [e.recommendation for e in entries])
     return MonitoringBoardResponse(board=board)
