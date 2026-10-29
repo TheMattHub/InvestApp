@@ -31,7 +31,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 ### Phase B — Analysis and sizing · done (branch `feature/ai-tier`)
 
-- **3. Persona analysts and ETF look-through:** three investor personas for stocks, a holdings-based analyst for ETFs, weekly half-price batch on holdings, watchlist and pinned segments; append-only decision log.
+- **3. Persona analysts and ETF look-through:** three investor personas for stocks, a holdings-based analyst for ETFs, weekly run (cached; Batch API deferred) on holdings, watchlist and pinned segments; append-only decision log.
 - **4. Segment report and sizing:** "Analyse this segment" in the Markets Explorer; comparison table; suggested amounts from the profile budget within the balanced caps (stock 5%, sector/theme ETF or fund 15%, sector 30%, region 75%).
 - **4a. Portfolio assessment:** whole-portfolio diagnosis against profile and market; AI-proposed caps (tightening applies, loosening needs approval; outer bounds set by the user only); rebalancing ideas.
 
