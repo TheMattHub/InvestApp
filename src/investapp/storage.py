@@ -9,6 +9,7 @@ from investapp.config import get_settings, resolve_path
 from investapp.models import (
     AssetCandidate,
     AssetPriceSnapshot,
+    FundamentalsSnapshot,
     HoldingMetadata,
     JobRunRecord,
     NotificationDeliveryRecord,
@@ -264,6 +265,12 @@ _SCHEMA_STATEMENTS: list[str] = [
     """CREATE TABLE IF NOT EXISTS fx_rates (
         pair TEXT PRIMARY KEY,
         rate REAL NOT NULL,
+        fetched_at TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS fundamentals_snapshots (
+        symbol TEXT PRIMARY KEY,
+        snapshot_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
         fetched_at TEXT NOT NULL
     )""",
 ]
@@ -2075,6 +2082,99 @@ class AppRepository:
                 pairs,
             ).fetchall()
         return {row["pair"]: (row["rate"], row["fetched_at"]) for row in rows}
+
+    def get_catalog_asset_types(self, symbols: list[str]) -> dict[str, str]:
+        """Return {symbol: asset_type} for symbols present in the catalog."""
+        result: dict[str, str] = {}
+        with get_connection() as conn:
+            for i in range(0, len(symbols), 800):
+                batch = symbols[i: i + 800]
+                placeholders = ",".join("?" * len(batch))
+                rows = conn.execute(
+                    f"SELECT symbol, asset_type FROM asset_catalog WHERE symbol IN ({placeholders})",
+                    batch,
+                ).fetchall()
+                result.update({row["symbol"]: row["asset_type"] for row in rows})
+        return result
+
+    # --- Fundamentals snapshots ---
+
+    def upsert_fundamentals(self, snapshot: FundamentalsSnapshot) -> bool:
+        """Store the snapshot; True when the row is new or its content_hash changed."""
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT content_hash FROM fundamentals_snapshots WHERE symbol = ?",
+                (snapshot.symbol,),
+            ).fetchone()
+            conn.execute(
+                """
+                INSERT INTO fundamentals_snapshots (symbol, snapshot_json, content_hash, fetched_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(symbol) DO UPDATE SET
+                    snapshot_json = excluded.snapshot_json,
+                    content_hash = excluded.content_hash,
+                    fetched_at = excluded.fetched_at
+                """,
+                (snapshot.symbol, snapshot.model_dump_json(), snapshot.content_hash, snapshot.fetched_at),
+            )
+        return row is None or row["content_hash"] != snapshot.content_hash
+
+    def get_fundamentals(self, symbols: list[str]) -> dict[str, FundamentalsSnapshot]:
+        result: dict[str, FundamentalsSnapshot] = {}
+        with get_connection() as conn:
+            for i in range(0, len(symbols), 800):
+                batch = symbols[i: i + 800]
+                placeholders = ",".join("?" * len(batch))
+                rows = conn.execute(
+                    f"SELECT snapshot_json FROM fundamentals_snapshots WHERE symbol IN ({placeholders})",
+                    batch,
+                ).fetchall()
+                for row in rows:
+                    snap = FundamentalsSnapshot.model_validate_json(row["snapshot_json"])
+                    result[snap.symbol] = snap
+        return result
+
+    def get_fundamentals_by_sector(self, sector: str) -> list[FundamentalsSnapshot]:
+        with get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT snapshot_json FROM fundamentals_snapshots
+                WHERE json_extract(snapshot_json, '$.sector') = ?
+                ORDER BY symbol
+                """,
+                (sector,),
+            ).fetchall()
+        return [FundamentalsSnapshot.model_validate_json(row["snapshot_json"]) for row in rows]
+
+    def get_stale_fundamentals_symbols(self, symbols: list[str], max_age_days: int) -> list[str]:
+        """Symbols with no stored snapshot or one older than max_age_days (input order kept)."""
+        stored: dict[str, str] = {}
+        with get_connection() as conn:
+            for i in range(0, len(symbols), 800):
+                batch = symbols[i: i + 800]
+                placeholders = ",".join("?" * len(batch))
+                rows = conn.execute(
+                    f"SELECT symbol, fetched_at FROM fundamentals_snapshots WHERE symbol IN ({placeholders})",
+                    batch,
+                ).fetchall()
+                stored.update({row["symbol"]: row["fetched_at"] for row in rows})
+        cutoff = datetime.now(UTC) - timedelta(days=max_age_days)
+        stale: list[str] = []
+        for symbol in symbols:
+            fetched = stored.get(symbol)
+            if fetched is None:
+                stale.append(symbol)
+                continue
+            try:
+                when = datetime.fromisoformat(fetched.replace("Z", "+00:00"))
+            except ValueError:
+                stale.append(symbol)
+                continue
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            if when < cutoff:
+                stale.append(symbol)
+        return stale
 
     def get_symbol_tiers(self, symbols: list[str]) -> dict[str, str | None]:
         """Return {symbol: tier} for the given symbols.

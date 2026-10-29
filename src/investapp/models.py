@@ -749,3 +749,10 @@ class FundamentalsSnapshot(BaseModel):
     data_gaps: list[str] = Field(default_factory=list)
     half_yearly_reporter: bool = False
     content_hash: str = ""
+
+
+class FundamentalsRefreshReport(BaseModel):
+    fetched: int = 0
+    changed: int = 0
+    failed: list[str] = Field(default_factory=list)
+    skipped_fresh: int = 0

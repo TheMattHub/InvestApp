@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 import copy
 import json
 from pathlib import Path
@@ -127,3 +128,88 @@ def test_fetch_refreshes_auth_once_on_401():
 
     snap = _provider(handler).fetch("ENI.MI")
     assert snap is not None
+
+
+# --- Task 5: storage + refresh service ---
+
+import pytest  # noqa: E402
+
+from investapp.config import get_settings  # noqa: E402
+from investapp.models import AssetCandidate  # noqa: E402
+from investapp.services.fundamentals import FundamentalsService  # noqa: E402
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, init_db  # noqa: E402
+
+
+@pytest.fixture()
+def repo(monkeypatch, tmp_path: Path) -> AppRepository:
+    monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "portfolio.db"))
+    get_settings.cache_clear()
+    init_db()
+    yield AppRepository()
+    get_settings.cache_clear()
+
+
+_CAND = dict(regions=[], sectors=[], risk_level="balanced", notes="")
+
+
+class _StubProvider:
+    def __init__(self, snapshots: dict, raises: set | None = None) -> None:
+        self.snapshots = snapshots
+        self.raises = raises or set()
+        self.calls: list[str] = []
+
+    def fetch(self, symbol: str):
+        self.calls.append(symbol)
+        if symbol in self.raises:
+            raise RuntimeError("boom")
+        return self.snapshots.get(symbol)
+
+
+def test_upsert_reports_change_only_on_new_hash(repo):
+    snap = _snapshot("ENI.MI")
+    assert repo.upsert_fundamentals(snap) is True
+    assert repo.upsert_fundamentals(snap.model_copy(update={"fetched_at": "2026-11-05T00:00:00Z"})) is False
+    assert repo.upsert_fundamentals(snap.model_copy(update={"content_hash": "other"})) is True
+    assert repo.get_fundamentals(["ENI.MI"])["ENI.MI"].content_hash == "other"
+    assert [s.symbol for s in repo.get_fundamentals_by_sector(snap.sector)] == ["ENI.MI"]
+
+
+def test_refresh_skips_fresh_symbols(repo):
+    fresh = _snapshot("ENI.MI").model_copy(
+        update={"fetched_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    )
+    repo.upsert_fundamentals(fresh)
+    provider = _StubProvider({})
+    report = FundamentalsService(repo, provider).refresh(["ENI.MI"])
+    assert provider.calls == []
+    assert report.skipped_fresh == 1 and report.fetched == 0
+
+
+def test_refresh_continues_after_failure(repo):
+    provider = _StubProvider({"ENI.MI": _snapshot("ENI.MI")}, raises={"BAD"})
+    report = FundamentalsService(repo, provider).refresh(["BAD", "ENI.MI"], max_workers=1)
+    assert report.failed == ["BAD"]
+    assert report.fetched == 1 and report.changed == 1
+    assert "ENI.MI" in repo.get_fundamentals(["ENI.MI", "BAD"])
+
+
+def test_refresh_records_none_as_failed(repo):
+    report = FundamentalsService(repo, _StubProvider({})).refresh(["GONE"])
+    assert report.failed == ["GONE"] and report.fetched == 0
+
+
+def test_default_symbols_include_holdings_and_hot_tier(repo):
+    repo.add_to_watchlist(DEFAULT_PROFILE_ID, "HOLD", "Holding Inc")
+    repo.add_to_watchlist(DEFAULT_PROFILE_ID, "BONDX", "A bond")
+    repo.add_to_watchlist(DEFAULT_PROFILE_ID, "NOCAT", "Not in catalog")
+    repo.bulk_upsert_catalog([
+        (AssetCandidate(asset_id="hold", symbol="HOLD", name="Holding Inc", asset_type="stock", **_CAND), "curated", []),
+        (AssetCandidate(asset_id="bondx", symbol="BONDX", name="A bond", asset_type="bond", **_CAND), "curated", []),
+        (AssetCandidate(asset_id="hot1", symbol="HOT1", name="Hot ETF", asset_type="etf", **_CAND), "curated", []),
+        (AssetCandidate(asset_id="hotb", symbol="HOTB", name="Hot bond", asset_type="bond", **_CAND), "curated", []),
+        (AssetCandidate(asset_id="cold1", symbol="COLD1", name="Cold stock", asset_type="stock", **_CAND), "curated", []),
+    ])
+    for symbol, tier in (("HOT1", "hot"), ("HOTB", "hot"), ("COLD1", "cold")):
+        repo.set_catalog_active_tier(symbol, tier)
+    symbols = FundamentalsService(repo, _StubProvider({})).default_symbols()
+    assert sorted(symbols) == ["HOLD", "HOT1"]

@@ -35,6 +35,7 @@ class Settings:
     github_repo: str
     backup_username: str
     backfill_enabled: bool
+    fundamentals_enabled: bool
     backfill_top_n: int
     backfill_years: int
     backfill_max_workers: int
@@ -79,6 +80,7 @@ def get_settings() -> Settings:
         github_repo=os.getenv("INVESTAPP_GITHUB_REPO", ""),
         backup_username=os.getenv("INVESTAPP_BACKUP_USERNAME", ""),
         backfill_enabled=os.getenv("INVESTAPP_BACKFILL_ENABLED", "1").lower() not in ("0", "false", "no"),
+        fundamentals_enabled=os.getenv("INVESTAPP_FUNDAMENTALS_ENABLED", "1").lower() not in ("0", "false", "no"),
         backfill_top_n=int(os.getenv("INVESTAPP_BACKFILL_TOP_N", "400")),
         backfill_years=int(os.getenv("INVESTAPP_BACKFILL_YEARS", "10")),
         backfill_max_workers=int(os.getenv("INVESTAPP_BACKFILL_MAX_WORKERS", "4")),

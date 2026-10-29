@@ -11,11 +11,12 @@ import json
 import logging
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import httpx
 
-from investapp.models import FundamentalsSnapshot, FundProfile, PeriodFigures
+from investapp.models import FundamentalsRefreshReport, FundamentalsSnapshot, FundProfile, PeriodFigures
 from investapp.services.providers import YahooAuth
 
 logger = logging.getLogger(__name__)
@@ -227,3 +228,61 @@ class YahooFundamentalsProvider:
             return None
         fetched_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
         return build_snapshot(symbol, summary, annual, quarterly, fetched_at)
+
+
+_FUNDAMENTALS_TYPES = {"stock", "etf"}
+
+
+class FundamentalsService:
+    def __init__(self, repo, provider: YahooFundamentalsProvider | None = None) -> None:
+        self._repo = repo
+        self._provider = provider or YahooFundamentalsProvider()
+
+    def default_symbols(self) -> list[str]:
+        """Holdings + watchlist + hot tier, stocks and ETFs only, de-duplicated."""
+        from investapp.storage import DEFAULT_PROFILE_ID
+
+        entries = self._repo.get_watchlist(DEFAULT_PROFILE_ID)
+        types: dict[str, str] = {e.symbol: "" for e in entries}  # symbol -> asset_type
+        # Manual holdings carry their own asset type; the catalog covers the rest.
+        by_entry = {e.entry_id: e.symbol for e in entries}
+        for entry_id, meta in self._repo.get_all_holding_metadata(DEFAULT_PROFILE_ID).items():
+            if meta.asset_type and entry_id in by_entry:
+                types[by_entry[entry_id]] = meta.asset_type
+        types.update(self._repo.get_catalog_asset_types([s for s, t in types.items() if not t]))
+        selected = [s for s, t in types.items() if t in _FUNDAMENTALS_TYPES]
+        selected += [
+            c.symbol for c in self._repo.load_active_catalog(tier="hot") if c.asset_type in _FUNDAMENTALS_TYPES
+        ]
+        return list(dict.fromkeys(selected))
+
+    def refresh(self, symbols: list[str], max_age_days: int = 7, max_workers: int = 4) -> FundamentalsRefreshReport:
+        symbols = list(dict.fromkeys(symbols))
+        stale = self._repo.get_stale_fundamentals_symbols(symbols, max_age_days)
+        report = FundamentalsRefreshReport(skipped_fresh=len(symbols) - len(stale))
+
+        def fetch(symbol: str) -> FundamentalsSnapshot | None:
+            try:
+                return self._provider.fetch(symbol)
+            except Exception:
+                logger.warning("Fundamentals fetch failed for %s", symbol, exc_info=True)
+                return None
+
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            results = list(pool.map(fetch, stale))
+        for symbol, snapshot in zip(stale, results):
+            if snapshot is None:
+                report.failed.append(symbol)
+                continue
+            report.fetched += 1
+            if self._repo.upsert_fundamentals(snapshot):
+                report.changed += 1
+        return report
+
+    def run_weekly(self) -> FundamentalsRefreshReport:
+        report = self.refresh(self.default_symbols())
+        logger.info(
+            "refresh_fundamentals: fetched=%d changed=%d failed=%d skipped_fresh=%d",
+            report.fetched, report.changed, len(report.failed), report.skipped_fresh,
+        )
+        return report

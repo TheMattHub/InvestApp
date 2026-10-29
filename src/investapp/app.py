@@ -25,9 +25,10 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
+from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.scout import AlphaVantageScoutService
-from investapp.storage import init_db
+from investapp.storage import AppRepository, init_db
 
 
 class _BasicAuthMiddleware(BaseHTTPMiddleware):
@@ -158,6 +159,18 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         coalesce=True,
         replace_existing=True,
     )
+    if settings.fundamentals_enabled:
+        scheduler.add_job(
+            lambda: FundamentalsService(AppRepository()).run_weekly(),
+            trigger="cron",
+            day_of_week="sun",
+            hour=7,
+            minute=30,
+            id="refresh_fundamentals",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
     return scheduler
 
 
