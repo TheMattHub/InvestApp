@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from investapp.models import AnalystView, BlendedView, Recommendation
 from investapp.services.analysis.lookthrough import LookThroughAnalyst
 from investapp.services.analysis.personas import DEEP_VALUE, GARP, QUALITY
-from investapp.services.analysis.segment_report import SizingContext
+from investapp.services.analysis.segment_report import SizingContext, with_stored_prices
 from investapp.storage import AppRepository
 
 logger = logging.getLogger(__name__)
@@ -65,9 +65,15 @@ def attach_ai_views(repo: AppRepository, recommendations: list[Recommendation]) 
     except Exception:  # optional extra: never break the card list over a portfolio/FX failure
         logger.exception("sizing context failed; cards have no ai_sizing")
         ctx = None
+    # Sizing needs a price for unheld assets; a snapshot card may not carry one. The priced copy
+    # is used for sizing only, so the card's own candidate is left as stored.
+    assets = with_stored_prices(repo, {r.candidate.symbol.upper(): r.candidate
+                                       for r in recommendations
+                                       if r.candidate.symbol.upper() in views})
     for rec in recommendations:
         view = views.get(rec.candidate.symbol.upper())
         if view is None:
             continue
         rec.ai_view = view
-        rec.ai_sizing = ctx.suggest(view, rec.candidate) if ctx else None
+        asset = assets.get(rec.candidate.symbol.upper(), rec.candidate)
+        rec.ai_sizing = ctx.suggest(view, asset) if ctx else None

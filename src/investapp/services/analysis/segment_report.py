@@ -103,6 +103,26 @@ def allocate_deployable(
             left -= amount
 
 
+def with_stored_prices(
+    repo: AppRepository, assets: dict[str, AssetCandidate]
+) -> dict[str, AssetCandidate]:
+    """Fill a missing `latest_price` from the newest stored price snapshot.
+
+    The full catalog carries no prices, and `sizing.suggest` refuses an unheld asset without
+    one. Assets that already have a price are kept as they are.
+    """
+    missing = [a.symbol for a in assets.values() if a.latest_price is None]
+    stored = {k.upper(): v for k, v in repo.get_latest_price_snapshots_as_dicts(missing).items()}
+    out = dict(assets)
+    for key, asset in assets.items():
+        snap = stored.get(asset.symbol.upper())
+        if asset.latest_price is None and snap and snap.get("price") is not None:
+            out[key] = asset.model_copy(update={
+                "latest_price": snap["price"],
+                "price_currency": snap.get("price_currency") or asset.price_currency})
+    return out
+
+
 def _first_sentence(text: str) -> str:
     text = text.strip()
     cut = text.find(". ")
@@ -121,7 +141,9 @@ def build_report(
 ) -> SegmentReport:
     ordered = sorted(blends.values(),
                      key=lambda b: (b.conviction is None, -(b.conviction or 0.0)))
-    assets = {c.symbol.upper(): c for c in catalog.load_catalog()}
+    wanted = {b.symbol.upper() for b in ordered}
+    assets = with_stored_prices(
+        repo, {c.symbol.upper(): c for c in catalog.load_catalog() if c.symbol.upper() in wanted})
     held = held_symbols(repo)
     try:
         ctx: SizingContext | None = SizingContext(repo, [b.symbol for b in ordered])

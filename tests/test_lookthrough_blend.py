@@ -196,3 +196,46 @@ def test_rerun_does_not_duplicate_row(repo, cat):
         n = conn.execute(
             "SELECT COUNT(*) AS n FROM ai_decisions WHERE source='etf_lookthrough'").fetchone()["n"]
     assert n == 1
+
+
+# ---- R2: a re-run compares against the symbol's latest row for that source ----------------
+
+def _age_rows(repo, days):
+    from datetime import datetime, timedelta, timezone
+    when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    with get_connection() as conn:
+        conn.execute("UPDATE ai_decisions SET created_at = ?", (when,))
+
+
+def test_r2_a_b_a_leaves_a_latest(repo):
+    a, b = blend("X", [_view(0.6)], AS_OF), blend("X", [_view(0.1)], AS_OF)
+    assert record_blend(repo, a, PRICE_INFO) is not None
+    assert record_blend(repo, b, PRICE_INFO) is not None
+    assert record_blend(repo, a, PRICE_INFO) is not None
+    assert repo.latest_decisions(["X"], source="blend")["X"]["rating"] == "Buy"
+
+
+def test_r2_same_key_8_days_later_is_a_new_row(repo):
+    a = blend("X", [_view(0.6)], AS_OF)
+    first = record_blend(repo, a, PRICE_INFO)
+    _age_rows(repo, 8)
+    second = record_blend(repo, a, PRICE_INFO)
+    assert second is not None and second != first
+
+
+def test_r2_same_key_2_days_later_is_no_new_row(repo):
+    a = blend("X", [_view(0.6)], AS_OF)
+    record_blend(repo, a, PRICE_INFO)
+    _age_rows(repo, 2)
+    assert record_blend(repo, a, PRICE_INFO) is None
+
+
+def test_r2_lookthrough_rewrites_a_stale_row(repo, cat):
+    _blend_row(repo, "ASML.AS", 0.8)
+    snap = _fund([{"symbol": "ASML", "weight": 0.5}])
+    lt.LookThroughAnalyst().analyse("ETF1.L", snap, _ctx(repo))
+    _age_rows(repo, 8)
+    lt.LookThroughAnalyst().analyse("ETF1.L", snap, _ctx(repo))
+    with get_connection() as conn:
+        n = conn.execute("SELECT COUNT(*) AS n FROM ai_decisions WHERE source = 'etf_lookthrough'").fetchone()["n"]
+    assert n == 2

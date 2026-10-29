@@ -18,6 +18,7 @@ from investapp.models import (
     TradingStyle,
     UserProfile,
 )
+from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
@@ -97,6 +98,13 @@ def _build_ui_context(request: Request) -> dict[str, object]:
     latest_candidates = (
         latest_snapshot.recommendations if latest_snapshot is not None else []
     )
+    # AI badges and sizing are read-time extras (never stored in snapshots), as in the JSON routers.
+    board_recs = [
+        e.recommendation for e in (
+            [*monitoring_board.overall, *(e for c in monitoring_board.categories for e in c.entries)]
+            if monitoring_board is not None else [])
+    ]
+    attach_ai_views(_repository, [*latest_candidates, *board_recs])
 
     return {
         "request": request,

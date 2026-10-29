@@ -9,7 +9,7 @@ import hashlib
 from investapp import catalog
 from investapp.models import AnalystView, FundamentalsSnapshot
 from investapp.services.analysis.base import AnalysisContext, Analyst
-from investapp.services.analysis.blend import price_info_for
+from investapp.services.analysis.blend import price_info_for, should_record
 from investapp.services.quant_signals import compute_quant_signals
 
 MIN_COVERAGE = 0.30
@@ -105,7 +105,7 @@ class LookThroughAnalyst(Analyst):
             [self.name, self.prompt_version, symbol, f"{conviction:.4f}"]
             + sorted(f"{s}|{convictions[s][1]}|{convictions[s][0]:.4f}" for _, s in covered)
         ).encode()).hexdigest()
-        if context.repo.latest_decision_by_cache_key(key) is None:
+        if should_record(context.repo, symbol, self.name, key):
             info = price_info_for(context.repo, symbol, list(own.regions) if own else [])
             context.repo.insert_ai_decision({
                 "symbol": symbol, "source": self.name, "conviction": conviction,

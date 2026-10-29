@@ -7,10 +7,15 @@
 """
 import hashlib
 import statistics
+from datetime import datetime, timedelta, timezone
 
 from investapp.models import AnalystView, BlendedView
 from investapp.services.analysis.base import benchmark_for
 from investapp.storage import AppRepository
+
+# An unchanged view is logged again once its latest row is this old, so it stays inside the
+# 30-day window that cards show (views.MAX_AGE) and can be settled against a newer price.
+REINSERT_AFTER = timedelta(days=7)
 
 
 def rating_for(c: float) -> str:
@@ -62,14 +67,29 @@ def blend_cache_key(blended: BlendedView) -> str:
     return hashlib.sha256("\n".join([blended.symbol, *parts]).encode()).hexdigest()
 
 
+def should_record(repo: AppRepository, symbol: str, source: str, cache_key: str) -> bool:
+    """Whether a decision with `cache_key` is worth a new row. Only the symbol's latest row for
+    `source` counts: an older identical row must not hide a change back (A -> B -> A)."""
+    latest = repo.latest_decisions([symbol], source=source).get(symbol)
+    if latest is None or latest["cache_key"] != cache_key:
+        return True
+    try:
+        when = datetime.fromisoformat(latest["created_at"])
+    except (TypeError, ValueError):
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - when > REINSERT_AFTER
+
+
 def record_blend(repo: AppRepository, blended: BlendedView, price_info: dict) -> int | None:
     """Append a source="blend" decision. Returns its id, or None when nothing was written:
-    every analyst abstained (nothing to settle later) or an identical blend is already logged.
-    Cost is 0: the analyst rows already carry the spend."""
+    every analyst abstained (nothing to settle later) or the latest blend is identical and
+    recent (see `should_record`). Cost is 0: the analyst rows already carry the spend."""
     if blended.rating is None:
         return None
     key = blend_cache_key(blended)
-    if repo.latest_decision_by_cache_key(key) is not None:
+    if not should_record(repo, blended.symbol, "blend", key):
         return None
     return repo.insert_ai_decision({
         "symbol": blended.symbol, "source": "blend", "rating": blended.rating,

@@ -283,3 +283,27 @@ def test_progress_setter_updates_the_running_job():
     slot.release_ai_slot()
     slot.set_progress(1, 1)  # no job: ignored
     assert slot.current_job() is None
+
+
+# ---- review fixes ------------------------------------------------------------------------
+
+def _save_profile(repo, lump_sum=10000.0):
+    from investapp.models import InvestmentHorizon, RiskTolerance, UserProfile
+    repo.save_profile(UserProfile(
+        display_name="T", age_range="35-44", base_currency="EUR",
+        risk_tolerance=RiskTolerance.balanced, investment_horizon=InvestmentHorizon.long,
+        lump_sum_amount=lump_sum, monthly_budget=0.0))
+
+
+def test_r1_segment_report_sizes_unheld_assets_from_stored_prices(repo, cat):
+    """R1: load_catalog() carries no latest_price; the report reads it from price snapshots."""
+    from investapp.models import BlendedView, Segment
+    from investapp.services.analysis.segment_report import build_report
+    assert all(c.latest_price is None for c in cat)  # nothing stubbed
+    _save_profile(repo)
+    repo.save_price_snapshot("AAA", 10.0, "EUR", None, "test")
+    view = BlendedView(symbol="AAA", as_of="2026-10-30", rating="Buy", conviction=0.7,
+                       horizon_days=252)
+    report = build_report(repo, Segment(), {"AAA": view}, 0.0)
+    sizing = report.rows[0].sizing
+    assert sizing is not None and sizing.action == "buy" and sizing.amount > 0

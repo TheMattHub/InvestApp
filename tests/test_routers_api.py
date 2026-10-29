@@ -648,3 +648,14 @@ def test_portfolio_page_has_assessment_card_and_caps_panel(client: TestClient) -
     html = client.get("/").text
     assert 'id="assessment-card"' in html
     assert 'id="caps-panel"' in html
+
+
+# ---------------------------------------------------------------------------
+# Review fixes (C1, C2, C3, R9)
+# ---------------------------------------------------------------------------
+
+def test_c2_server_rendered_cards_show_a_fresh_ai_view(client: TestClient, seg) -> None:
+    # seg stored a ranking snapshot (AAA > BBB): the page builds its board from it.
+    assert "🧠 AI view: Buy" not in client.get("/").text
+    AppRepository().insert_ai_decision(_blend_row("AAA", age_days=2))
+    assert "🧠 AI view: Buy" in client.get("/").text
