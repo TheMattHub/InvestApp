@@ -6,7 +6,7 @@ used on its own.
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Designed; Phase A planned |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phase A built; Phase B next |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
@@ -23,7 +23,7 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
 
 Increments from the design (§15). Each ships on its own and is useful alone.
 
-### Phase A — Foundations · [plan](superpowers/plans/2026-10-29-ai-tier-phase-a-foundations.md)
+### Phase A — Foundations · [plan](superpowers/plans/2026-10-29-ai-tier-phase-a-foundations.md) · done (branch `feature/ai-tier`)
 
 - **0. Base-currency conversion:** portfolio values converted to the profile's base currency; fixes multi-currency weights.
 - **1. Fundamentals and quant signals:** Yahoo fundamentals for US, EU and emerging-market stocks and ETFs, with data gaps listed; free momentum, quality and value signals in the fast ranking.
