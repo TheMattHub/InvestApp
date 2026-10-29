@@ -7,7 +7,12 @@ Weights are percentages only; amounts and quantities never leave this module.
 import json
 from typing import Any
 
-from investapp.models import AllocationBreakdown, FundamentalsSnapshot, PortfolioSummary, UserProfile
+from investapp.models import (
+    AllocationBreakdown,
+    FundamentalsSnapshot,
+    PortfolioSummary,
+    UserProfile,
+)
 
 _PROFILE_FIELDS = {
     "risk_tolerance", "investment_horizon", "objectives", "trading_style", "preferred_regions",

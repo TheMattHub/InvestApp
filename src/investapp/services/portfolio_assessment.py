@@ -11,11 +11,16 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from investapp.models import (
-    AiRequest, AllocationBreakdown, PortfolioAssessment, PortfolioSummary, RebalancingArea,
-    RebalancingIdea, UserProfile,
+    AiRequest,
+    AllocationBreakdown,
+    PortfolioAssessment,
+    PortfolioSummary,
+    RebalancingArea,
+    RebalancingIdea,
+    UserProfile,
 )
 from investapp.services import market_context
 from investapp.services.ai_budget import BudgetExceeded
@@ -26,8 +31,13 @@ from investapp.services.analysis import slot
 from investapp.services.analysis.runner import default_client
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.caps import (
-    IGNORED_REGION_TAGS, IGNORED_SECTOR_TAGS, CapProposal, apply_proposals, current_caps,
-    outer_bounds, tag_cap,
+    IGNORED_REGION_TAGS,
+    IGNORED_SECTOR_TAGS,
+    CapProposal,
+    apply_proposals,
+    current_caps,
+    outer_bounds,
+    tag_cap,
 )
 from investapp.services.portfolio import PortfolioService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
@@ -64,7 +74,7 @@ fit with the risk profile, exposure to the current market climate>",
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _pct(value: float) -> str:

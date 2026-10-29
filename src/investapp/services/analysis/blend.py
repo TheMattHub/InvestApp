@@ -7,7 +7,7 @@
 """
 import hashlib
 import statistics
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from investapp.models import AnalystView, BlendedView
 from investapp.services.analysis.base import benchmark_for
@@ -78,8 +78,8 @@ def should_record(repo: AppRepository, symbol: str, source: str, cache_key: str)
     except (TypeError, ValueError):
         return True
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) - when > REINSERT_AFTER
+        when = when.replace(tzinfo=UTC)
+    return datetime.now(UTC) - when > REINSERT_AFTER
 
 
 def record_blend(repo: AppRepository, blended: BlendedView, price_info: dict) -> int | None:

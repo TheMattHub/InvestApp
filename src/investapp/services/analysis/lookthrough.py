@@ -11,10 +11,10 @@ import logging
 from investapp import catalog
 from investapp.models import AiRequest, AnalystView, FundamentalsSnapshot
 from investapp.services.ai_payload import render
-from investapp.services.app_settings import AppSettingsService
 from investapp.services.analysis.base import AnalysisContext, Analyst
 from investapp.services.analysis.blend import price_info_for, should_record
 from investapp.services.analysis.personas import input_estimate
+from investapp.services.app_settings import AppSettingsService
 from investapp.services.quant_signals import compute_quant_signals
 
 MIN_COVERAGE = 0.30

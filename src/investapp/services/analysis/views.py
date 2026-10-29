@@ -4,7 +4,7 @@ Nothing here calls the AI or writes anything: ranking stays cheap and snapshots 
 AI output (a stored view would go stale and could outlive its 30-day window).
 """
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from investapp.models import AnalystView, BlendedView, Recommendation
 from investapp.services.analysis.lookthrough import LookThroughAnalyst
@@ -23,7 +23,7 @@ def _fresh(created_at: str, now: datetime) -> bool:
     except ValueError:
         return False
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        when = when.replace(tzinfo=UTC)
     return now - when <= MAX_AGE
 
 
@@ -32,7 +32,7 @@ def attach_ai_views(repo: AppRepository, recommendations: list[Recommendation]) 
     symbols = list(dict.fromkeys(r.candidate.symbol for r in recommendations))
     if not symbols:
         return
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     blends = {k.upper(): d for k, d in repo.latest_decisions(symbols, source="blend").items()
               if d["rating"] and _fresh(d["created_at"], now)}
     if not blends:

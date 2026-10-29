@@ -23,6 +23,7 @@ from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.platforms import TradingPlatformService
+from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import (
     AGE_RANGE_OPTIONS,
     ASSET_OPTIONS,
@@ -36,7 +37,6 @@ from investapp.services.profile import (
     TRADING_STYLE_OPTIONS,
     ProfileService,
 )
-from investapp.services.portfolio import record_entry_fx
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 

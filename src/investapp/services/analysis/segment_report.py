@@ -6,12 +6,19 @@ than there is.
 """
 import logging
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from investapp import catalog
 from investapp.models import (
-    AllocationBreakdown, AssetCandidate, BlendedView, PortfolioSummary, Segment, SegmentReport,
-    SegmentRow, SizingSuggestion, UserProfile,
+    AllocationBreakdown,
+    AssetCandidate,
+    BlendedView,
+    PortfolioSummary,
+    Segment,
+    SegmentReport,
+    SegmentRow,
+    SizingSuggestion,
+    UserProfile,
 )
 from investapp.services import sizing
 from investapp.services.ai_client import AiClient
@@ -167,5 +174,5 @@ def build_report(
               and r.sizing is not None and (r.sizing.amount or 0) > 0]
     trimming = [r.symbol for r in rows if r.held and r.rating in ("Underweight", "Sell")]
     return SegmentReport(
-        segment=segment, generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        segment=segment, generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
         rows=rows, consider_buying=buying, consider_trimming=trimming, cost_usd=cost_usd)

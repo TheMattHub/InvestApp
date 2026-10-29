@@ -13,8 +13,15 @@ from investapp.services.analysis import slot
 from investapp.services.analysis.runner import analyse_symbols, shortlist_size
 from investapp.services.analysis.segment_report import build_report, estimate
 from investapp.services.analysis.segments import shortlist
-from investapp.services.caps import CAP_KEYS, CapDecisionError, current_caps, decide, outer_bounds, remove_override
 from investapp.services.app_settings import AppSettingsService
+from investapp.services.caps import (
+    CAP_KEYS,
+    CapDecisionError,
+    current_caps,
+    decide,
+    outer_bounds,
+    remove_override,
+)
 from investapp.storage import AppRepository
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])

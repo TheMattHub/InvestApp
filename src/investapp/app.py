@@ -3,7 +3,7 @@ import secrets
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
@@ -196,7 +196,7 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         lambda: analysis_runner.collect_ai_batches(),
         trigger="interval",
         minutes=15,
-        next_run_time=datetime.now(timezone.utc),  # aware: the scheduler's zone may differ
+        next_run_time=datetime.now(UTC),  # aware: the scheduler's zone may differ
         id="collect_ai_batches",
         max_instances=1,
         coalesce=True,
@@ -221,7 +221,7 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         lambda: portfolio_service.backfill_entry_fx(),
         trigger="interval",
         days=1,
-        next_run_time=datetime.now(timezone.utc),
+        next_run_time=datetime.now(UTC),
         id="backfill_entry_fx",
         max_instances=1,
         coalesce=True,

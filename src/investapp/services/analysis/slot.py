@@ -5,7 +5,7 @@ It also keeps the outcome of the most recent job (`set_last` / `last`), which `/
 shows once nothing is running. Job kinds: "segment_analysis", "assessment", "weekly_ai_analysis".
 """
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 _lock = threading.Lock()
 _job: dict | None = None
@@ -17,7 +17,7 @@ def try_acquire_ai_slot(kind: str) -> bool:
     global _job
     if not _lock.acquire(blocking=False):
         return False
-    _job = {"kind": kind, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    _job = {"kind": kind, "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "done": 0, "total": 0}
     return True
 

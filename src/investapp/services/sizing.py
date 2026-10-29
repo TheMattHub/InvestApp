@@ -28,7 +28,10 @@ from investapp.models import (
     UserProfile,
 )
 from investapp.services.caps import (
-    IGNORED_REGION_TAGS, IGNORED_SECTOR_TAGS, asset_cap_key, tag_cap,
+    IGNORED_REGION_TAGS,
+    IGNORED_SECTOR_TAGS,
+    asset_cap_key,
+    tag_cap,
 )
 from investapp.services.portfolio import _MINOR_UNIT_CURRENCIES
 

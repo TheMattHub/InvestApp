@@ -16,7 +16,7 @@ from investapp.services.ai_budget import BudgetExceeded
 from investapp.services.ai_client import AiNotConfigured, AiRefusal
 from investapp.services.ai_payload import render, snapshot_view
 from investapp.services.ai_privacy import PrivacyViolation
-from investapp.services.analysis.base import Analyst, AnalysisContext
+from investapp.services.analysis.base import AnalysisContext, Analyst
 from investapp.services.analysis.blend import price_info_for
 
 logger = logging.getLogger(__name__)
