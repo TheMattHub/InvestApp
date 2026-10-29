@@ -2,17 +2,32 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: AI tier Phase A built and reviewed (253 tests). Phase B plan written
-  (`docs/superpowers/plans/2026-10-30-ai-tier-phase-b-analysis-sizing.md`).
-- Next: wave 0 reviews (Phase A code, Phase B plan) → fixes → Phase B execution.
+- Branch `feature/ai-tier`: AI tier Phases A and B built (431 tests before the wave-end fix
+  round). The wave-end review verdict was "ready after fixes", and that fix round is in progress.
+- Next: re-review the fix round, then the user decides merge/push. Phase C (TradingAgents deep
+  dive, scorecard) gets its own plan.
 
 ## Bug register
 
 IDs are stable. Prefixes: `A` = Phase A review findings, `B` = Phase B plan findings,
-`C` = coordinator (browser pass), `P<n>` = Phase B task agents (pre-assigned per task).
+`C` = coordinator (browser pass), `P<n>` = Phase B task agents, `R` = wave-end review.
+A/B findings are recorded as rulings in the plan's Amendments section.
 
 | ID | Status | Summary |
 |---|---|---|
+| P7-1 | fixed (be6a8bb) | Persona cache key ignored the symbol; identical filings shared a cache entry |
+| C1 | fix round | Portfolio "Price coverage" KPI shows a count with a % sign |
+| C2 | fix round | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
+| C3 | fix round | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
+| C4 | open (likely pre-existing) | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
+| R1 | fix round | Segment report never suggests buys for assets not held (catalog has no prices) |
+| R2 | fix round | Blend/look-through dedupe on any historical key: stale views, A→B→A wrong |
+| R3 | fix round | Assessment targets and amounts use different bases (holdings vs holdings + deployable) |
+| R4 | fix round | Estimate raises 500 on an unpriced model name |
+| R5 | fix round | Raw counts in the market context can trip the privacy backstop |
+| R6–R8 | fix round | Dead B8 loop; listed duplications; privacy set rebuilt on every call |
+| R9 | fix round | Weekly/monthly jobs don't set the shared job outcome or progress |
+| R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
 
@@ -49,3 +64,13 @@ IDs are stable. Prefixes: `A` = Phase A review findings, `B` = Phase B plan find
   - Ruling: asset-class and style tags (fixed-income and its sub-classes, money-market, dividend, factors, esg) are not sectors. Such ETFs are broad unless they carry a real sector tag. Cost if wrong: a style ETF could exceed 15% unchecked.
   - Open: personas call the private `AiClient._model_for`; add a public `model_for` in Task 7.
 - Wave 4 started: Task 5 (runner, segments, weekly job) ∥ Task 10 (cap proposals and approval).
+- Wave 4 done (tests 403):
+  - Task 10: tightening applies, loosening pends; superseded rows; floor clamp.
+  - Task 5: runner, shortlists, weekly job on the shared job slot `analysis/slot.py`.
+- Wave 5 done (be6a8bb, bd3785d; tests 415): Task 7 segment API (estimate/run/jobs/current, up-front budget refusal, deployable money split by conviction), AI views attached at read time; P7-1.
+- Wave 6 done (tests 430): Task 8 segment UI; Task 11 portfolio assessment + monthly job. Cherry-pick conflict in tests/test_routers_api.py (both sides appended); resolved by keeping both.
+- Wave 7 done (tests 431): Task 12 assessment card, caps panel, currency exposure, docs.
+- Wave end:
+  - Browser pass on a seeded copy of the DB (C1–C4).
+  - Opus review: R1–R10, "ready after fixes".
+  - One fix round dispatched (R1–R9, C1–C3).
