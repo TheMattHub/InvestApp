@@ -756,3 +756,15 @@ class FundamentalsRefreshReport(BaseModel):
     changed: int = 0
     failed: list[str] = Field(default_factory=list)
     skipped_fresh: int = 0
+
+
+class QuantSignal(BaseModel):
+    name: Literal["momentum", "quality", "value"]
+    conviction: float | None = None  # None = abstain; else clamped to [-1, 1]
+    reason: str
+
+
+class QuantSignalSet(BaseModel):
+    symbol: str
+    signals: list[QuantSignal] = Field(default_factory=list)
+    composite: float | None = None  # mean of non-abstaining convictions
