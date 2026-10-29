@@ -338,3 +338,46 @@ def test_settings_page_has_secret_clear_control(client: TestClient) -> None:
     """Each stored secret can be cleared from the form (sends "")."""
     html = client.get("/").text
     assert "secret-clear-btn" in html
+
+
+# ---------------------------------------------------------------------------
+# AI caps
+# ---------------------------------------------------------------------------
+
+def _pending_region_change(client: TestClient, value: float = 0.80) -> int:
+    from investapp.services.app_settings import AppSettingsService
+    from investapp.services.caps import CapProposal, apply_proposals
+    from investapp.storage import AppRepository
+
+    repo = AppRepository()
+    client.get("/api/ai/caps")  # DB is initialised by app startup
+    (row,) = apply_proposals(repo, AppSettingsService(repo),
+                             [CapProposal(cap_key="region", value=value, reason="r")], "ai_assessment")
+    return row["change_id"]
+
+
+def test_ai_caps_get_defaults(client: TestClient) -> None:
+    body = client.get("/api/ai/caps").json()
+    assert body["current"] == {"single_stock": 0.05, "sector_fund": 0.15, "sector": 0.30, "region": 0.75}
+    assert body["outer"]["single_stock"] == 0.10
+    assert body["pending"] == [] and body["history"] == []
+
+
+def test_ai_caps_approve_and_reject(client: TestClient) -> None:
+    cid = _pending_region_change(client)
+    assert [p["change_id"] for p in client.get("/api/ai/caps").json()["pending"]] == [cid]
+    assert client.post(f"/api/ai/caps/{cid}/approve").json()["status"] == "approved"
+    assert client.get("/api/ai/caps").json()["current"]["region"] == 0.80
+    assert client.post(f"/api/ai/caps/{cid}/approve").status_code == 409
+    cid2 = _pending_region_change(client, 0.84)
+    assert client.post(f"/api/ai/caps/{cid2}/reject").json()["status"] == "rejected"
+    assert client.get("/api/ai/caps").json()["current"]["region"] == 0.80
+    assert client.post("/api/ai/caps/9999/approve").status_code == 404
+
+
+def test_ai_caps_outer_put_validates(client: TestClient) -> None:
+    ok = client.put("/api/ai/caps/outer", json={"region": 0.8})
+    assert ok.status_code == 200 and ok.json()["outer"]["region"] == 0.8
+    for bad in ({"region": 0}, {"region": 1.5}, {"region": "x"}, {"region": True}, {"nope": 0.5}, {}):
+        assert client.put("/api/ai/caps/outer", json=bad).status_code == 422, bad
+    assert client.get("/api/ai/caps").json()["outer"]["region"] == 0.8
