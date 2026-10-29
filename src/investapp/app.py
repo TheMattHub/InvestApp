@@ -26,6 +26,7 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
+from investapp.services import portfolio_assessment
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
@@ -183,6 +184,19 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         hour=8,
         minute=30,
         id="weekly_ai_analysis",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # Skips itself when AI is not configured, weights sharing is off on a cloud provider, or
+    # the AI slot is busy; resolved at run time like the weekly job.
+    scheduler.add_job(
+        lambda: portfolio_assessment.run_monthly_job(),
+        trigger="cron",
+        day=1,
+        hour=8,
+        minute=0,
+        id="monthly_portfolio_assessment",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

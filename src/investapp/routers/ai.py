@@ -6,8 +6,10 @@ from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
 from investapp.models import AiRequest, Segment
-from investapp.services.ai_budget import AiBudget, _month_start_iso
-from investapp.services.ai_client import AiClient
+from investapp.services import portfolio_assessment as assessment_svc
+from investapp.services.ai_budget import AiBudget, BudgetExceeded, _month_start_iso
+from investapp.services.ai_client import AiClient, AiNotConfigured
+from investapp.services.ai_privacy import PrivacyViolation
 from investapp.services.analysis import slot
 from investapp.services.analysis.runner import analyse_symbols, shortlist_size
 from investapp.services.analysis.segment_report import build_report, estimate
@@ -136,8 +138,8 @@ def segment_estimate(segment: Segment) -> JSONResponse:
 
 def _run_job(segment: Segment, symbols: list[str], client: AiClient) -> None:
     global _last
-    outcome: dict = {"status": "error", "done": 0, "total": len(symbols),
-                     "report": None, "result": None}
+    outcome: dict = {"status": "error", "kind": "segment_analysis", "done": 0,
+                     "total": len(symbols), "report": None, "result": None}
     try:
         blends, report = analyse_symbols(_repository, client, symbols, slot.set_progress)
         outcome.update(status=report.status, report=report.model_dump(),
@@ -180,10 +182,80 @@ def segment_run(segment: Segment) -> JSONResponse:
 
 @router.get("/jobs/current")
 def current_job() -> JSONResponse:
-    """The running AI job's progress, else the outcome of the last segment run, else idle."""
+    """The running AI job's progress, else the outcome of the last segment or assessment run
+    (its `kind` says which), else idle."""
     job = slot.current_job()
     if job is not None:
         return JSONResponse({"status": "running", "kind": job["kind"], "done": job["done"],
                              "total": job["total"], "report": None, "result": None})
-    return JSONResponse(_last or {"status": "idle", "done": 0, "total": 0,
+    return JSONResponse(_last or {"status": "idle", "kind": None, "done": 0, "total": 0,
                                   "report": None, "result": None})
+
+
+# ---- portfolio assessment ------------------------------------------------------------------
+# Same slot and `_last` outcome as segment runs; the job is one AI call (total = 1).
+
+def _assessment_service() -> assessment_svc.PortfolioAssessmentService:
+    return assessment_svc.PortfolioAssessmentService(
+        _repository, _make_client(), AppSettingsService(_repository))
+
+
+@router.post("/assessment/estimate")
+def assessment_estimate() -> JSONResponse:
+    _, budget, _client = _services()
+    service = _assessment_service()
+    refusal = service.refusal()
+    cost = service.estimate() if refusal is None else 0.0
+    return JSONResponse({"ok": refusal is None, "detail": refusal, "estimated_cost_usd": cost,
+                         "remaining_usd": budget.remaining(2)})
+
+
+def _run_assessment(service: assessment_svc.PortfolioAssessmentService) -> None:
+    global _last
+    outcome: dict = {"status": "error", "kind": assessment_svc.SLOT_KIND, "done": 0, "total": 1,
+                     "report": None, "result": None, "detail": None}
+    try:
+        result = service.run()
+        outcome.update(status=result.status, done=1, result=result.model_dump(mode="json"))
+    except BudgetExceeded as exc:
+        outcome.update(status="stopped_budget", detail=str(exc))
+    except AiNotConfigured as exc:
+        outcome.update(status="not_configured", detail=str(exc))
+    except PrivacyViolation as exc:
+        outcome.update(status="privacy_block", detail=str(exc))
+    except Exception as exc:
+        logger.exception("portfolio assessment failed")
+        outcome.update(detail=str(exc) or type(exc).__name__)
+    finally:
+        _last = outcome  # before the release, so a poll never falls between the two
+        slot.release_ai_slot()
+
+
+@router.post("/assessment/run")
+def assessment_run() -> JSONResponse:
+    if not slot.try_acquire_ai_slot(assessment_svc.SLOT_KIND):
+        return JSONResponse({"detail": "an AI job is already running"}, status_code=409)
+    started = False
+    try:
+        _, budget, _client = _services()
+        service = _assessment_service()
+        refusal = service.refusal()  # not configured, or cloud with weight sharing off
+        if refusal:
+            return JSONResponse({"ok": False, "detail": refusal})
+        cost, remaining = service.estimate(), budget.remaining(2)
+        if cost > remaining:
+            return JSONResponse({"ok": False, "estimated_cost_usd": cost, "remaining_usd": remaining,
+                                 "detail": "estimated cost exceeds the remaining AI budget"})
+        slot.set_progress(0, 1)
+        threading.Thread(target=_run_assessment, args=(service,), daemon=True).start()
+        started = True
+        return JSONResponse({"ok": True, "total": 1})
+    finally:
+        if not started:
+            slot.release_ai_slot()
+
+
+@router.get("/assessment/latest")
+def assessment_latest() -> JSONResponse:
+    result = assessment_svc.latest(_repository)
+    return JSONResponse({"assessment": result.model_dump(mode="json") if result else None})

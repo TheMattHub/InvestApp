@@ -328,6 +328,15 @@ _SCHEMA_STATEMENTS: list[str] = [
         ref_change_id INTEGER REFERENCES cap_changes(change_id)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_cap_changes_key ON cap_changes(cap_key, change_id)",
+    # One row per portfolio assessment run that got a reply (status done | unparseable).
+    """CREATE TABLE IF NOT EXISTS portfolio_assessments (
+        assessment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL,
+        result_json TEXT,
+        model TEXT,
+        cost_usd REAL NOT NULL DEFAULT 0
+    )""",
 ]
 
 
@@ -2264,6 +2273,26 @@ class AppRepository:
                 (_utc_now(), cap_key, old_value, new_value, status, source, reason, ref_change_id),
             )
             return int(cur.lastrowid)
+
+    # --- Portfolio assessments ---
+
+    def insert_portfolio_assessment(
+        self, created_at: str, status: str, result_json: str, model: str | None, cost_usd: float,
+    ) -> int:
+        with get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO portfolio_assessments (created_at, status, result_json, model, cost_usd) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (created_at, status, result_json, model, cost_usd),
+            )
+            return int(cur.lastrowid)
+
+    def latest_portfolio_assessment(self) -> dict[str, Any] | None:
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM portfolio_assessments ORDER BY assessment_id DESC LIMIT 1"
+            ).fetchone()
+        return dict(row) if row else None
 
     def list_cap_changes(self, cap_key: str | None = None) -> list[dict[str, Any]]:
         """All rows oldest first, optionally for one key."""

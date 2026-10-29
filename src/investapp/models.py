@@ -883,3 +883,35 @@ class AiRequest(BaseModel):
     model_role: Literal["default", "thorough"] = "default"
     max_output_tokens: int = 2000
     effort: Literal["low", "medium", "high"] = "medium"
+
+
+class RebalancingArea(BaseModel):
+    dimension: Literal["region", "sector", "asset_type", "currency"]
+    label: str  # one of the labels sent in the weights payload for that dimension
+
+
+class RebalancingIdea(BaseModel):
+    area: RebalancingArea
+    direction: Literal["increase", "decrease"]
+    target_pct: float  # % of holdings + deployable money, already clamped to the current caps
+    reason: str = ""
+
+
+class PortfolioAssessment(BaseModel):
+    """One whole-portfolio review (spec §13a). Amounts are computed locally, never by the AI.
+
+    `rebalancing_amounts` rows: {area, direction, target_pct, current_pct, amount, currency}.
+    `cap_changes` are the cap_changes rows that the proposals inserted.
+    """
+    assessment_id: int | None = None
+    created_at: str
+    status: Literal["done", "unparseable"]
+    diagnosis: str = ""
+    scores: dict[str, int] = Field(default_factory=dict)
+    proposed_caps: list[dict] = Field(default_factory=list)
+    rebalancing: list[RebalancingIdea] = Field(default_factory=list)
+    rebalancing_amounts: list[dict] = Field(default_factory=list)
+    cap_changes: list[dict] = Field(default_factory=list)
+    base_currency: str = "EUR"
+    model: str | None = None
+    cost_usd: float = 0.0

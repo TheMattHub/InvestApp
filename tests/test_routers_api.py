@@ -576,3 +576,69 @@ def test_markets_page_has_segment_analysis_button(client: TestClient) -> None:
     assert 'id="segment-analyse-btn"' in html
     assert 'id="segment-report"' in html
     assert 'id="cfg-ai-pinned-list"' in html
+
+
+# ---------------------------------------------------------------------------
+# Portfolio assessment API
+# ---------------------------------------------------------------------------
+
+from investapp.services import portfolio_assessment as _assessment
+from investapp.services.app_settings import AppSettingsService
+
+_ASSESS_REPLY = json.dumps({
+    "diagnosis": "Fine.", "scores": {k: 4 for k in _assessment.SCORE_KEYS},
+    "proposed_caps": [{"cap_key": "single_stock", "value": 0.04, "reason": "tighter"}],
+    "rebalancing": []})
+
+
+class _AssessClient(_SegClient):
+    def complete(self, req, input_tokens_estimate=None):
+        super().complete(req, input_tokens_estimate)  # records and optionally blocks
+        return AiResult(text=_ASSESS_REPLY, provider="anthropic", model="fake-model",
+                        input_tokens=10, output_tokens=5, cost_usd=0.02, stop_reason="end_turn")
+
+
+@pytest.fixture()
+def assess(client: TestClient, monkeypatch):
+    client.get("/api/ai/status")
+    AppSettingsService(AppRepository()).save(
+        {"ai_provider": "anthropic", "ai_share_portfolio_weights": "1"})
+    monkeypatch.setattr(_catalog, "load_catalog", lambda: [])
+    fake = _AssessClient()
+    monkeypatch.setattr(ai_router, "_make_client", lambda: fake)
+    monkeypatch.setattr(ai_router, "_last", None)
+    yield fake
+    slot.release_ai_slot()
+
+
+def test_assessment_refused_before_spend_when_sharing_off(client, assess) -> None:
+    AppSettingsService(AppRepository()).save({"ai_share_portfolio_weights": "0"})
+    msg = "Portfolio assessment needs 'Share portfolio weights' turned on in Settings, or a local model."
+    est = client.post("/api/ai/assessment/estimate").json()
+    assert est["ok"] is False and est["detail"] == msg
+    assert client.post("/api/ai/assessment/run").json() == {"ok": False, "detail": msg}
+    assert assess.requests == [] and slot.current_job() is None
+
+
+def test_assessment_run_refused_when_estimate_exceeds_remaining(client, assess) -> None:
+    assess.cost = 500.0
+    body = client.post("/api/ai/assessment/run").json()
+    assert body["ok"] is False and body["remaining_usd"] == 90.0
+    assert assess.requests == [] and slot.current_job() is None
+
+
+def test_assessment_progress_visible_via_jobs_current(client, assess) -> None:
+    assert client.get("/api/ai/assessment/latest").json() == {"assessment": None}
+    assess.block_at = 1
+    assert client.post("/api/ai/assessment/run").json() == {"ok": True, "total": 1}
+    assert assess.reached.wait(5)
+    mid = client.get("/api/ai/jobs/current").json()
+    assert (mid["status"], mid["kind"], mid["done"], mid["total"]) == ("running", "assessment", 0, 1)
+    assert client.post("/api/ai/assessment/run").status_code == 409
+    assess.gate.set()
+    end = _wait_finished(client)
+    assert (end["status"], end["kind"], end["done"]) == ("done", "assessment", 1)
+    assert end["result"]["scores"]["risk_fit"] == 4
+    latest = client.get("/api/ai/assessment/latest").json()["assessment"]
+    assert latest["assessment_id"] == end["result"]["assessment_id"]
+    assert latest["cap_changes"][0]["status"] == "applied"
