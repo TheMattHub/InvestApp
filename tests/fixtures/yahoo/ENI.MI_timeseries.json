@@ -1,0 +1,223 @@
+{
+ "timeseries": {
+  "result": [
+   {
+    "meta": {
+     "type": [
+      "annualNetIncome"
+     ]
+    },
+    "annualNetIncome": [
+     {
+      "asOfDate": "2022-12-31",
+      "reportedValue": {
+       "raw": 13887000000.0
+      }
+     },
+     {
+      "asOfDate": "2023-12-31",
+      "reportedValue": {
+       "raw": 4771000000.0
+      }
+     },
+     {
+      "asOfDate": "2024-12-31",
+      "reportedValue": {
+       "raw": 2624000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-12-31",
+      "reportedValue": {
+       "raw": 2608000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "annualTotalRevenue"
+     ]
+    },
+    "annualTotalRevenue": [
+     {
+      "asOfDate": "2022-12-31",
+      "reportedValue": {
+       "raw": 132512000000.0
+      }
+     },
+     {
+      "asOfDate": "2023-12-31",
+      "reportedValue": {
+       "raw": 93717000000.0
+      }
+     },
+     {
+      "asOfDate": "2024-12-31",
+      "reportedValue": {
+       "raw": 88797000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-12-31",
+      "reportedValue": {
+       "raw": 82151000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "annualFreeCashFlow"
+     ]
+    },
+    "annualFreeCashFlow": [
+     {
+      "asOfDate": "2022-12-31",
+      "reportedValue": {
+       "raw": 9401000000.0
+      }
+     },
+     {
+      "asOfDate": "2023-12-31",
+      "reportedValue": {
+       "raw": 5904000000.0
+      }
+     },
+     {
+      "asOfDate": "2024-12-31",
+      "reportedValue": {
+       "raw": 4602000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-12-31",
+      "reportedValue": {
+       "raw": 4101000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyTotalRevenue"
+     ]
+    },
+    "quarterlyTotalRevenue": [
+     {
+      "asOfDate": "2025-03-31",
+      "reportedValue": {
+       "raw": 18858000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-06-30",
+      "reportedValue": {
+       "raw": 16894000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-09-30",
+      "reportedValue": {
+       "raw": 20204000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-12-31",
+      "reportedValue": {
+       "raw": 20615000000.0
+      }
+     },
+     {
+      "asOfDate": "2026-03-31",
+      "reportedValue": {
+       "raw": 19742000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyFreeCashFlow"
+     ]
+    },
+    "quarterlyFreeCashFlow": [
+     {
+      "asOfDate": "2025-03-31",
+      "reportedValue": {
+       "raw": 566000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-06-30",
+      "reportedValue": {
+       "raw": 1371000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-09-30",
+      "reportedValue": {
+       "raw": 900000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-12-31",
+      "reportedValue": {
+       "raw": 1264000000.0
+      }
+     },
+     {
+      "asOfDate": "2026-03-31",
+      "reportedValue": {
+       "raw": -1006000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyNetIncome"
+     ]
+    },
+    "quarterlyNetIncome": [
+     {
+      "asOfDate": "2025-03-31",
+      "reportedValue": {
+       "raw": 1172000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-06-30",
+      "reportedValue": {
+       "raw": 543000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-09-30",
+      "reportedValue": {
+       "raw": 803000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-12-31",
+      "reportedValue": {
+       "raw": 90000000.0
+      }
+     },
+     {
+      "asOfDate": "2026-03-31",
+      "reportedValue": {
+       "raw": 1071000000.0
+      }
+     }
+    ]
+   }
+  ],
+  "error": null
+ }
+}

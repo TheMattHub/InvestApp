@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -716,3 +716,36 @@ class TestNotificationResult(BaseModel):
     status: str
     message: str
     error: str | None = None
+
+
+class PeriodFigures(BaseModel):
+    period_end: str
+    revenue: float | None = None
+    net_income: float | None = None
+    free_cash_flow: float | None = None
+
+
+class FundProfile(BaseModel):
+    expense_ratio: float | None = None
+    total_assets: float | None = None
+    family: str | None = None
+    top_holdings: list[dict] = Field(default_factory=list)  # {"symbol", "name", "weight"}
+    sector_weights: dict[str, float] = Field(default_factory=dict)
+    asset_mix: dict[str, float] = Field(default_factory=dict)
+
+
+class FundamentalsSnapshot(BaseModel):
+    symbol: str
+    fetched_at: str
+    kind: Literal["stock", "fund"]
+    sector: str | None = None
+    industry: str | None = None
+    country: str | None = None
+    currency: str | None = None
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+    annual: list[PeriodFigures] = Field(default_factory=list)
+    quarterly: list[PeriodFigures] = Field(default_factory=list)
+    fund: FundProfile | None = None
+    data_gaps: list[str] = Field(default_factory=list)
+    half_yearly_reporter: bool = False
+    content_hash: str = ""

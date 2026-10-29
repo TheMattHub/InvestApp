@@ -1,0 +1,60 @@
+{
+ "quoteSummary": {
+  "result": [
+   {
+    "summaryDetail": {
+     "trailingPE": {
+      "raw": 6.4923835
+     },
+     "marketCap": {
+      "raw": 516503535616
+     }
+    },
+    "financialData": {
+     "returnOnEquity": {
+      "raw": 0.22059
+     },
+     "grossMargins": {
+      "raw": 0.44441003
+     },
+     "operatingMargins": {
+      "raw": -0.06062
+     },
+     "profitMargins": {
+      "raw": 0.45833
+     },
+     "debtToEquity": {
+      "raw": 33.701
+     },
+     "currentRatio": {
+      "raw": 2.402
+     },
+     "freeCashflow": {
+      "raw": 794249984
+     },
+     "targetMeanPrice": {
+      "raw": 118230.71
+     },
+     "recommendationMean": {
+      "raw": 1.9
+     },
+     "financialCurrency": "USD"
+    },
+    "defaultKeyStatistics": {
+     "forwardPE": {
+      "raw": 11359.374
+     },
+     "priceToBook": {
+      "raw": 137.84294
+     }
+    },
+    "summaryProfile": {
+     "sector": "Consumer Cyclical",
+     "industry": "Internet Retail",
+     "country": "South Africa"
+    }
+   }
+  ],
+  "error": null
+ }
+}

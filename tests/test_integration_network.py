@@ -73,3 +73,13 @@ def test_yahoo_rss_returns_market_news() -> None:
     item = items[0]
     assert item.title
     assert item.url.startswith("http")
+
+
+def test_yahoo_fundamentals_live() -> None:
+    """quoteSummary + timeseries feed the AI-tier quant signals."""
+    from investapp.services.fundamentals import YahooFundamentalsProvider
+
+    snap = YahooFundamentalsProvider().fetch("ASML.AS")
+
+    assert snap is not None and snap.kind == "stock"
+    assert sum(v is not None for v in snap.metrics.values()) >= 10

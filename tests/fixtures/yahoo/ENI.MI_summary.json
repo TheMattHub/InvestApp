@@ -1,0 +1,66 @@
+{
+ "quoteSummary": {
+  "result": [
+   {
+    "summaryDetail": {
+     "trailingPE": {
+      "raw": 18.10135
+     },
+     "marketCap": {
+      "raw": 76408397824
+     }
+    },
+    "financialData": {
+     "returnOnEquity": {
+      "raw": 0.1314
+     },
+     "grossMargins": {
+      "raw": 0.2194
+     },
+     "operatingMargins": {
+      "raw": 0.085810006
+     },
+     "profitMargins": {
+      "raw": 0.079
+     },
+     "debtToEquity": {
+      "raw": 69.219
+     },
+     "currentRatio": {
+      "raw": 1.214
+     },
+     "revenueGrowth": {
+      "raw": 0.267
+     },
+     "earningsGrowth": {
+      "raw": 3.438
+     },
+     "freeCashflow": {
+      "raw": 5831249920
+     },
+     "targetMeanPrice": {
+      "raw": 27.37273
+     },
+     "recommendationMean": {
+      "raw": 2.36364
+     },
+     "financialCurrency": "EUR"
+    },
+    "defaultKeyStatistics": {
+     "forwardPE": {
+      "raw": 9.839643
+     },
+     "priceToBook": {
+      "raw": 1.4186612
+     }
+    },
+    "summaryProfile": {
+     "sector": "Energy",
+     "industry": "Oil & Gas Integrated",
+     "country": "Italy"
+    }
+   }
+  ],
+  "error": null
+ }
+}

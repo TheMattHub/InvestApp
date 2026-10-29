@@ -1,0 +1,163 @@
+{
+ "quoteSummary": {
+  "result": [
+   {
+    "defaultKeyStatistics": {
+     "fundFamily": "BlackRock Asset Management Ireland - ETF"
+    },
+    "topHoldings": {
+     "holdings": [
+      {
+       "symbol": "NVDA",
+       "holdingName": "NVIDIA Corp",
+       "holdingPercent": {
+        "raw": 0.0578801
+       }
+      },
+      {
+       "symbol": "AAPL",
+       "holdingName": "Apple Inc",
+       "holdingPercent": {
+        "raw": 0.0539194
+       }
+      },
+      {
+       "symbol": "MSFT",
+       "holdingName": "Microsoft Corp",
+       "holdingPercent": {
+        "raw": 0.0399011
+       }
+      },
+      {
+       "symbol": "AMZN",
+       "holdingName": "Amazon.com Inc",
+       "holdingPercent": {
+        "raw": 0.0265908
+       }
+      },
+      {
+       "symbol": "GOOGL",
+       "holdingName": "Alphabet Inc Class A",
+       "holdingPercent": {
+        "raw": 0.0222558
+       }
+      },
+      {
+       "symbol": "META",
+       "holdingName": "Meta Platforms Inc Class A",
+       "holdingPercent": {
+        "raw": 0.017566599
+       }
+      },
+      {
+       "symbol": "GOOG",
+       "holdingName": "Alphabet Inc Class C",
+       "holdingPercent": {
+        "raw": 0.0175593
+       }
+      },
+      {
+       "symbol": "AVGO",
+       "holdingName": "Broadcom Inc",
+       "holdingPercent": {
+        "raw": 0.0174978
+       }
+      },
+      {
+       "symbol": "MU",
+       "holdingName": "Micron Technology Inc",
+       "holdingPercent": {
+        "raw": 0.0132609
+       }
+      },
+      {
+       "symbol": "TSLA",
+       "holdingName": "Tesla Inc",
+       "holdingPercent": {
+        "raw": 0.0111902
+       }
+      }
+     ],
+     "sectorWeightings": [
+      {
+       "realestate": {
+        "raw": 0.0153
+       }
+      },
+      {
+       "consumer_cyclical": {
+        "raw": 0.08270001
+       }
+      },
+      {
+       "basic_materials": {
+        "raw": 0.0306
+       }
+      },
+      {
+       "consumer_defensive": {
+        "raw": 0.0473
+       }
+      },
+      {
+       "technology": {
+        "raw": 0.32479998
+       }
+      },
+      {
+       "communication_services": {
+        "raw": 0.084
+       }
+      },
+      {
+       "financial_services": {
+        "raw": 0.15560001
+       }
+      },
+      {
+       "utilities": {
+        "raw": 0.0223
+       }
+      },
+      {
+       "industrials": {
+        "raw": 0.10479999
+       }
+      },
+      {
+       "energy": {
+        "raw": 0.0405
+       }
+      },
+      {
+       "healthcare": {
+        "raw": 0.092
+       }
+      }
+     ],
+     "cashPosition": {
+      "raw": 0.0034999999
+     },
+     "stockPosition": {
+      "raw": 0.9961
+     },
+     "bondPosition": {
+      "raw": 0.0
+     },
+     "otherPosition": {
+      "raw": 0.0004
+     }
+    },
+    "fundProfile": {
+     "family": "BlackRock Asset Management Ireland - ETF",
+     "feesExpensesInvestment": {
+      "annualReportExpenseRatio": {
+       "raw": 0.002
+      }
+     }
+    }
+   }
+  ],
+  "error": null
+ }
+}

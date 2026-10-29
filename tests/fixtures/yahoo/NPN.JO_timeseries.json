@@ -1,0 +1,127 @@
+{
+ "timeseries": {
+  "result": [
+   {
+    "meta": {
+     "type": [
+      "annualFreeCashFlow"
+     ]
+    },
+    "annualFreeCashFlow": [
+     {
+      "asOfDate": "2023-03-31",
+      "reportedValue": {
+       "raw": -479000000.0
+      }
+     },
+     {
+      "asOfDate": "2024-03-31",
+      "reportedValue": {
+       "raw": 936000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-03-31",
+      "reportedValue": {
+       "raw": 1769000000.0
+      }
+     },
+     {
+      "asOfDate": "2026-03-31",
+      "reportedValue": {
+       "raw": 1395000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "annualNetIncome"
+     ]
+    },
+    "annualNetIncome": [
+     {
+      "asOfDate": "2023-03-31",
+      "reportedValue": {
+       "raw": 4331000000.0
+      }
+     },
+     {
+      "asOfDate": "2024-03-31",
+      "reportedValue": {
+       "raw": 2855000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-03-31",
+      "reportedValue": {
+       "raw": 5242000000.0
+      }
+     },
+     {
+      "asOfDate": "2026-03-31",
+      "reportedValue": {
+       "raw": 4972000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "annualTotalRevenue"
+     ]
+    },
+    "annualTotalRevenue": [
+     {
+      "asOfDate": "2023-03-31",
+      "reportedValue": {
+       "raw": 5960000000.0
+      }
+     },
+     {
+      "asOfDate": "2024-03-31",
+      "reportedValue": {
+       "raw": 6431000000.0
+      }
+     },
+     {
+      "asOfDate": "2025-03-31",
+      "reportedValue": {
+       "raw": 7181000000.0
+      }
+     },
+     {
+      "asOfDate": "2026-03-31",
+      "reportedValue": {
+       "raw": 10848000000.0
+      }
+     }
+    ]
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyTotalRevenue"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyFreeCashFlow"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyNetIncome"
+     ]
+    }
+   }
+  ],
+  "error": null
+ }
+}

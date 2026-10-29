@@ -1,0 +1,49 @@
+{
+ "timeseries": {
+  "result": [
+   {
+    "meta": {
+     "type": [
+      "annualTotalRevenue"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "annualFreeCashFlow"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "annualNetIncome"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyTotalRevenue"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyFreeCashFlow"
+     ]
+    }
+   },
+   {
+    "meta": {
+     "type": [
+      "quarterlyNetIncome"
+     ]
+    }
+   }
+  ],
+  "error": null
+ }
+}

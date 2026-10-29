@@ -305,19 +305,10 @@ class YahooQuoteProvider:
 # Yahoo Finance — batched quote endpoint (the high-throughput default)
 # ---------------------------------------------------------------------------
 
-class YahooBatchedQuoteProvider:
-    """Fetches quotes from Yahoo's batched ``/v7/finance/quote`` endpoint.
+class YahooAuth:
+    """Yahoo cookie + crumb session credentials, shared by every endpoint that
+    Yahoo gates behind a crumb (batched quotes, quoteSummary, timeseries)."""
 
-    Up to ~100 symbols per request; multiple batches dispatched in parallel.
-    This is the production-default quote provider — necessary to keep cold
-    fetches under 10s when the universe has hundreds of symbols.
-
-    Yahoo gates this endpoint behind a "crumb" session token (since mid-2024).
-    Each ``YahooBatchedQuoteProvider`` instance performs the crumb dance once
-    on first use (cookie probe + getcrumb) and reuses the credentials for the
-    process lifetime. On 401 we refresh and retry once."""
-
-    base_url = "https://query1.finance.yahoo.com/v7/finance/quote"
     _cookie_probe_url = "https://fc.yahoo.com"
     _crumb_url = "https://query2.finance.yahoo.com/v1/test/getcrumb"
     _user_agent = (
@@ -325,16 +316,22 @@ class YahooBatchedQuoteProvider:
         "AppleWebKit/537.36 (KHTML, like Gecko) "
         "Chrome/124.0.0.0 Safari/537.36"
     )
-    _batch_size = 100
-    _max_workers = 4
 
     def __init__(self) -> None:
         self._cookies: httpx.Cookies | None = None
         self._crumb: str | None = None
         self._auth_lock = Lock()
 
-    def _ensure_auth(self, client: httpx.Client, force: bool = False) -> bool:
-        """Populate ``self._cookies`` and ``self._crumb``. Returns True on success."""
+    @property
+    def crumb(self) -> str | None:
+        return self._crumb
+
+    @property
+    def user_agent(self) -> str:
+        return self._user_agent
+
+    def ensure(self, client: httpx.Client, force: bool = False) -> bool:
+        """Populate cookies and crumb on ``client``. Returns True on success."""
         with self._auth_lock:
             if not force and self._crumb and self._cookies:
                 client.cookies = self._cookies
@@ -352,6 +349,24 @@ class YahooBatchedQuoteProvider:
             except Exception:
                 return False
 
+
+class YahooBatchedQuoteProvider:
+    """Fetches quotes from Yahoo's batched ``/v7/finance/quote`` endpoint.
+
+    Up to ~100 symbols per request; multiple batches dispatched in parallel.
+    This is the production-default quote provider — necessary to keep cold
+    fetches under 10s when the universe has hundreds of symbols.
+
+    Yahoo gates this endpoint behind a "crumb" session token (since mid-2024),
+    handled by ``YahooAuth`` once per instance. On 401 we refresh and retry once."""
+
+    base_url = "https://query1.finance.yahoo.com/v7/finance/quote"
+    _batch_size = 100
+    _max_workers = 4
+
+    def __init__(self, auth: YahooAuth | None = None) -> None:
+        self._auth = auth or YahooAuth()
+
     def fetch_quotes(self, symbols: list[str]) -> dict[str, QuoteSnapshot]:
         if not symbols:
             return {}
@@ -368,19 +383,19 @@ class YahooBatchedQuoteProvider:
 
         results: dict[str, QuoteSnapshot] = {}
         with httpx.Client(timeout=15.0, follow_redirects=True) as client:
-            if not self._ensure_auth(client):
+            if not self._auth.ensure(client):
                 return {}
 
             def _fetch_batch(batch: list[str], _retry: bool = False) -> dict[str, QuoteSnapshot]:
                 try:
                     response = client.get(
                         self.base_url,
-                        params={"symbols": ",".join(batch), "crumb": self._crumb or ""},
-                        headers={"User-Agent": self._user_agent},
+                        params={"symbols": ",".join(batch), "crumb": self._auth.crumb or ""},
+                        headers={"User-Agent": self._auth.user_agent},
                     )
                     if response.status_code == 401 and not _retry:
                         # crumb expired — refresh once and retry the batch.
-                        if self._ensure_auth(client, force=True):
+                        if self._auth.ensure(client, force=True):
                             return _fetch_batch(batch, _retry=True)
                         return {}
                     response.raise_for_status()
