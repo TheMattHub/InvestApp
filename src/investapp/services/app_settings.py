@@ -32,6 +32,7 @@ _KEY_MAP: dict[str, tuple[str, str]] = {
     "ai_monthly_budget_usd":  ("INVESTAPP_AI_MONTHLY_BUDGET_USD",   "90"),
     "ai_tier3_share_pct":     ("INVESTAPP_AI_TIER3_SHARE_PCT",      "0"),
     "ai_share_portfolio_weights": ("INVESTAPP_AI_SHARE_PORTFOLIO_WEIGHTS", "0"),
+    "ai_etf_thesis":          ("INVESTAPP_AI_ETF_THESIS",           "1"),
     # Weekly analysis: pinned segments (JSON list of Segment dicts) and shortlist size per segment.
     "ai_pinned_segments":     ("INVESTAPP_AI_PINNED_SEGMENTS",      "[]"),
     "ai_segment_shortlist_size": ("INVESTAPP_AI_SEGMENT_SHORTLIST_SIZE", "20"),

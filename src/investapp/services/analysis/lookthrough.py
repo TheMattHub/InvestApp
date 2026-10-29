@@ -1,15 +1,20 @@
-"""ETF look-through analyst: math only, no AI call.
+"""ETF look-through analyst.
 
 Conviction = weight-averaged conviction of the fund's top holdings (their latest blended
 view, else their quant composite), minus fee and size penalties. Concentration and profile
-fit (spec 6.3) are deferred.
+fit (spec 6.3) are deferred. The conviction is always the math value; an optional tier-2 AI
+call (setting ai_etf_thesis) only rewrites the thesis text from public fund data.
 """
 import hashlib
+import logging
 
 from investapp import catalog
-from investapp.models import AnalystView, FundamentalsSnapshot
+from investapp.models import AiRequest, AnalystView, FundamentalsSnapshot
+from investapp.services.ai_payload import render
+from investapp.services.app_settings import AppSettingsService
 from investapp.services.analysis.base import AnalysisContext, Analyst
 from investapp.services.analysis.blend import price_info_for, should_record
+from investapp.services.analysis.personas import input_estimate
 from investapp.services.quant_signals import compute_quant_signals
 
 MIN_COVERAGE = 0.30
@@ -18,6 +23,13 @@ TER_PENALTY = 0.2
 SMALL_FUND_ASSETS = 100_000_000
 SMALL_FUND_PENALTY = 0.1
 _FUND_TYPES = {"etf", "fund", "bond"}
+_THESIS_SYSTEM = (
+    "You write a two-to-three sentence investment thesis for an ETF from the public data given. "
+    "Use only that data; do not invent figures. The conviction is already decided; explain it, "
+    "do not change it. Reply in plain text, no markdown.")
+_THESIS_MAX_CHARS = 700
+
+logger = logging.getLogger(__name__)
 
 
 def _base(symbol: str) -> str:
@@ -105,7 +117,11 @@ class LookThroughAnalyst(Analyst):
             [self.name, self.prompt_version, symbol, f"{conviction:.4f}"]
             + sorted(f"{s}|{convictions[s][1]}|{convictions[s][0]:.4f}" for _, s in covered)
         ).encode()).hexdigest()
-        if should_record(context.repo, symbol, self.name, key):
+        # Only a new cache_key pays for an AI thesis; a re-run with the same inputs makes no call.
+        record = should_record(context.repo, symbol, self.name, key)
+        if record:
+            thesis = self._ai_thesis(symbol, context, thesis, conviction, coverage, ter_pct, fund,
+                                     [(h, s, convictions[s][0]) for h, s in top])
             info = price_info_for(context.repo, symbol, list(own.regions) if own else [])
             context.repo.insert_ai_decision({
                 "symbol": symbol, "source": self.name, "conviction": conviction,
@@ -119,3 +135,32 @@ class LookThroughAnalyst(Analyst):
         return AnalystView(analyst=self.name, symbol=symbol, as_of=context.as_of,
                            conviction=conviction, thesis=thesis, horizon_days=self.horizon_days,
                            cache_key=key)
+
+    def _ai_thesis(self, symbol, context, template, conviction, coverage, ter_pct, fund, top):
+        """The AI-written thesis, or `template` when the setting is off, AI is unavailable, the
+        budget is spent or the call fails. A failure keeps the template and is not retried until
+        the inputs change (the cache_key does not include the thesis text)."""
+        if context.client is None or not AppSettingsService(context.repo).get_bool("ai_etf_thesis"):
+            return template
+        # Public data only; weights are percentages, never portfolio amounts.
+        payload = {
+            "symbol": symbol,
+            "conviction": round(conviction, 2),
+            "holdings_coverage_pct": round(coverage * 100, 1),
+            "ter_pct": None if ter_pct is None else round(ter_pct, 2),
+            "fund_assets_millions": (None if fund.total_assets is None
+                                     else round(fund.total_assets / 1e6)),
+            "top_holdings": [
+                {"name": h.get("name") or h["symbol"], "weight_pct": round(h["weight"] * 100, 1),
+                 "holding_conviction": round(c, 2)} for h, _, c in top],
+        }
+        req = AiRequest(tier=2, job_type="etf_thesis", system=_THESIS_SYSTEM, prompt=render(payload),
+                        max_output_tokens=300, effort="low")
+        try:
+            text = context.client.complete(req, input_tokens_estimate=input_estimate(req)).text
+        except Exception:  # budget, not configured, refusal, privacy or provider error
+            logger.info("etf_thesis AI call unavailable for %s; using template", symbol,
+                        exc_info=True)
+            return template
+        text = " ".join((text or "").split())[:_THESIS_MAX_CHARS]
+        return text or template

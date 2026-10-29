@@ -239,3 +239,79 @@ def test_r2_lookthrough_rewrites_a_stale_row(repo, cat):
     with get_connection() as conn:
         n = conn.execute("SELECT COUNT(*) AS n FROM ai_decisions WHERE source = 'etf_lookthrough'").fetchone()["n"]
     assert n == 2
+
+
+# ---- D2: optional AI-written thesis -----------------------------------------
+
+class _FakeClient:
+    def __init__(self, text="AI thesis.", exc=None):
+        self.text, self.exc, self.reqs = text, exc, []
+
+    def complete(self, req, input_tokens_estimate=0):
+        self.reqs.append(req)
+        if self.exc:
+            raise self.exc
+        from investapp.models import AiResult
+        return AiResult(text=self.text, provider="x", model="m", input_tokens=1,
+                        output_tokens=1, cost_usd=0.0, stop_reason="end_turn")
+
+
+def _thesis_setup(repo):
+    _blend_row(repo, "ASML.AS", 0.5)
+    return _fund([{"symbol": "ASML", "name": "ASML Holding", "weight": 0.4},
+                  {"symbol": "ZZZ", "name": "", "weight": 0.6}])
+
+
+def _run(repo, client):
+    ctx = AnalysisContext(repo=repo, client=client, as_of=AS_OF)
+    return lt.LookThroughAnalyst().analyse("ETF1.L", _thesis_setup(repo), ctx)
+
+
+def test_ai_thesis_used_conviction_unchanged(repo, cat):
+    client = _FakeClient("Concentrated in semiconductor equipment.")
+    v = _run(repo, client)
+    assert v.thesis == "Concentrated in semiconductor equipment."
+    assert v.conviction == pytest.approx(0.3)
+    row = repo.latest_decisions(["ETF1.L"], source="etf_lookthrough")["ETF1.L"]
+    assert row["thesis"] == v.thesis
+    req = client.reqs[0]
+    assert (req.tier, req.job_type, req.max_output_tokens, req.effort) == (2, "etf_thesis", 300, "low")
+
+
+@pytest.mark.parametrize("exc", ["budget", "notconf", "error", "refusal"])
+def test_template_kept_on_failure(repo, cat, exc):
+    from investapp.services.ai_budget import BudgetExceeded
+    from investapp.services.ai_client import AiNotConfigured, AiRefusal
+    err = {"budget": BudgetExceeded("cap"), "notconf": AiNotConfigured("x"),
+           "error": RuntimeError("boom"), "refusal": AiRefusal("no")}[exc]
+    v = _run(repo, _FakeClient(exc=err))
+    assert v.thesis.startswith("Holdings coverage") and not v.abstained
+    assert v.conviction == pytest.approx(0.3)
+    assert repo.latest_decisions(["ETF1.L"], source="etf_lookthrough")["ETF1.L"]["thesis"] == v.thesis
+
+
+def test_template_without_client(repo, cat):
+    assert _run(repo, None).thesis.startswith("Holdings coverage")
+
+
+def test_no_call_when_setting_off(repo, cat):
+    repo.save_settings({"ai_etf_thesis": "0"})
+    client = _FakeClient()
+    assert _run(repo, client).thesis.startswith("Holdings coverage")
+    assert client.reqs == []
+
+
+def test_no_call_when_cache_key_matches_latest_row(repo, cat):
+    first = _FakeClient()
+    _run(repo, first)
+    second = _FakeClient("Other text.")
+    _run(repo, second)
+    assert len(first.reqs) == 1 and second.reqs == []
+
+
+def test_prompt_has_weights_in_percent_and_no_amounts(repo, cat):
+    client = _FakeClient()
+    _run(repo, client)
+    prompt = client.reqs[0].prompt
+    assert '"weight_pct":40.0' in prompt and "ASML Holding" in prompt
+    assert "quantity" not in prompt and "shares" not in prompt and "value" not in prompt
