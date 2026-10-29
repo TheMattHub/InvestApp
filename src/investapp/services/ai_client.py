@@ -11,7 +11,7 @@ import httpx
 
 from investapp.models import AiRequest, AiResult, AiUsage
 from investapp.services.ai_budget import AiBudget, UnknownModelPrice, cost_usd, worst_case_cost_usd
-from investapp.services.ai_privacy import check_cloud_request, forbidden_numbers
+from investapp.services.ai_privacy import check_cloud_request, forbidden_numbers, held_symbols
 from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
 
@@ -91,7 +91,7 @@ class AiClient:
             raise AiNotConfigured("AI is not configured: choose a provider and fill in its settings")
         if provider != "local":
             share = self._settings.get_bool("ai_share_portfolio_weights")
-            check_cloud_request(req, share, forbidden_numbers(self._repo))
+            check_cloud_request(req, share, forbidden_numbers(self._repo), held_symbols(self._repo))
 
         if input_tokens_estimate is None:
             input_tokens_estimate = _default_input_estimate(req)

@@ -23,7 +23,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
-- `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`; raises `PrivacyViolation`
+- `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
 - `services/ai_client.py` — `AiClient.complete(req, input_tokens_estimate)` for Anthropic (lazy SDK) and OpenAI-compatible local models; `AiNotConfigured`, `AiRefusal`
 - `routers/ai.py` — `/api/ai/status`, `/api/ai/test`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
@@ -230,7 +230,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 ## AI tier (Phase A)
 
 - **Base currency**: portfolio and recommendations convert holdings into the profile base currency via `FxService`; currencies with no rate are listed as unconverted, never mixed.
-- **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` collects the user's figures; whole numbers under 100 are not matched. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
+- **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` (built from `PortfolioService`) collects the user's figures; whole numbers under 100 only count next to a held symbol or a unit word (shares, units, qty), numbers followed by % are ignored. Prompt data comes only from the fail-closed allow-lists in `services/ai_payload.py` (`profile_view`, `snapshot_view`, `weights_view`); fields added to models stay out until listed there. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
 - **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0.
 - Missing SDK with a key set -> `AiNotConfigured("Install the AI extra: pip install -e .[ai]")`.
 

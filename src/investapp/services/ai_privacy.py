@@ -7,6 +7,7 @@ import re
 
 from ..models import AiRequest
 from ..storage import DEFAULT_PROFILE_ID, AppRepository
+from .portfolio import PortfolioService, _normalize_money
 
 
 class PrivacyViolation(Exception):
@@ -21,31 +22,34 @@ _NUMBER_RE = re.compile(
 )
 
 
+def held_symbols(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> set[str]:
+    """Upper-case symbols of holdings (watchlist entries that carry holding metadata)."""
+    metadata = repo.get_all_holding_metadata(profile_id)
+    return {e.symbol.upper() for e in repo.get_watchlist(profile_id) if e.entry_id in metadata}
+
+
 def forbidden_numbers(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> set[float]:
     """Non-zero amounts that must never reach a cloud prompt.
 
-    Native-currency values only: no FX lookups (no network); an FX-converted
-    figure is not what an LLM prompt would be built from.
+    Built from PortfolioService so the base-currency figures the app shows (value, cost, P&L,
+    totals) are covered, plus the native-currency products a prompt could be built from.
     """
-    values: set[float] = set()
-    metadata = repo.get_all_holding_metadata(profile_id)
-    for entry in repo.get_watchlist(profile_id):
-        meta = metadata.get(entry.entry_id)
-        quantity = meta.quantity if meta and meta.quantity else entry.quantity
-        if not quantity:
-            continue
-        values.add(quantity)
-        if entry.entry_price:
-            values.add(entry.entry_price * quantity)
-        snapshot = repo.get_latest_price_snapshot(entry.symbol)
+    summary = PortfolioService().get_portfolio_summary(profile_id, repo)
+    values: set[float | None] = {
+        summary.total_cost_basis, summary.total_current_value, summary.total_unrealized_pnl,
+    }
+    for h in summary.holdings:
+        values.update({h.quantity, h.cost_basis, h.current_value, h.unrealized_pnl})
+        if h.entry_price:  # already minor-unit normalised, like the displayed cost
+            values.add(h.entry_price * h.quantity)
+        snapshot = repo.get_latest_price_snapshot(h.symbol)
         if snapshot and snapshot.price:
-            values.add(snapshot.price * quantity)
+            price, _ = _normalize_money(snapshot.price, snapshot.price_currency)
+            values.add(price * h.quantity)
 
     saved = repo.get_profile(profile_id)
     if saved is not None:
-        profile = saved[0]
-        values.add(profile.lump_sum_amount)
-        values.add(profile.monthly_budget)
+        values.update({saved[0].lump_sum_amount, saved[0].monthly_budget})
 
     return {round(v, 2) for v in values if v}
 
@@ -68,22 +72,45 @@ def _candidates(token: str) -> set[float]:
     return out
 
 
-def _leaks(text: str, forbidden: set[float]) -> bool:
-    for token in _NUMBER_RE.findall(text):
-        for value in _candidates(token):
-            if round(value, 2) in forbidden:
-                return True
+_UNIT_WORD_RE = re.compile(r"\b(?:shares?|units?|qty|quantity|pcs)\b", re.IGNORECASE)
+_CONTEXT_CHARS = 24
+
+
+def _near_holding_context(text: str, start: int, end: int, held_patterns: list[re.Pattern]) -> bool:
+    window = text[max(0, start - _CONTEXT_CHARS): end + _CONTEXT_CHARS]
+    return bool(_UNIT_WORD_RE.search(window)) or any(p.search(window) for p in held_patterns)
+
+
+def _leaks(text: str, large: set[float], small: set[float], held: frozenset[str] | set[str]) -> bool:
+    held_patterns = [
+        re.compile(rf"(?<![A-Za-z0-9]){re.escape(sym)}(?![A-Za-z0-9])", re.IGNORECASE) for sym in held
+    ]
+    for m in _NUMBER_RE.finditer(text):
+        if text[m.end():m.end() + 1] == "%":
+            continue  # a percentage ("12.5%") is not an amount, and weights are sent that way
+        values = {round(v, 2) for v in _candidates(m.group())}
+        if values & large:
+            return True
+        if values & small and _near_holding_context(text, m.start(), m.end(), held_patterns):
+            return True
     return False
 
 
-def check_cloud_request(req: AiRequest, share_weights: bool, forbidden: set[float]) -> None:
+def check_cloud_request(
+    req: AiRequest,
+    share_weights: bool,
+    forbidden: set[float],
+    held: frozenset[str] | set[str] = frozenset(),
+) -> None:
     if req.uses_personal_data:
         raise PrivacyViolation("request uses personal data; not allowed on cloud providers")
     if req.uses_portfolio_weights and not share_weights:
         raise PrivacyViolation("portfolio weights are not shared with cloud providers (setting off)")
-    # Small whole numbers (< 100) are not matched: share counts like 10 or 37
-    # collide with dates, years and percentages and would block nearly every
-    # prompt. Fractional values and anything >= 100 are still matched.
-    matchable = {round(v, 2) for v in forbidden if v != int(v) or abs(v) >= 100}
-    if matchable and _leaks(f"{req.system}\n{req.prompt}", matchable):
+    # Small whole numbers (< 100) such as share counts collide with dates, years and ratios, so
+    # they only count as a leak next to a held symbol or a unit word ("7 shares"). Fractional
+    # values and anything >= 100 are matched everywhere.
+    rounded = {round(v, 2) for v in forbidden}
+    small = {v for v in rounded if v == int(v) and abs(v) < 100}
+    large = rounded - small
+    if rounded and _leaks(f"{req.system}\n{req.prompt}", large, small, held):
         raise PrivacyViolation("request text contains a holding quantity or amount")

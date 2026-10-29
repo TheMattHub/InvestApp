@@ -191,3 +191,12 @@ def test_input_token_estimate_is_optional(repo):
     expected = (len(req.system) + len(req.prompt)) // 3 + 200
     assert client.estimate_cost(req) == client.estimate_cost(req, expected)
     assert client.complete(req).text == "answer"
+
+
+def test_complete_passes_held_symbols_to_privacy(repo, monkeypatch):
+    monkeypatch.setattr(ai_client, "forbidden_numbers", lambda r: {7.0})
+    monkeypatch.setattr(ai_client, "held_symbols", lambda r: {"VWCE.DE"})
+    client = _client(repo, FakeAnthropic())
+    with pytest.raises(PrivacyViolation):
+        client.complete(AiRequest(tier=2, job_type="t", system="s", prompt="VWCE.DE 7"), 100)
+    client.complete(AiRequest(tier=2, job_type="t", system="s", prompt="margin 7 pts"), 100)

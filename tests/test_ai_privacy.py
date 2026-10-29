@@ -5,7 +5,9 @@ import pytest
 
 from investapp.config import get_settings
 from investapp.models import AiRequest, InvestmentHorizon, RiskTolerance, UserProfile
-from investapp.services.ai_privacy import PrivacyViolation, check_cloud_request, forbidden_numbers
+from investapp.services.ai_privacy import (
+    PrivacyViolation, check_cloud_request, forbidden_numbers, held_symbols,
+)
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection, init_db
 
 
@@ -92,8 +94,34 @@ def test_plain_decimals_are_not_thousands_groups() -> None:
     check_cloud_request(_req("ROE 12.50"), False, {1250.0})
 
 
-def test_small_integers_are_not_matched() -> None:
-    check_cloud_request(_req("date 2026-10-29, 10%"), False, {10.0, 37.0})
+def test_small_integers_are_not_matched_without_context() -> None:
+    check_cloud_request(_req("date 2026-10-29, 10 of 12"), False, {10.0, 37.0}, {"VWCE.DE"})
+
+
+def test_small_quantity_near_symbol_blocked() -> None:
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("VWCE.DE: 7 units"), False, {7.0}, {"VWCE.DE"})
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("vwce.de has 7"), False, {7.0}, {"VWCE.DE"})
+
+
+def test_small_number_elsewhere_allowed() -> None:
+    check_cloud_request(_req("Q3 margin 7 pts"), False, {7.0}, {"VWCE.DE"})
+
+
+def test_small_number_near_unit_word_blocked() -> None:
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("I own 7 shares"), False, {7.0}, set())
+
+
+def test_short_symbol_matches_whole_token_only() -> None:
+    check_cloud_request(_req("TOTAL 7 margin"), False, {7.0}, {"T"})
+
+
+def test_percent_suffixed_numbers_ignored() -> None:
+    check_cloud_request(_req("weight 34.5% and 1250%"), False, {34.5, 1250.0})
+    with pytest.raises(PrivacyViolation):
+        check_cloud_request(_req("weight 34.5 total"), False, {34.5})
 
 
 def test_small_fractional_still_matched() -> None:
@@ -135,3 +163,40 @@ def test_nbsp_test_string_uses_real_nbsp() -> None:
     assert " " in text and " " not in text
     with pytest.raises(PrivacyViolation):
         check_cloud_request(_req(text), False, {1250.5})
+
+
+def _holding(repo, symbol, qty, entry_price=None, currency="EUR"):
+    entry = repo.add_to_watchlist(
+        profile_id=DEFAULT_PROFILE_ID, symbol=symbol, name="x", asset_id=symbol,
+        entry_price=entry_price, price_currency=currency,
+    )
+    repo.save_holding_metadata(entry_id=entry.entry_id, quantity=qty, is_external=True,
+                               asset_type="etf", regions=["Europe"], sectors=["diversified"])
+
+
+def _price(symbol, price, currency="EUR"):
+    with get_connection() as c:
+        c.execute(
+            "INSERT INTO asset_price_snapshots (symbol, recorded_at, price, price_currency, data_source)"
+            " VALUES (?, '2026-10-29T00:00:00+00:00', ?, ?, 'test')", (symbol, price, currency))
+
+
+def test_held_symbols(repo: AppRepository) -> None:
+    _holding(repo, "vwce.de", 3.0)
+    repo.add_to_watchlist(profile_id=DEFAULT_PROFILE_ID, symbol="NOHOLD", name="x",
+                          asset_id="NOHOLD", entry_price=None, price_currency="EUR")
+    assert held_symbols(repo) == {"VWCE.DE"}
+
+
+def test_forbidden_numbers_covers_totals_cost_and_pnl(repo: AppRepository) -> None:
+    _holding(repo, "AAA", 10.0, entry_price=50.0)
+    _price("AAA", 60.0)
+    got = forbidden_numbers(repo)
+    assert {10.0, 500.0, 600.0, 100.0} <= got  # qty, cost, value, pnl (also the totals)
+
+
+def test_forbidden_numbers_minor_unit_normalised(repo: AppRepository) -> None:
+    _holding(repo, "BBB.L", 20.0, entry_price=1500.0, currency="GBp")
+    _price("BBB.L", 1600.0, "GBp")
+    got = forbidden_numbers(repo)
+    assert {300.0, 320.0} <= got  # 15 GBP x 20 and 16 GBP x 20, not the pence figures
