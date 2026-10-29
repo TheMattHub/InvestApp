@@ -120,7 +120,8 @@ def test_portfolio_summary_normalizes_gbp_pence_currency(repo: AppRepository) ->
     )
     repo.save_price_snapshot("SWDA.L", 10856.0, "GBp", -1.0, "yahoo")
 
-    summary = PortfolioService().get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    # GBP is not the EUR base, so it needs a rate; 1.0 keeps the pence assertions below simple.
+    summary = _fx_service({"GBP": 1.0}).get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
 
     # 9800 GBp = 98.00 GBP; 10856 GBp = 108.56 GBP.
     assert summary.total_cost_basis == pytest.approx(980.0)
@@ -155,3 +156,94 @@ def test_allocation_breakdown_single_and_split_holdings(repo: AppRepository) -> 
     asset_pcts = {b.label: b.allocation_pct for b in breakdown.by_asset_type}
     assert asset_pcts["etf"] == pytest.approx(50.0)
     assert asset_pcts["bond"] == pytest.approx(50.0)
+
+
+# ---------------------------------------------------------------------------
+# Base-currency conversion
+# ---------------------------------------------------------------------------
+
+
+class _StubFx:
+    """Fixed-rate FX service: base maps to 1.0, currencies without a rate are omitted."""
+
+    def __init__(self, rates: dict[str, float], base: str = "EUR") -> None:
+        self._rates = {**rates, base: 1.0}
+
+    def rates_to(self, base: str, currencies: set[str]) -> dict[str, float]:
+        return {c: self._rates[c] for c in currencies if c in self._rates}
+
+
+def _fx_service(rates: dict[str, float], base: str = "EUR") -> PortfolioService:
+    return PortfolioService(fx_service_factory=lambda _repo: _StubFx(rates, base))
+
+
+def _add_priced(repo: AppRepository, symbol: str, currency: str, price: float, qty: float,
+                entry_currency: str | None = None, entry_price: float | None = None,
+                regions: list[str] | None = None) -> None:
+    entry = repo.add_to_watchlist(
+        profile_id=DEFAULT_PROFILE_ID, symbol=symbol, name=symbol, asset_id=symbol,
+        entry_price=entry_price if entry_price is not None else price,
+        price_currency=currency if entry_currency is None else entry_currency,
+    )
+    assert entry is not None
+    repo.save_holding_metadata(
+        entry_id=entry.entry_id, quantity=qty, is_external=True, asset_type="stock",
+        regions=regions or ["Europe"], sectors=["diversified"],
+    )
+    repo.save_price_snapshot(symbol, price, currency, 0.0, "yahoo")
+
+
+def test_summary_converts_usd_to_eur(repo: AppRepository) -> None:
+    _add_priced(repo, "AAA", "EUR", 100.0, 10.0)
+    _add_priced(repo, "BBB", "USD", 100.0, 10.0)
+    summary = _fx_service({"USD": 0.5}).get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    assert summary.total_current_value == 1500.0
+    assert summary.base_currency == "EUR"
+    assert summary.unconverted_symbols == []
+
+
+def test_pence_then_fx(repo: AppRepository) -> None:
+    _add_priced(repo, "SWDA.L", "GBp", 1000.0, 1.0)
+    summary = _fx_service({"GBP": 1.2}).get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    assert summary.holdings[0].current_value == pytest.approx(12.0)
+    assert summary.holdings[0].fx_rate == 1.2
+
+
+def test_missing_rate_excluded_and_listed(repo: AppRepository) -> None:
+    _add_priced(repo, "AAA", "EUR", 100.0, 10.0)
+    _add_priced(repo, "0700.HK", "HKD", 300.0, 10.0)
+    service = _fx_service({})
+    summary = service.get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    assert summary.total_current_value == 1000.0
+    assert summary.total_cost_basis == 1000.0
+    assert summary.unconverted_symbols == ["0700.HK"]
+    breakdown = service.get_allocation_breakdown(DEFAULT_PROFILE_ID, repo)
+    assert breakdown.total_market_value == 1000.0
+    assert breakdown.unconverted_symbols == ["0700.HK"]
+
+
+def test_base_currency_from_profile(repo: AppRepository) -> None:
+    from investapp.models import UserProfile
+
+    repo.save_profile(UserProfile(
+        display_name="T", age_range="30-39", base_currency="USD",
+        risk_tolerance="balanced", investment_horizon="long",
+    ))
+    _add_priced(repo, "AAA", "EUR", 100.0, 10.0)
+    summary = _fx_service({"EUR": 1.1}, base="USD").get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    assert summary.base_currency == "USD"
+    assert summary.total_current_value == pytest.approx(1100.0)
+
+
+def test_allocation_weights_use_converted_values(repo: AppRepository) -> None:
+    _add_priced(repo, "AAA", "EUR", 100.0, 10.0, regions=["Europe"])
+    _add_priced(repo, "BBB", "USD", 100.0, 10.0, regions=["United States"])
+    context = _fx_service({"USD": 0.5}).build_allocation_context(DEFAULT_PROFILE_ID, repo)
+    assert context.region_weights == {"Europe": 66.7, "United States": 33.3}
+
+
+def test_empty_entry_currency_uses_snapshot_currency(repo: AppRepository) -> None:
+    _add_priced(repo, "BBB", "USD", 100.0, 10.0, entry_currency="", entry_price=80.0)
+    summary = _fx_service({"USD": 0.5}).get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    assert summary.total_cost_basis == pytest.approx(400.0)
+    assert summary.total_current_value == pytest.approx(500.0)

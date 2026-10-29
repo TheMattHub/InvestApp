@@ -538,6 +538,7 @@ class EnrichedHolding(BaseModel):
     cost_basis: float | None = None
     unrealized_pnl: float | None = None
     unrealized_pnl_pct: float | None = None
+    fx_rate: float | None = None  # multiplier into the base currency
 
 
 class PortfolioSummary(BaseModel):
@@ -551,6 +552,8 @@ class PortfolioSummary(BaseModel):
     total_unrealized_pnl_pct: float
     holdings: list[EnrichedHolding]
     price_data_coverage: int
+    base_currency: str = "EUR"
+    unconverted_symbols: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -575,6 +578,8 @@ class AllocationBreakdown(BaseModel):
     by_sector: list[AllocationBucket]
     by_theme: list[AllocationBucket]
     by_risk_level: list[AllocationBucket]
+    base_currency: str = "EUR"
+    unconverted_symbols: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
