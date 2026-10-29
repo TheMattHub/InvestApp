@@ -1,4 +1,5 @@
-"""Caps store and deterministic sizing (Phase B Task 6, amended by B2/B3/B8/B11/B17)."""
+"""Caps store and deterministic sizing (Phase B Task 6, amended by B2/B8/B11/B17 and the
+controller rulings: P = holdings + deployable, asset-class/style tags are not sectors)."""
 import csv
 import json
 from pathlib import Path
@@ -87,36 +88,34 @@ EUROPE_100K = [_holding("ENI.MI", 50_000, sectors=("energy",)),
 
 # --- plan cases (amended) ---------------------------------------------------
 
-def test_stock_buy_balanced_uses_after_purchase_position_room():
+def test_stock_buy_balanced_position_room():
     s = _run(_asset(), EUROPE_100K)
-    # target 5% × 0.8 = 4%; a ≤ (0.04·100k − 0)/(1 − 0.04) = 4166.67 → floor
-    assert (s.action, s.amount, s.limiting_cap) == ("buy", 4166.0, "single_stock")
+    # P = 100k + 10k; target 5% × 0.8 = 4% → 0.04·110k − 0 = 4400
+    assert (s.action, s.amount, s.limiting_cap) == ("buy", 4400.0, "single_stock")
     assert s.currency == "EUR" and s.horizon_days == 252
-    assert s.resulting_weight_pct == round(4166 / 104_166 * 100, 2)
-    assert s.resulting_weight_pct <= 4.0
+    assert s.resulting_weight_pct == 4.0
 
 
-def test_stock_buy_on_empty_portfolio_has_no_room():
-    # B3 supersedes the plan's "400 on an empty portfolio": after buying, the stock would be
-    # 100% of holdings, so the 4% target leaves no room.
-    s = _run(_asset(), [])
-    assert (s.action, s.amount, s.limiting_cap) == ("hold", None, "single_stock")
-    assert "no room under the single_stock cap" in s.notes
+def test_stock_buy_balanced_empty_portfolio():
+    s = _run(_asset(), [])  # 5% × 0.8 of (0 + 10,000)
+    assert (s.action, s.amount, s.limiting_cap) == ("buy", 400.0, "single_stock")
+    assert s.resulting_weight_pct == 4.0
 
 
 def test_region_cap_binding():
-    holdings = [_holding("CSPX.L", 74_000, regions=("United States",), sectors=("diversified",),
+    holdings = [_holding("CSPX.L", 80_000, regions=("United States",), sectors=("diversified",),
                          asset_type="etf"),
-                _holding("SIE.DE", 26_000)]
+                _holding("SIE.DE", 20_000)]
     s = _run(_asset(), holdings, risk="aggressive")
-    # position 5000/0.95 = 5263; region (0.75·100k − 74k)/(1 − 0.75) = 4000
-    assert (s.action, s.amount, s.limiting_cap) == ("buy", 4000.0, "region")
+    # P = 110k: position 0.05·110k = 5500; region 0.75·110k − 80k = 2500
+    assert (s.action, s.amount, s.limiting_cap) == ("buy", 2500.0, "region")
 
 
 def test_broad_etf_has_no_position_cap_and_is_limited_by_deployable():
     vwce = _asset("VWCE.DE", "etf", regions=("Global", "United States", "Europe"),
                   sectors=("diversified",))
-    s = _run(vwce, EUROPE_100K, lump=8_000, monthly=500)
+    holdings = [_holding("SIE.DE", 50_000), _holding("MSFT", 50_000, regions=("United States",))]
+    s = _run(vwce, holdings, lump=8_000, monthly=500)
     assert (s.action, s.amount, s.limiting_cap) == ("buy", 8_500.0, None)
     assert "limited by the money to deploy" in s.notes
 
@@ -133,7 +132,7 @@ def test_underweight_trims_half():
             _holding("SIE.DE", 8_000)]
     s = _run(_asset(), held, rating="Underweight")
     assert (s.action, s.amount) == ("trim", 1_000.0)
-    assert s.resulting_weight_pct == round(1_000 / 9_000 * 100, 2)
+    assert s.resulting_weight_pct == 5.0  # 1,000 of P = 10k holdings + 10k deployable
 
 
 def test_sell_on_asset_not_held_is_none():
@@ -175,32 +174,45 @@ def test_usd_asset_with_eur_base_gets_currency_note():
 def test_growth_risk_factor_is_0_9():
     assert RISK_FACTOR == {"conservative": 0.6, "balanced": 0.8, "growth": 0.9, "aggressive": 1.0}
     s = _run(_asset(), EUROPE_100K, risk="growth")
-    assert s.amount == 4712.0  # 0.045·100k / 0.955 = 4712.04
+    assert s.amount == 4950.0  # 0.05 × 0.9 × 110k
 
 
 def test_overweight_targets_sixty_percent_of_cap():
     s = _run(_asset(), EUROPE_100K, rating="Overweight", risk="aggressive")
-    assert s.amount == 3092.0  # target 0.03: 3000 / 0.97 = 3092.78
+    assert s.amount == 3300.0  # target 0.05 × 0.6 = 0.03 of 110k
 
 
 def test_ignored_tags_carry_no_cap():
-    # "Unknown"/"multi-sector" sectors and a "Global" region never bind, even at 100% share.
+    # "Unknown"/"multi-sector" sectors and a "Global" region never bind, even at 100% share,
+    # and a fund with no real sector is broad (no position cap).
     fund = _asset("MIXF", "fund", regions=("Global",), sectors=("Unknown", "multi-sector"))
     holdings = [_holding("GLOB", 100_000, regions=("Global",), sectors=("multi-sector",),
                          asset_type="fund")]
     s = _run(fund, holdings, lump=50_000)
-    assert (s.action, s.limiting_cap) == ("buy", "sector_fund")  # only the position cap remains
+    assert (s.action, s.amount, s.limiting_cap) == ("buy", 50_000.0, None)
+
+
+def test_conservative_bond_etf_buy_not_blocked_by_sector_cap():
+    aggh = _asset("AGGH.L", "bond|etf", regions=("Global", "United States", "Europe"),
+                  sectors=("fixed-income", "government", "corporate"), currency="GBP")
+    holdings = [_holding("IEAG.L", 60_000, sectors=("fixed-income", "government"), asset_type="bond"),
+                _holding("VWCE.DE", 40_000, regions=("Global", "United States", "Europe"),
+                         sectors=("diversified",), asset_type="etf")]
+    s = _run(aggh, holdings, risk="conservative")
+    # P = 110k; bonds keep the 15% fund cap: 0.15 × 0.6 × 110k = 9900. Bond tags are not sectors.
+    assert (s.action, s.amount, s.limiting_cap) == ("buy", 9_900.0, "sector_fund")
 
 
 # --- the "never over a cap" invariant ---------------------------------------
 
-def _weights_after(asset, holdings, amount, fund_profiles=None):
-    """Recompute look-through exposure from scratch after buying `amount` of `asset`."""
+def _weights_after(asset, holdings, amount, deployable, fund_profiles=None):
+    """Recompute look-through exposure from scratch after buying `amount` of `asset` with cash:
+    P = holdings + deployable is unchanged by the purchase."""
     from investapp.services.sizing import _sector_shares
     funds = fund_profiles or {}
     items = [(h.symbol, h.current_value, h.sectors, h.regions) for h in holdings]
     items.append((asset.symbol, amount, asset.sectors, asset.regions))
-    total = sum(v for _, v, _, _ in items)
+    total = sum(h.current_value for h in holdings) + deployable
     sector, region, position = {}, {}, 0.0
     for sym, value, sectors, regions in items:
         for t, sh in _sector_shares(sym, sectors, funds).items():
@@ -226,23 +238,23 @@ def test_resulting_exposure_never_exceeds_cap(case):
                     _holding("SIE.DE", 75_000)]
     else:
         asset = _asset("SAN.MC", regions=("Europe",), sectors=("financials",))
-        holdings = [_holding("SIE.DE", 74_500), _holding("AAPL", 25_500, regions=("United States",))]
+        holdings = [_holding("SIE.DE", 128_000), _holding("AAPL", 2_000, regions=("United States",))]
     s = _run(asset, holdings, risk="aggressive", lump=50_000, caps=caps)
     assert s.action == "buy" and s.amount > 0
-    sector, region, position = _weights_after(asset, holdings, s.amount)
-    before_sector, before_region, _ = _weights_after(asset, holdings, 0.0)
+    sector, region, position = _weights_after(asset, holdings, s.amount, 50_000)
+    before_sector, before_region, _ = _weights_after(asset, holdings, 0.0, 50_000)
     own_sectors, own_regions = set(asset.sectors), set(asset.regions)
     key = asset_cap_key(asset)
     eps = 1e-12
     assert position <= caps[key] + eps
-    # Tags the asset carries end at or under the cap; other tags can only fall.
+    # Tags the asset carries end at or under the cap; other tags do not move.
     for weights, before, own, cap in ((sector, before_sector, own_sectors, caps["sector"]),
                                       (region, before_region, own_regions, caps["region"])):
         for tag, w in weights.items():
             limit = cap if tag in {t.lower() for t in own} else max(cap, before[tag])
             assert w <= limit + eps, (tag, w)
     # Tight: one more unit would cross the binding cap.
-    sector2, region2, position2 = _weights_after(asset, holdings, s.amount + 1)
+    sector2, region2, position2 = _weights_after(asset, holdings, s.amount + 1, 50_000)
     over = {"single_stock": position2 > caps["single_stock"],
             "sector_fund": position2 > caps["sector_fund"],
             "sector": max(sector2[t.lower()] for t in own_sectors) > caps["sector"],
@@ -282,7 +294,7 @@ def test_realistic_broad_etf_buy_not_blocked_by_sector_cap():
     holdings = _realistic_holdings(vwce)
     s = _run(vwce, holdings, lump=10_000, monthly=500)
     assert (s.action, s.amount, s.limiting_cap) == ("buy", 10_500.0, None)
-    assert s.resulting_weight_pct == round(55_500 / 70_500 * 100, 2)  # 78.72
+    assert s.resulting_weight_pct == round(55_500 / 70_500 * 100, 2)  # 78.72 of P = 60k + 10.5k
 
 
 def test_realistic_with_fund_sector_weights_look_through():
@@ -293,7 +305,7 @@ def test_realistic_with_fund_sector_weights_look_through():
     profiles = {"VWCE.DE": fund}
     s = _run(vwce, _realistic_holdings(vwce), lump=10_000, monthly=500, fund_profiles=profiles)
     assert (s.action, s.amount, s.limiting_cap) == ("buy", 10_500.0, None)
-    sector, _, _ = _weights_after(vwce, _realistic_holdings(vwce), s.amount, profiles)
+    sector, _, _ = _weights_after(vwce, _realistic_holdings(vwce), s.amount, 10_500, profiles)
     assert max(sector.values()) <= BALANCED["sector"]
 
 
@@ -305,8 +317,8 @@ def test_sector_weights_can_bind_a_fund_tagged_diversified():
     holdings = [_holding("MSFT", 25_000, regions=("United States",), sectors=("technology",)),
                 _holding("SIE.DE", 75_000)]
     s = _run(etf, holdings, lump=50_000, fund_profiles={"qqqm": tech_heavy})
-    # (0.30·100k − 25k)/(0.6 − 0.30) = 16,666.67
-    assert (s.action, s.amount, s.limiting_cap) == ("buy", 16_666.0, "sector")
+    # P = 150k: (0.30·150k − 25k)/0.6 = 33,333.33
+    assert (s.action, s.amount, s.limiting_cap) == ("buy", 33_333.0, "sector")
 
 
 # --- asset_cap_key ----------------------------------------------------------
@@ -316,6 +328,11 @@ def test_sector_weights_can_bind_a_fund_tagged_diversified():
     (_asset("IUIT.L", "etf", sectors=("technology",)), "sector_fund"),
     (_asset("VWCE.DE", "etf", sectors=("diversified",)), None),
     (_asset("BROAD", "fund", sectors=()), None),
+    (_asset("VHYL.L", "etf", regions=("Global", "United States", "Europe", "Asia"),
+            sectors=("dividend",)), None),
+    (_asset("IWQU.L", "etf", sectors=("diversified", "quality-factor")), None),
+    (_asset("SCHD.US", "etf", sectors=("diversified", "dividend")), None),
+    (_asset("TECHMIX", "etf", sectors=("diversified", "technology")), "sector_fund"),
     (_asset("AGGH.L", "bond|etf", sectors=("fixed-income", "government")), "sector_fund"),
     (_asset("IBGS.L", "bond", sectors=("fixed-income",)), "sector_fund"),
     (_asset("XEON.DE", "etf", sectors=("money-market",)), None),

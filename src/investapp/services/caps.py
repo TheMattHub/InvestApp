@@ -16,10 +16,16 @@ CAP_KEYS: tuple[str, ...] = ("single_stock", "sector_fund", "sector", "region")
 BALANCED: dict[str, float] = {"single_stock": 0.05, "sector_fund": 0.15, "sector": 0.30, "region": 0.75}
 OUTER_DEFAULT: dict[str, float] = {"single_stock": 0.10, "sector_fund": 0.25, "sector": 0.40, "region": 0.85}
 
-# Tags that describe breadth, not a concentration, so they carry no sector/region cap (B2).
-IGNORED_SECTOR_TAGS = frozenset({"diversified", "broad", "unknown", "multi-sector"})
+# Tags that describe breadth, an asset class or a style, not an industry sector, so they carry no
+# sector cap (B2 + controller ruling). Bond sub-classes (government, corporate, …) are asset-class
+# tags too: otherwise a bond buyer would hit the 30% sector cap on "government".
+IGNORED_SECTOR_TAGS = frozenset({
+    "diversified", "broad", "unknown", "multi-sector",
+    "fixed-income", "bonds", "government", "corporate", "municipal", "inflation-linked",
+    "money-market", "dividend", "quality-factor", "value-factor", "momentum-factor",
+    "min-volatility", "esg",
+})
 IGNORED_REGION_TAGS = frozenset({"global", "unknown"})
-_BROAD_FUND_TAGS = frozenset({"diversified", "broad"})
 _MONEY_MARKET_TAGS = frozenset({"money-market", "money_market", "money market", "cash"})
 
 
@@ -57,9 +63,7 @@ def asset_cap_key(asset: AssetCandidate) -> str | None:
     if "bond" in categories:
         return "sector_fund"
     if categories & {"etf", "fund"}:
-        sectors = _tags(asset.sectors)
-        if not sectors or sectors & _BROAD_FUND_TAGS:
-            return None
-        return "sector_fund"
+        # Sector fund only with at least one real industry sector; otherwise it is broad.
+        return "sector_fund" if _tags(asset.sectors) - IGNORED_SECTOR_TAGS else None
     # Unknown instrument type: treat it like a single stock, the tightest cap.
     return "single_stock"

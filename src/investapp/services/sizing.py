@@ -2,16 +2,16 @@
 
 The AI never outputs amounts: it supplies a rating, this module turns it into money.
 
-Cap room is computed *after* the purchase. New money `a` flows in, so the portfolio grows from
-H (holdings value, base currency) to H + a. For a capped tag t with current exposure e_t and the
-asset's look-through share s_t:
+The portfolio is P = H + D: holdings value H (base currency) plus the money to deploy D (lump sum
++ monthly budget). A purchase converts cash into the asset, so P does not change (controller
+ruling, replacing B3's H + a). For a capped tag t with current exposure e_t and the asset's
+look-through share s_t > 0:
 
-    (e_t + a·s_t) / (H + a) ≤ cap_t   ⇔   a ≤ (cap_t·H − e_t) / (s_t − cap_t)   when s_t > cap_t
+    e_t + a·s_t ≤ cap_t·P   ⇔   a ≤ (cap_t·P − e_t) / s_t
 
-and buying never raises the tag's weight above cap_t when s_t ≤ cap_t (unbounded). The position
-cap is the same formula with s = 1 and cap = target weight. The smallest bound wins, clamped to
-[0, deployable] and rounded down to a whole unit, so a suggestion never pushes a cap over.
-Exposure removed by a clamp is not moved to other assets.
+The position cap is the same with s = 1 and cap = target weight: a ≤ target_w·P − current_value.
+The smallest bound wins, clamped to [0, D] and rounded down to a whole unit, so a suggestion
+never pushes a cap over. Exposure removed by a clamp is not moved to other assets.
 """
 from __future__ import annotations
 
@@ -67,10 +67,8 @@ def _sector_shares(symbol: str, sectors: list[str], funds: dict[str, FundProfile
     return dict(shares)
 
 
-def _room(cap: float, holdings_value: float, exposure: float, share: float) -> float:
-    if share <= cap:
-        return math.inf
-    return (cap * holdings_value - exposure) / (share - cap)
+def _room(cap: float, total: float, exposure: float, share: float) -> float:
+    return (cap * total - exposure) / share if share > 0 else math.inf
 
 
 def suggest(
@@ -115,11 +113,12 @@ def suggest(
     ):
         return result("none", note=MISSING_DATA_NOTE)
 
-    holdings_value = sum(h.current_value for h in portfolio.holdings)
     held_value = sum(h.current_value for h in held)
+    deployable = profile.lump_sum_amount + profile.monthly_budget
+    # Buying or trimming only moves money between cash and the asset, so the total stays put.
+    total = sum(h.current_value for h in portfolio.holdings) + deployable
 
     def weight_after(delta: float) -> float | None:
-        total = holdings_value + delta
         return (held_value + delta) / total if total > 0 else None
 
     if view.rating == "Hold":
@@ -131,7 +130,6 @@ def suggest(
         amount = round(held_value * _TRIM_FRACTION[view.rating], 2)
         return result("trim", amount=amount, weight=weight_after(-amount) or 0.0)
 
-    deployable = profile.lump_sum_amount + profile.monthly_budget
     if deployable <= 0:
         return result("hold", weight=weight_after(0.0), note="no lump sum or monthly budget to deploy")
 
@@ -140,7 +138,7 @@ def suggest(
     if position_key is not None:  # None: broad ETF / money market, no position cap
         risk = RISK_FACTOR[profile.risk_tolerance.value]
         target_w = caps[position_key] * _RATING_WEIGHT[view.rating] * risk
-        bounds.append((_room(target_w, holdings_value, held_value, 1.0), position_key))
+        bounds.append((_room(target_w, total, held_value, 1.0), position_key))
 
     sector_exposure: dict[str, float] = defaultdict(float)
     region_exposure: dict[str, float] = defaultdict(float)
@@ -152,10 +150,10 @@ def suggest(
 
     for tag, share in _sector_shares(asset.symbol, asset.sectors, funds).items():
         if tag not in IGNORED_SECTOR_TAGS:
-            bounds.append((_room(caps["sector"], holdings_value, sector_exposure[tag], share), "sector"))
+            bounds.append((_room(caps["sector"], total, sector_exposure[tag], share), "sector"))
     for tag, share in _even_split(asset.regions).items():
         if tag not in IGNORED_REGION_TAGS:
-            bounds.append((_room(caps["region"], holdings_value, region_exposure[tag], share), "region"))
+            bounds.append((_room(caps["region"], total, region_exposure[tag], share), "region"))
 
     # On a tie the first bound wins, so the position cap is named before sector/region.
     room, limiting = min(bounds, key=lambda b: b[0], default=(math.inf, None))
