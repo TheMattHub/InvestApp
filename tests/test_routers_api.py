@@ -332,3 +332,9 @@ def test_ai_test_error_never_leaks_key(client: TestClient, monkeypatch) -> None:
 def test_get_config_lists_secret_keys(client: TestClient) -> None:
     """A9: the browser takes its secret-key list from the server, not its own copy."""
     assert sorted(client.get("/api/config/").json()["secret_keys"]) == sorted(_SECRET_KEYS)
+
+
+def test_settings_page_has_secret_clear_control(client: TestClient) -> None:
+    """Each stored secret can be cleared from the form (sends "")."""
+    html = client.get("/").text
+    assert "secret-clear-btn" in html

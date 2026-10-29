@@ -4466,6 +4466,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const SECRET_PLACEHOLDER = '__set__';
       let secretKeys = [];  // filled from GET /api/config/ (secret_keys), so the server owns the list
       const secretIsSet = {};
+      const secretPlaceholders = {};  // original placeholder text, restored after a clear
       const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
       const banner  = document.getElementById('config-save-banner');
       const saveBtn = document.getElementById('cfg-save-btn');
@@ -4479,6 +4480,24 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         setTimeout(() => { banner.style.display = 'none'; }, 5000);
       }
 
+      // A "clear" button next to a stored secret: it marks the secret as unset, so saving sends ""
+      // (the server stores the empty value) instead of the keep-as-is placeholder.
+      function addSecretClearButton(key, el) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn secret-clear-btn';
+        btn.textContent = 'Clear';
+        btn.title = 'Remove the stored value when you save';
+        btn.style.display = secretIsSet[key] ? '' : 'none';
+        btn.addEventListener('click', () => {
+          secretIsSet[key] = false;
+          el.value = '';
+          el.placeholder = 'will be cleared on save';
+          btn.style.display = 'none';
+        });
+        el.insertAdjacentElement('afterend', btn);
+      }
+
       // Load current values
       fetch('/api/config/')
         .then(r => r.json())
@@ -4490,7 +4509,9 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
             if (secretKeys.includes(key)) {
               secretIsSet[key] = cfg[key] === SECRET_PLACEHOLDER;
               el.value = '';
+              secretPlaceholders[key] = el.placeholder;
               if (secretIsSet[key]) el.placeholder = 'set (type to replace)';
+              addSecretClearButton(key, el);
             } else {
               el.value = cfg[key];
             }
@@ -4523,6 +4544,11 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
               for (const k of secretKeys) {
                 const el = document.getElementById(fields[k]);
                 if (el && el.value) { secretIsSet[k] = true; el.value = ''; el.placeholder = 'set (type to replace)'; }
+                else if (el && !secretIsSet[k]) el.placeholder = secretPlaceholders[k] || '';
+                const clearBtn = el && el.nextElementSibling;
+                if (clearBtn && clearBtn.classList.contains('secret-clear-btn')) {
+                  clearBtn.style.display = secretIsSet[k] ? '' : 'none';
+                }
               }
             } else {
               showBanner('Save failed: ' + (j.detail || JSON.stringify(j)), false);
