@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 PERSONAS = (QUALITY, DEEP_VALUE, GARP)
 _LOOKTHROUGH = LookThroughAnalyst()
 _FUND_TYPES = {"etf", "fund", "bond"}
-_DEFAULT_SHORTLIST = 20
+SLOT_KIND = "weekly_ai_analysis"
 
 
 def is_stock(symbol: str, snapshot, candidates: dict) -> bool:
@@ -80,8 +80,7 @@ def analyse_symbols(
                         view = persona.analyse(symbol, snapshot, ctx)
                         views.append(view)
                         counts["cost"] += view.cost_usd or 0.0
-                        if (not view.abstained and not view.cost_usd
-                                and persona.name == view.analyst):
+                        if view.cache_key and not view.cost_usd and not view.abstained:
                             counts["cache_hits"] += 1
             else:
                 views.append(_LOOKTHROUGH.analyse(symbol, snapshot, ctx))
@@ -108,10 +107,7 @@ def analyse_symbols(
 
 
 def shortlist_size(repo: AppRepository) -> int:
-    try:
-        return max(1, int(AppSettingsService(repo).get("ai_segment_shortlist_size")))
-    except ValueError:
-        return _DEFAULT_SHORTLIST
+    return max(1, AppSettingsService(repo).get_int("ai_segment_shortlist_size"))
 
 
 def weekly_symbols(repo: AppRepository) -> list[str]:
@@ -133,18 +129,26 @@ def default_client(repo: AppRepository) -> AiClient:
 
 def run_weekly_job(repo: AppRepository | None = None,
                    client: AiClient | None = None) -> AnalysisRunReport | None:
-    """The `weekly_ai_analysis` job. None when skipped: AI not configured or the slot is busy."""
+    """The `weekly_ai_analysis` job. None when skipped: AI not configured or the slot is busy.
+    Its progress and outcome show in `/api/ai/jobs/current` like a segment run's."""
     repo = repo or AppRepository()
     client = client or default_client(repo)
     if not client.is_configured():
         logger.info("weekly_ai_analysis skipped: AI not configured")
         return None
-    if not slot.try_acquire_ai_slot("weekly_ai_analysis"):
+    if not slot.try_acquire_ai_slot(SLOT_KIND):
         logger.info("weekly_ai_analysis skipped: another AI job is running")
         return None
+    outcome: dict = {"status": "error", "kind": SLOT_KIND, "done": 0, "total": 0,
+                     "report": None, "result": None}
     try:
-        _, rep = analyse_symbols(repo, client, weekly_symbols(repo))
+        symbols = weekly_symbols(repo)
+        outcome["total"] = len(symbols)
+        _, rep = analyse_symbols(repo, client, symbols, slot.set_progress)
+        outcome.update(status=rep.status, report=rep.model_dump(),
+                       done=(slot.current_job() or {}).get("done", 0))
     finally:
+        slot.set_last(outcome)  # before the release, so a poll never falls between the two
         slot.release_ai_slot()
     logger.info("weekly_ai_analysis: %s", rep.model_dump())
     return rep

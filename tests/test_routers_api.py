@@ -458,8 +458,8 @@ def seg(client: TestClient, monkeypatch):
             metrics={"roe": 0.3}, content_hash=sym,
             annual=[PeriodFigures(period_end="2025-12-31", revenue=100.0 + i, net_income=20.0)]))
     fake = _SegClient()
-    monkeypatch.setattr(ai_router, "_make_client", lambda: fake)
-    monkeypatch.setattr(ai_router, "_last", None)
+    monkeypatch.setattr(ai_router, "_make_client", lambda settings, budget: fake)
+    monkeypatch.setattr(slot, "_last", None)
     yield fake, repo
     slot.release_ai_slot()
 
@@ -605,8 +605,8 @@ def assess(client: TestClient, monkeypatch):
         {"ai_provider": "anthropic", "ai_share_portfolio_weights": "1"})
     monkeypatch.setattr(_catalog, "load_catalog", lambda: [])
     fake = _AssessClient()
-    monkeypatch.setattr(ai_router, "_make_client", lambda: fake)
-    monkeypatch.setattr(ai_router, "_last", None)
+    monkeypatch.setattr(ai_router, "_make_client", lambda settings, budget: fake)
+    monkeypatch.setattr(slot, "_last", None)
     yield fake
     slot.release_ai_slot()
 
@@ -659,3 +659,29 @@ def test_c2_server_rendered_cards_show_a_fresh_ai_view(client: TestClient, seg) 
     assert "🧠 AI view: Buy" not in client.get("/").text
     AppRepository().insert_ai_decision(_blend_row("AAA", age_days=2))
     assert "🧠 AI view: Buy" in client.get("/").text
+
+
+def test_c3_segment_estimate_says_when_ai_is_not_configured(client, seg) -> None:
+    fake, _ = seg
+    fake.configured = False
+    body = client.post("/api/ai/segments/estimate", json={}).json()
+    assert body["configured"] is False and "not configured" in body["detail"]
+    assert fake.requests == []
+
+
+def test_r9_jobs_current_shows_the_last_weekly_outcome(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(slot, "_last", None)
+    assert client.get("/api/ai/jobs/current").json()["status"] == "idle"
+    slot.set_last({"status": "done", "kind": "weekly_ai_analysis", "done": 3, "total": 3,
+                   "report": None, "result": None})
+    body = client.get("/api/ai/jobs/current").json()
+    assert (body["kind"], body["status"], body["done"]) == ("weekly_ai_analysis", "done", 3)
+
+
+def test_c3_assessment_estimate_says_when_ai_is_not_configured(client: TestClient) -> None:
+    body = client.post("/api/ai/assessment/estimate").json()
+    assert body["ok"] is False and "not configured" in body["detail"]
+    # The UI shows that detail and returns before it builds the Run confirm.
+    html = client.get("/").text
+    est = html[html.index("async function assessmentEstimate"):html.index("async function assessmentRun")]
+    assert est.index("if (!j.ok)") < est.index("conf.innerHTML")

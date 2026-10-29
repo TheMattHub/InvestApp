@@ -35,3 +35,11 @@ def test_get_float_parses_and_falls_back(svc):
 def test_get_float_default_comes_from_key_map(svc):
     svc.save({"ai_monthly_budget_usd": "oops"})
     assert svc.get_float("ai_monthly_budget_usd") == 90.0
+
+
+def test_get_int_parses_and_falls_back(svc):
+    svc.save({"ai_segment_shortlist_size": "12"})
+    assert svc.get_int("ai_segment_shortlist_size") == 12
+    svc.save({"ai_segment_shortlist_size": "abc"})
+    assert svc.get_int("ai_segment_shortlist_size") == 20  # the key's built-in default
+    assert svc.get_int("ai_segment_shortlist_size", 5) == 5

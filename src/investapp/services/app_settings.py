@@ -87,6 +87,15 @@ class AppSettingsService:
             return default
         return value if math.isfinite(value) else default
 
+    def get_int(self, key: str, default: int | None = None) -> int:
+        """The setting as an int; unparseable values fall back like `get_float`."""
+        if default is None:
+            default = int(_KEY_MAP[key][1])
+        try:
+            return int(self.get(key).strip())
+        except (TypeError, ValueError):
+            return default
+
     def get_all(self) -> dict[str, str]:
         db_values = self._repo.get_all_settings()
         result: dict[str, str] = {}

@@ -307,3 +307,18 @@ def test_r1_segment_report_sizes_unheld_assets_from_stored_prices(repo, cat):
     report = build_report(repo, Segment(), {"AAA": view}, 0.0)
     sizing = report.rows[0].sizing
     assert sizing is not None and sizing.action == "buy" and sizing.amount > 0
+
+
+def test_r9_weekly_job_reports_progress_and_leaves_last_outcome(repo, cat, monkeypatch):
+    repo.upsert_fundamentals(_stock("AAA"))
+    repo.add_to_watchlist(DEFAULT_PROFILE_ID, "AAA", "AAA")
+    seen = []
+    real = slot.set_progress
+    monkeypatch.setattr(slot, "set_progress", lambda d, t: (seen.append((d, t)), real(d, t)))
+    slot.set_last(None)
+    rep = REAL_WEEKLY_JOB(repo, FakeClient())
+    assert rep.status == "done" and seen and seen[-1] == (1, 1)
+    last = slot.last()
+    assert (last["kind"], last["status"], last["done"], last["total"]) == (
+        "weekly_ai_analysis", "done", 1, 1)
+    assert last["report"]["analysed"] == 1

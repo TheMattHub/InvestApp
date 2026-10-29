@@ -145,14 +145,9 @@ def decide(
         cid = repo.insert_cap_change(key, row["old_value"], row["new_value"], "rejected", "user",
                                      f"rejected change {change_id}", ref_change_id=change_id)
         return _row(repo, cid)
-    # B8: a tightening applied after this proposal expresses a newer intent; approving the older
-    # loosening would silently undo it.
-    for later in repo.list_cap_changes(key):
-        if (later["change_id"] > change_id and later["status"] in ("applied", "approved")
-                and later["new_value"] < row["new_value"]):
-            raise CapDecisionError(
-                f"cannot approve change {change_id}: change {later['change_id']} later tightened "
-                f"{key} to {later['new_value']:.2f}, below the proposed {row['new_value']:.2f}")
+    # B8 (a later tightening must not be undone by approving an older loosening) needs no check
+    # here: apply_proposals supersedes the open pending row before inserting any row for the key,
+    # so a pending row with a later applied change is never open.
     current = current_caps(repo, settings)[key]
     value = clamp_cap(key, row["new_value"], outer_bounds(settings))  # outer bound may have moved
     cid = repo.insert_cap_change(key, current, value, "approved", "user",

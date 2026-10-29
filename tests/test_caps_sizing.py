@@ -406,3 +406,18 @@ def test_cap_changes_rejects_unknown_status(repo):
 
 def test_module_exports():
     assert caps_mod.CAP_KEYS == ("single_stock", "sector_fund", "sector", "region")
+
+
+def test_r6_later_tightening_supersedes_the_pending_loosening(repo):
+    """A tightening proposed after a pending loosening supersedes it, so the old loosening can
+    no longer be approved (this is what makes a separate 'later tightening' check unneeded)."""
+    settings = AppSettingsService(repo)
+    loosen = caps_mod.apply_proposals(
+        repo, settings, [caps_mod.CapProposal(cap_key="region", value=0.80, reason="l")], "ai_assessment")
+    pending_id = loosen[-1]["change_id"]
+    tight = caps_mod.apply_proposals(
+        repo, settings, [caps_mod.CapProposal(cap_key="region", value=0.70, reason="t")], "ai_assessment")
+    assert [r["status"] for r in tight] == ["superseded", "applied"]
+    with pytest.raises(caps_mod.CapDecisionError):
+        caps_mod.decide(repo, pending_id, True, settings)
+    assert current_caps(repo, settings)["region"] == pytest.approx(0.70)

@@ -16,7 +16,8 @@ from investapp.services.ai_budget import BudgetExceeded
 from investapp.services.ai_client import AiNotConfigured, AiRefusal
 from investapp.services.ai_payload import render, snapshot_view
 from investapp.services.ai_privacy import PrivacyViolation
-from investapp.services.analysis.base import Analyst, AnalysisContext, benchmark_for
+from investapp.services.analysis.base import Analyst, AnalysisContext
+from investapp.services.analysis.blend import price_info_for
 
 logger = logging.getLogger(__name__)
 
@@ -117,15 +118,12 @@ class PersonaAnalyst(Analyst):
 
         repo = context.repo
         entry = repo.get_catalog_entry(symbol) or {}
-        benchmark = benchmark_for(json.loads(entry.get("regions_json") or "[]"))
-        price = repo.get_latest_price_snapshot(symbol)
-        bench = repo.get_latest_price_snapshot(benchmark)
+        info = price_info_for(repo, symbol, json.loads(entry.get("regions_json") or "[]"))
         repo.insert_ai_decision({
             "symbol": symbol, "source": self.name, "conviction": conviction,
             "horizon_days": self.horizon_days, "thesis": thesis,
-            "price_at_decision": price.price if price else None,
-            "price_currency": price.price_currency if price else None,
-            "benchmark": benchmark, "benchmark_price": bench.price if bench else None,
+            "price_at_decision": info["price"], "price_currency": info["currency"],
+            "benchmark": info["benchmark"], "benchmark_price": info["benchmark_price"],
             "model": result.model, "prompt_version": self.prompt_version, "cache_key": key,
             "cost_usd": result.cost_usd,
         })
