@@ -1,0 +1,173 @@
+"""Persona analysts: three investing styles, each one LLM call per changed filing.
+
+Prompt structure (style checklists, signal/confidence/reasoning schema) is adapted from
+ai-hedge-fund (https://github.com/virattt/ai-hedge-fund), MIT License, (c) 2024 virat singh.
+See THIRD_PARTY_NOTICES.md. Personas are described by style; no real person is named.
+
+Cache: a view is reused while the filing-derived data is unchanged (`snapshot_filings_hash`), so
+price-driven metrics (P/E, market cap) moving does not trigger a paid call.
+"""
+import hashlib
+import json
+import logging
+
+from investapp.models import AiRequest, AnalystView, FundamentalsSnapshot
+from investapp.services.ai_budget import BudgetExceeded
+from investapp.services.ai_client import AiNotConfigured, AiRefusal
+from investapp.services.ai_payload import render, snapshot_view
+from investapp.services.ai_privacy import PrivacyViolation
+from investapp.services.analysis.base import Analyst, AnalysisContext, benchmark_for
+
+logger = logging.getLogger(__name__)
+
+# Metrics that come from filings; the price-derived ones (pe_trailing, market_cap, ...) are left out.
+_FILINGS_METRICS = (
+    "roe", "gross_margin", "operating_margin", "profit_margin", "debt_to_equity",
+    "current_ratio", "revenue_growth", "earnings_growth", "free_cash_flow",
+)
+
+_REPLY_FORMAT = (
+    "Reply with JSON only, no other text: "
+    '{"signal": "bullish"|"bearish"|"neutral", "confidence": <0-100>, '
+    '"reasoning": "<2-4 sentences>"}. '
+    "Use only the figures provided. If data is missing, say so and lower your confidence. "
+    "This is an opinion for a personal investor, not advice."
+)
+
+_QUALITY = (
+    "You are a long-term quality-compounder analyst. You look for durable competitive advantages, "
+    "consistently high return on equity, strong and stable margins, modest debt, reliable free "
+    "cash flow and steady growth, and you will pay a fair price for a wonderful business but not "
+    "an excessive one. Judge the multi-year trend in the annual figures, not a single quarter. "
+)
+_DEEP_VALUE = (
+    "You are a deep-value analyst focused on margin of safety. You favour companies with a "
+    "strong balance sheet (low debt, current ratio above 1.5), positive and stable earnings, and "
+    "a price well below what earnings and cash flow support. You are sceptical of growth stories "
+    "and of anything with weak or negative free cash flow. "
+)
+_GARP = (
+    "You are a growth-at-a-reasonable-price analyst. You look for companies whose revenue and "
+    "earnings growth is strong and sustained, whose growth is not already priced in (growth "
+    "relative to valuation), and whose debt is manageable. You avoid fads and businesses whose "
+    "growth is slowing while the valuation stays high. "
+)
+
+
+class PersonaAnalyst(Analyst):
+    prompt_version = "v1"
+
+    def __init__(self, name: str, horizon_days: int, style: str) -> None:
+        self.name = name
+        self.horizon_days = horizon_days
+        self.system = style + _REPLY_FORMAT
+
+    def _view(self, symbol, context, *, gaps=(), conviction=None, thesis="", model=None,
+              cost=0.0, key=None) -> AnalystView:
+        return AnalystView(
+            analyst=self.name, symbol=symbol, as_of=context.as_of, conviction=conviction,
+            abstained=conviction is None, thesis=thesis, horizon_days=self.horizon_days,
+            data_gaps=list(gaps), model=model, cost_usd=cost, cache_key=key)
+
+    def analyse(
+        self, symbol: str, snapshot: FundamentalsSnapshot, context: AnalysisContext
+    ) -> AnalystView:
+        if snapshot.kind != "stock":
+            return self._view(symbol, context, gaps=["not_a_stock"])
+        if context.client is None:
+            raise AiNotConfigured("AI is not configured")
+
+        prompt = snapshot_prompt(snapshot)
+        req = AiRequest(
+            tier=2, job_type=f"persona:{self.name}", system=self.system, prompt=prompt,
+            max_output_tokens=600, effort="low")
+        # The model is part of the key so switching model re-asks. _model_for is the client's
+        # own resolver; there is no public accessor.
+        key = cache_key(self, context.client._model_for(req), snapshot)
+
+        hit = context.repo.latest_decision_by_cache_key(key)
+        if hit is not None:
+            return AnalystView(
+                analyst=self.name, symbol=symbol, as_of=context.as_of,
+                conviction=hit["conviction"], abstained=hit["conviction"] is None,
+                thesis=hit["thesis"], horizon_days=hit["horizon_days"] or self.horizon_days,
+                data_gaps=hit["data_gaps"], model=hit["model"], cost_usd=0.0, cache_key=key)
+
+        try:
+            result = context.client.complete(req, input_tokens_estimate=len(prompt) // 3 + 800)
+        except (BudgetExceeded, AiNotConfigured):
+            raise
+        except AiRefusal:
+            return self._view(symbol, context, gaps=["ai_refused"])
+        except PrivacyViolation:
+            return self._view(symbol, context, gaps=["privacy_block"])
+        except Exception:
+            logger.exception("persona %s failed for %s", self.name, symbol)
+            return self._view(symbol, context, gaps=["ai_error"])
+
+        parsed = _parse_reply(result.text)
+        if parsed is None:  # no row: the next run retries
+            return self._view(symbol, context, gaps=["unparseable_reply"], model=result.model,
+                              cost=result.cost_usd)
+        conviction, thesis = parsed
+
+        repo = context.repo
+        entry = repo.get_catalog_entry(symbol) or {}
+        benchmark = benchmark_for(json.loads(entry.get("regions_json") or "[]"))
+        price = repo.get_latest_price_snapshot(symbol)
+        bench = repo.get_latest_price_snapshot(benchmark)
+        repo.insert_ai_decision({
+            "symbol": symbol, "source": self.name, "conviction": conviction,
+            "horizon_days": self.horizon_days, "thesis": thesis,
+            "price_at_decision": price.price if price else None,
+            "price_currency": price.price_currency if price else None,
+            "benchmark": benchmark, "benchmark_price": bench.price if bench else None,
+            "model": result.model, "prompt_version": self.prompt_version, "cache_key": key,
+            "cost_usd": result.cost_usd,
+        })
+        return self._view(symbol, context, conviction=conviction, thesis=thesis,
+                          model=result.model, cost=result.cost_usd, key=key)
+
+
+def _parse_reply(text: str) -> tuple[float, str] | None:
+    """(conviction, reasoning) from the JSON reply, or None when it cannot be read."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start:end + 1])
+        signal = data["signal"]
+        confidence = float(data["confidence"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    sign = {"bullish": 1.0, "bearish": -1.0, "neutral": 0.0}.get(signal)
+    if sign is None or confidence != confidence:  # unknown signal, or NaN
+        return None
+    confidence = min(max(confidence, 0.0), 100.0)
+    return sign * confidence / 100, str(data.get("reasoning", ""))
+
+
+def snapshot_prompt(snapshot: FundamentalsSnapshot) -> str:
+    return render(snapshot_view(snapshot))
+
+
+def snapshot_filings_hash(snapshot: FundamentalsSnapshot) -> str:
+    """Hash of filing-derived data only, so price moves do not invalidate cached views."""
+    payload = {
+        "annual": [p.model_dump() for p in snapshot.annual],
+        "quarterly": [p.model_dump() for p in snapshot.quarterly],
+        "sector": snapshot.sector,
+        "industry": snapshot.industry,
+        "metrics": {k: snapshot.metrics.get(k) for k in _FILINGS_METRICS},
+    }
+    return hashlib.sha256(render(payload).encode()).hexdigest()
+
+
+def cache_key(analyst: Analyst, model: str, snapshot: FundamentalsSnapshot) -> str:
+    raw = f"{analyst.name}|{analyst.prompt_version}|{model}|{snapshot_filings_hash(snapshot)}"
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+QUALITY = PersonaAnalyst("quality_compounder", 252, _QUALITY)
+DEEP_VALUE = PersonaAnalyst("deep_value", 252, _DEEP_VALUE)
+GARP = PersonaAnalyst("garp", 126, _GARP)
