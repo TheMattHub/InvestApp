@@ -6,7 +6,7 @@ used on its own.
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A and B built |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
@@ -31,9 +31,14 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 ### Phase B — Analysis and sizing · done (branch `feature/ai-tier`)
 
-- **3. Persona analysts and ETF look-through:** three investor personas for stocks, a holdings-based analyst for ETFs, weekly run (cached; Batch API deferred) on holdings, watchlist and pinned segments; append-only decision log.
+- **3. Persona analysts and ETF look-through:** three investor personas for stocks, a holdings-based analyst for ETFs, weekly run (cached; half-price Batch API since B2) on holdings, watchlist and pinned segments; append-only decision log.
 - **4. Segment report and sizing:** "Analyse this segment" in the Markets Explorer; comparison table; suggested amounts from the profile budget within the balanced caps (stock 5%, sector/theme ETF or fund 15%, sector 30%, region 75%).
 - **4a. Portfolio assessment:** whole-portfolio diagnosis against profile and market; AI-proposed caps (tightening applies, loosening needs approval; outer bounds set by the user only); rebalancing ideas.
+
+### B2 — Deferred items and phone · [plan](superpowers/plans/2026-10-31-ai-tier-b2-deferred-and-phone.md) · done
+
+- Batch API for the weekly analysis, AI-written ETF thesis, per-region and per-sector caps, cost basis at the purchase-date exchange rate.
+- Phone layout with a bottom tab bar. Next (U3): use the app from the phone alone (always-on host, login, home-screen install).
 
 ### Phase C — Depth and accountability (plan written after Phase B ships)
 

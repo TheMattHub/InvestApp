@@ -2,10 +2,8 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: AI tier Phases A and B built (448 tests after the wave-end fix
-  round). Wave-end review "ready after fixes"; all findings fixed and re-reviewed.
-- Next: re-review the fix round, then the user decides merge/push. Phase C (TradingAgents deep
-  dive, scorecard) gets its own plan.
+- Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 504 tests. B2 wave-end review fixed (b132bbd).
+- Next: merge into `main` locally; clean-up before any public push; U3 (always-on host, login, PWA) needs the user's host choice; Phase C plan.
 
 ## Bug register
 
@@ -20,22 +18,26 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
-| R2-1 | open (fix round) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
-| R2-2 | open (fix round) | Expired batch releases its reservation with zero usage although billed |
-| R2-3 | open (fix round) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |
-| R2-4 | open (fix round) | ETF thesis re-asked weekly with unchanged inputs (7-day re-insert) |
-| R2-5 | open (fix round) | Paid batch replies lost if writing rows fails after close; log batch_id |
-| R2-6 | open (fix round) | Folded cards stuck closed after widening from phone to desktop |
-| U1-1 | open (U2) | Grid columns `1fr` = `minmax(auto,1fr)` stretch on wide items: markets 506, data 467, news 416, segment report 620 px at 360 |
-| U1-2 | open (U2) | Profile `.grid-2-narrow` inline `1fr 300px` beats the media query (618 px) |
-| U1-3 | open (U2) | Markets filter bar 1004 px tall on a phone, sticky; covers the screen until scroll >240 |
-| U1-4 | open (U2) | Markets page 48k px (294 board rows in DOM); first row at y=1297 |
-| U1-5 | open (U2) | Touch targets <40 px (`.btn` 29-31, chart/horizon buttons 28-29, checkbox 13, inputs 19) |
-| U1-6 | open (U2) | Text <12 px (`.pill`, `.ring-text`, `.section-title`) |
-| U1-7 | open (U2) | Sidebar is a 60 px unlabelled icon rail at <=960 px (18% of width at 360) |
-| U1-8 | open (U2) | Portfolio KPI cards 4 px past the edge at 360 (same root as U1-1) |
-| U1-9 | open (U2) | Modals are centred boxes, not full-screen sheets; close button 21x32 |
-| U1-10 | open (U2) | Progress blocks shift content 24-40 px when shown; toast can cover last row |
+| R2-7 | open (minor) | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
+| U2-3 | open (minor) | 641–960 px icon rail still unlabelled |
+| D3-1 | open (minor) | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
+| D4-1 | open | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
+| R2-1 | fixed (b132bbd) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
+| R2-2 | fixed (b132bbd) | Expired batch releases its reservation with zero usage although billed |
+| R2-3 | fixed (b132bbd) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |
+| R2-4 | fixed (b132bbd) | ETF thesis re-asked weekly with unchanged inputs (7-day re-insert) |
+| R2-5 | fixed (b132bbd) | Paid batch replies lost if writing rows fails after close; log batch_id |
+| R2-6 | fixed (b132bbd) | Folded cards stuck closed after widening from phone to desktop |
+| U1-1 | fixed (b6b8225) | Grid columns `1fr` = `minmax(auto,1fr)` stretch on wide items: markets 506, data 467, news 416, segment report 620 px at 360 |
+| U1-2 | fixed (b6b8225) | Profile `.grid-2-narrow` inline `1fr 300px` beats the media query (618 px) |
+| U1-3 | fixed (b6b8225) | Markets filter bar 1004 px tall on a phone, sticky; covers the screen until scroll >240 |
+| U1-4 | fixed (b6b8225) | Markets page 48k px (294 board rows in DOM); first row at y=1297 |
+| U1-5 | fixed (b6b8225) | Touch targets <40 px (`.btn` 29-31, chart/horizon buttons 28-29, checkbox 13, inputs 19) |
+| U1-6 | fixed (b6b8225) | Text <12 px (`.pill`, `.ring-text`, `.section-title`) |
+| U1-7 | fixed (b6b8225) | Sidebar is a 60 px unlabelled icon rail at <=960 px (18% of width at 360) |
+| U1-8 | fixed (b6b8225) | Portfolio KPI cards 4 px past the edge at 360 (same root as U1-1) |
+| U1-9 | fixed (b6b8225) | Modals are centred boxes, not full-screen sheets; close button 21x32 |
+| U1-10 | fixed (b6b8225) | Progress blocks shift content 24-40 px when shown; toast can cover last row |
 | R1 | fixed (d76a9c0..69bfb63) | Segment report never suggests buys for assets not held (catalog has no prices) |
 | R2 | fixed (d76a9c0..69bfb63) | Blend/look-through dedupe on any historical key: stale views, A→B→A wrong |
 | R3 | fixed (d76a9c0..69bfb63) | Assessment targets and amounts use different bases (holdings vs holdings + deployable) |
@@ -108,4 +110,5 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Wave 3 started: UI wiring (D4 KPI label, D3 overrides in caps panel, U2-1, U2-2).
 - Wave 3 done (57d2dd2): cost KPI label follows `cost_at_today_fx_count`; cap overrides listed with Remove; dark search input (U2-1); `showPage` pushes history + `hashchange` listener (U2-2). Tests 498.
 - Wave end: coordinator browser pass on a DB copy (360 px: no sideways scroll on 10 pages, tab bar shown; 1920 px: sidebar 224 px, tab bar hidden) — clean. Opus review "ready after fixes": R2-1..R2-6; D4 tooltip escaping and D1 SDK call shapes checked OK. One fix round dispatched.
+- Fix round done (b132bbd, tests 504): R2-1..R2-6 fixed; removed `HistoryProvider` test hook. New minor R2-7.
 - Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).

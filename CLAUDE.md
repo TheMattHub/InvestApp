@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**448 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**504 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -34,7 +34,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
 - `routers/system.py` — `/catalog-status`, `/initialize-catalog`
-- `templates/index.html` — single-page Jinja2 (~4500 lines)
+- `templates/index.html` — single-page Jinja2 (~5700 lines). Phone (≤640 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar; 641–960 px icon rail; grids `minmax(0,1fr)`; ranked board capped at 20 rows with Show more (phone only); modals full-screen; 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`
 
 ---
 
@@ -86,6 +86,7 @@ TIERS (cost partition)
 | `refresh_fundamentals` | Sunday 07:30 |
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
+| `backfill_entry_fx` | at start-up, then daily (50 holdings/run) |
 | `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |
 | `verify_catalog` | every 2h |
@@ -179,7 +180,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
 - `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: segment_analysis|assessment|weekly_ai_analysis|null, done, total, report, result, detail}` (running job, else the last outcome of any kind); `/segments/estimate` returns `{configured: false, detail}` when AI is not set up
 - `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
-- `GET /api/ai/caps` → `{current, outer, pending, history}`; `POST /api/ai/caps/{id}/approve|reject` (404/409); `PUT /api/ai/caps/outer` ({key: fraction in (0,1]}, 422)
+- `GET /api/ai/caps` → `{current, outer, pending, history}`; `POST /api/ai/caps/{id}/approve|reject` (404/409); `PUT /api/ai/caps/outer` ({key: fraction in (0,1]}, 422); `current` also holds label overrides `region:<label>` / `sector:<label>` (catalog tags, same bounds as the dimension; proposed only by the assessment); `DELETE /api/ai/caps/override/{key}` writes a removal sentinel (0), 404 when none
 - `GET /api/config` masks secrets (API keys, passwords, tokens) as `"__set__"`; saving `"__set__"` keeps the stored value
 - `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.
 
@@ -243,7 +244,9 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` (built from `PortfolioService`) collects the user's figures; whole numbers under 100 only count next to a held symbol or a unit word (shares, units, qty), numbers followed by % are ignored. Prompt data comes only from the fail-closed allow-lists in `services/ai_payload.py` (`profile_view`, `snapshot_view`, `weights_view`); fields added to models stay out until listed there. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
 - **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0.
 - **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`, `ai_batches`.
-- **Batch (weekly job, Anthropic only)**: `run_weekly_job` submits every uncached persona request as one half-price batch (`AiClient.submit_batch`: privacy-checks each, reserves the summed `batch=True` estimate, writes an `ai_batches` row) and returns; `collect_ai_batches` (every 15 min, and once at start-up) re-creates open batches' in-process reservations, collects ended ones (`collect_batch` settles usage and closes the row in one transaction), writes views through `PersonaAnalyst.view_from_outcome` (same path as sync) and runs look-through + blends via `analyse_symbols(provided=...)`; open batches older than 26 h are `expired` and released. Local provider: synchronous.
+- **Batch (weekly job, Anthropic only)**: `run_weekly_job` submits every uncached persona request as one half-price batch (`AiClient.submit_batch`: privacy-checks each, reserves the summed `batch=True` estimate, writes an `ai_batches` row) and returns; `collect_ai_batches` (every 15 min, and once at start-up) re-creates open batches' in-process reservations, collects ended ones (`collect_batch` settles usage and closes the row in one transaction), writes views through `PersonaAnalyst.view_from_outcome` (same path as sync) and runs look-through + blends via `analyse_symbols(provided=...)`; open batches older than 26 h are `expired` and released. Local provider: synchronous. Collection needs only a stored Anthropic key (any provider); an expired batch is charged at its estimate.
+- **ETF thesis**: look-through may ask the AI for the thesis text only (`ai_etf_thesis`, default on; tier 2, 300 tokens); reused while the cache_key is unchanged; template on any error.
+- **Entry-date FX**: `holding_metadata.entry_fx_rate/entry_fx_date/entry_fx_pair`; cost basis at the purchase-date rate (`FxService.rate_on`), so P&L includes currency moves; a missing or stale rate (pair ≠ `<cost cur><base>=X`) falls back to today's and is flagged (`cost_at_today_fx`, summary `cost_at_today_fx_count/_symbols`). Saving never fails on FX.
 - **Sizing base**: `sizing.suggest` weighs against P = holdings value + deployable (lump sum + monthly budget); the assessment's `target_pct`, its caps clamp and its amounts use holdings value only (the weights sent are % of holdings).
 - **AI-view freshness**: cards show a blend younger than 30 days (`views.MAX_AGE`); `record_blend` and the look-through compare against the symbol's latest row for that source and write a new row when the key differs or that row is older than 7 days (`blend.REINSERT_AFTER`).
 - **UI**: Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.
