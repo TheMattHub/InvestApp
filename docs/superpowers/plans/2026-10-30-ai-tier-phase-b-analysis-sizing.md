@@ -365,3 +365,102 @@
 
 - [ ] Full fast set green.
 - [ ] Write the Phase C plan (TradingAgents deep dive, scorecard settlement) next.
+
+---
+
+## Amendments after wave-0 review (binding — override the task text above)
+
+Review IDs: `A*` = Phase A code review, `B*` = this plan's review. Each line is a ruling.
+
+**Wave 1 (before Phase B tasks) — Phase A fixes, one agent:**
+- A2: only the network call sits inside the try/release; parsing happens after it. A parse failure settles the estimated usage, then re-raises.
+- A3: a fallback to an unpriced model keeps `model=served` and is priced at the highest known output price.
+- A5: `kind="fund"` when `fundProfile is not None` or holdings exist.
+- A6: `input_tokens_estimate` is optional on `estimate_cost`/`complete` (default `(len(system)+len(prompt))//3 + 200`).
+- A8: move `QuantSignal`/`QuantSignalSet` above `Recommendation` and drop the string forward-ref.
+- A9: add `AppSettingsService.get_bool(key)` / `get_float(key, default)` and use them in ai_client, routers/ai and ai_budget. The budget default lives only in `_KEY_MAP`. `GET /api/config` also returns `secret_keys: [...]`, and the JS uses that list instead of its own copy.
+- A10: call `is_configured()` once.
+- A13: quant signals query with the original symbols and key the results by upper case.
+- A4 (partial): minor-unit map `{GBp: GBP, GBX: GBP, ZAc: ZAR, ILA: ILS}`, divided by 100. The Portfolio page labels cost basis "at today's exchange rate". Storing the entry-date FX rate is deferred to Phase C.
+- A14: at startup, when `fundamentals_snapshots` is empty and fundamentals are enabled, run one refresh in a daemon thread.
+- Dockerfile installs `.[ai]`.
+- Secrets: a "clear" control per secret input sends `""`.
+- Not adopted:
+  - A11 (FX refresh in the cycle): the Phase A cooldown already removes the per-request cost.
+  - A12: measured at 0.5 s, keep.
+
+**Task 1 (replaced; rulings on B7 + A1):**
+- Field-level, **fail-closed allow-lists**, not deny-markers:
+  - `ai_payload.profile_view(profile) -> dict` exposes only `risk_tolerance`, `investment_horizon`, `objectives`, `trading_style`, `preferred_regions`, `preferred_sectors`, `excluded_sectors`, `preferred_assets`, `dividend_preference`, `esg_preference`, `base_currency`, `suitability_profile`.
+  - `ai_payload.snapshot_view(snapshot) -> dict` is the snapshot without `fetched_at`, `content_hash` and `data_gaps` (B5).
+  - `ai_payload.weights_view(summary, allocation) -> dict` returns percentages only (see B9).
+  - Keep `render`. No `PERSONAL` markers and no recursive `public_view`.
+- A test asserts that a new field added to `UserProfile` does not appear in `profile_view` (fail-closed).
+- `forbidden_numbers` is built from `PortfolioService().get_portfolio_summary()` (A1). It covers:
+  - each holding's quantity, cost_basis, current_value and P&L
+  - the totals
+  - native `entry_price×qty` and `price×qty` after minor-unit normalisation
+  - the lump sum and the monthly budget
+- Context-aware backstop as specified. The parameter is named `held`, the helper `held_symbols()`, and `AiClient.complete` passes it.
+
+**Task 2:** decision rows carry `cache_key` for every source (B13). Drop the can't-fail test (B16).
+
+**Task 3:**
+- (B1) The cache key uses `snapshot_filings_hash(snapshot)`: sha256 over `annual`, `quarterly`, `sector`, `industry`, and the non-price metrics (`roe, gross_margin, operating_margin, profit_margin, debt_to_equity, current_ratio, revenue_growth, earnings_growth, free_cash_flow`). Test: snapshots that differ only in `pe_trailing`/`market_cap` give a cache hit.
+- (B4) `AiRefusal`, `PrivacyViolation` and any other exception → abstain with gap `ai_refused` / `privacy_block` / `ai_error`, and write **no** decision row. `unparseable_reply` also writes no row, so the next run retries. `BudgetExceeded` and `AiNotConfigured` are re-raised.
+- The prompt uses `snapshot_view`.
+- The MIT attribution goes in the personas.py docstring too.
+
+**Task 4 (B14, B13):**
+- Coverage = Σ weights of top holdings with a view ÷ Σ weights of all listed top holdings. Abstain below 30%.
+- Holding symbols are matched against the catalog by exact symbol, then by `symbol.split(".")[0]` among catalog symbols. Unmatched holdings count as uncovered.
+- TER: catalog `ter_pct` is in percent; otherwise `fund.expense_ratio×100`. Penalty when > 0.50.
+- Routing uses `snapshot.kind`; with no snapshot, catalog `asset_type`.
+- Concentration and profile fit (§6.3) are deferred.
+- Blend and look-through rows get a `cache_key` (sha256 of sorted member view keys + convictions); the insert is skipped on a match.
+
+**Task 5:** `AnalysisRunReport` drops `run_id`. Runs take the module-level AI job slot (Task 7).
+
+**Benchmarks (B6), replacing the Global Constraints mapping:**
+- `United States`→`CSPX.L`, `Europe`→`EXSA.DE`, `Emerging Markets`→`EIMI.L`, anything else→`SWDA.L`.
+- The first match in that mapping order wins.
+- A test asserts every benchmark is in a curated CSV.
+
+**Task 6 sizing (B2, B3, B11, B8, B17):**
+- The sector cap ignores the tags `diversified`, `broad`, `Unknown` and `multi-sector`. The region cap ignores `Global` and `Unknown`.
+- ETF sector exposure uses `FundProfile.sector_weights` when a fundamentals snapshot exists, else catalog tags with an even split.
+- Cap room is computed after the purchase. For every capped tag t: `(exposure_t + a·share_t)/(H + a) ≤ cap_t`, so `a ≤ (cap_t·H − exposure_t)/(share_t − cap_t)` when `share_t > cap_t`, otherwise unbounded. The position cap uses the same formula with `share = 1`. Take the minimum, then clamp to `[0, deployable]`.
+- `target_w = position_cap × (1.0 Buy | 0.6 Overweight) × risk_factor`, with risk_factor conservative 0.6, balanced 0.8, growth 0.9, aggressive 1.0.
+- `resulting_weight_pct = (current_value + amount)/(H + amount)×100`.
+- Action `none` also when any holding has `current_price is None`.
+- `asset_cap_key`: bonds and bond ETFs → `sector_fund`; money market → `None`.
+- Add `cap_outer_*` to `_KEY_MAP`.
+- `cap_changes` table:
+  - gets `ref_change_id INTEGER` and drops `decided_at`
+  - statuses: `applied | pending | approved | rejected | superseded`
+  - a new proposal for a key with an open pending row first inserts `superseded` for that row
+  - values are clamped to `[0.5×BALANCED[key], outer[key]]`
+- Per-label caps (e.g. US 65%) are deferred.
+
+**Task 7 (B12, B15):**
+- One module-level AI job slot plus a lock (pattern: `routers/system.py` `_build_active`).
+  - `POST /run` → 409 when busy.
+  - `GET /api/ai/jobs/current` replaces `/jobs/{id}`.
+  - Weekly and monthly jobs use the same slot and skip when it is busy.
+- `/run` refuses up front with `{ok:false}` when the estimate exceeds what is left in the tier's share.
+- In `SegmentReport`, `deployable` is allocated across Buy rows in descending conviction order; each row is ≤ the money still left.
+- `ai_view`/`ai_sizing` are attached by the routers at read time and never stored in snapshots. Define `BlendedView`/`SizingSuggestion` above `Recommendation`.
+
+**Task 9 (B10):**
+- `build(repo, macro: MacroService | None = None)`. Tests inject a fake.
+- Macro items map from `MacroDataPoint{name, value(str), date, unit, source}` with `as_of = date`.
+- Valuations per region: catalog region tags joined with `get_fundamentals(symbols)`.
+
+**Task 11 (B9):**
+- `weights_view` returns:
+  - `by_asset` from `summary.holdings[].current_value`
+  - `by_currency` by trading currency (also displayed on the Portfolio page in Task 12, covering §13 "non-base exposure shown")
+  - `by_region`/`by_sector`/`by_asset_type` from allocation percentages
+- `rebalancing[].area` = `{"dimension": "region"|"sector"|"asset_type"|"currency", "label": <a label that was sent>}`. Unknown labels are dropped.
+- `target_pct` is clamped to the current caps. `total` = holdings value + deployable.
+- Weights are rendered with 1 decimal and a `%` sign. The backstop ignores numbers immediately followed by `%`, with a test.
