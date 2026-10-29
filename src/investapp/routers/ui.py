@@ -36,6 +36,7 @@ from investapp.services.profile import (
     TRADING_STYLE_OPTIONS,
     ProfileService,
 )
+from investapp.services.portfolio import record_entry_fx
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
@@ -341,6 +342,7 @@ def add_to_watchlist_from_ui(
                 sectors=[s.strip() for s in sectors.split(",") if s.strip()],
                 themes=[t.strip() for t in themes.split(",") if t.strip()],
             )
+            record_entry_fx(_repository, entry.entry_id)
 
     query = urlencode({"message": msg})
     return RedirectResponse(url=f"/?{query}", status_code=303)

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from investapp.models import WatchlistAddRequest, WatchlistEntry, WatchlistResponse
+from investapp.services.portfolio import record_entry_fx
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
@@ -48,6 +49,7 @@ def add_to_watchlist(
             sectors=request.sectors,
             themes=request.themes,
         )
+        record_entry_fx(repo, entry.entry_id, profile_id)
         entry = entry.model_copy(
             update={"quantity": request.quantity, "purchase_date": request.purchase_date}
         )

@@ -7,7 +7,7 @@ from investapp.models import (
     PortfolioSummary,
 )
 from investapp.services.isin_lookup import IsinLookupService
-from investapp.services.portfolio import PortfolioService
+from investapp.services.portfolio import PortfolioService, record_entry_fx
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
@@ -53,10 +53,12 @@ def update_holding_metadata(
     watchlist = repo.get_watchlist(profile_id)
     if not any(e.entry_id == entry_id for e in watchlist):
         raise HTTPException(status_code=404, detail=f"Watchlist entry {entry_id} not found.")
-    return repo.save_holding_metadata(
+    repo.save_holding_metadata(
         entry_id=entry_id,
         quantity=quantity,
         purchase_date=purchase_date,
         is_external=is_external,
         asset_type=asset_type,
     )
+    record_entry_fx(repo, entry_id, profile_id)
+    return repo.get_holding_metadata(entry_id)

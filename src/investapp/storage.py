@@ -363,6 +363,11 @@ _fts5_available: bool = False
 _MIGRATION_STATEMENTS: list[str] = [
     "ALTER TABLE asset_catalog ADD COLUMN verification_failures INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE asset_catalog ADD COLUMN last_verification_attempt TEXT",
+    # Cost basis at the purchase-date exchange rate. entry_fx_pair ('USDEUR=X') records which
+    # currency and base the rate converts, so a later change of either invalidates it.
+    "ALTER TABLE holding_metadata ADD COLUMN entry_fx_rate REAL",
+    "ALTER TABLE holding_metadata ADD COLUMN entry_fx_date TEXT",
+    "ALTER TABLE holding_metadata ADD COLUMN entry_fx_pair TEXT",
 ]
 
 
@@ -913,6 +918,8 @@ class AppRepository:
         themes: list[str] | None = None,
     ) -> HoldingMetadata:
         with get_connection() as connection:
+            # A new purchase date makes the stored entry FX rate wrong: clear it so the save
+            # path (or the backfill) fetches the rate for the new date.
             connection.execute(
                 """
                 INSERT INTO holding_metadata
@@ -926,7 +933,13 @@ class AppRepository:
                     asset_type = excluded.asset_type,
                     regions_json = excluded.regions_json,
                     sectors_json = excluded.sectors_json,
-                    themes_json = excluded.themes_json
+                    themes_json = excluded.themes_json,
+                    entry_fx_rate = CASE WHEN holding_metadata.purchase_date IS excluded.purchase_date
+                                         THEN holding_metadata.entry_fx_rate END,
+                    entry_fx_date = CASE WHEN holding_metadata.purchase_date IS excluded.purchase_date
+                                         THEN holding_metadata.entry_fx_date END,
+                    entry_fx_pair = CASE WHEN holding_metadata.purchase_date IS excluded.purchase_date
+                                         THEN holding_metadata.entry_fx_pair END
                 """,
                 (
                     entry_id,
@@ -939,25 +952,24 @@ class AppRepository:
                     _json_dumps(themes or []),
                 ),
             )
-        return HoldingMetadata(
-            entry_id=entry_id,
-            quantity=quantity,
-            purchase_date=purchase_date,
-            is_external=is_external,
-            asset_type=asset_type,
-            regions=regions or [],
-            sectors=sectors or [],
-            themes=themes or [],
-        )
+        saved = self.get_holding_metadata(entry_id)
+        assert saved is not None
+        return saved
 
-    def get_holding_metadata(self, entry_id: int) -> HoldingMetadata | None:
+    def set_entry_fx(self, entry_id: int, rate: float, fx_date: str, pair: str) -> None:
+        """Store the purchase-date rate (base per 1 unit of the cost currency) for a holding."""
         with get_connection() as connection:
-            row = connection.execute(
-                "SELECT * FROM holding_metadata WHERE entry_id = ?",
-                (entry_id,),
-            ).fetchone()
-        if row is None:
-            return None
+            connection.execute(
+                """
+                UPDATE holding_metadata
+                SET entry_fx_rate = ?, entry_fx_date = ?, entry_fx_pair = ?
+                WHERE entry_id = ?
+                """,
+                (rate, fx_date, pair, entry_id),
+            )
+
+    @staticmethod
+    def _row_to_holding_metadata(row: Any) -> HoldingMetadata:
         return HoldingMetadata(
             entry_id=row["entry_id"],
             quantity=row["quantity"],
@@ -967,7 +979,18 @@ class AppRepository:
             regions=json.loads(row["regions_json"]),
             sectors=json.loads(row["sectors_json"]),
             themes=json.loads(row["themes_json"]),
+            entry_fx_rate=row["entry_fx_rate"],
+            entry_fx_date=row["entry_fx_date"],
+            entry_fx_pair=row["entry_fx_pair"],
         )
+
+    def get_holding_metadata(self, entry_id: int) -> HoldingMetadata | None:
+        with get_connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM holding_metadata WHERE entry_id = ?",
+                (entry_id,),
+            ).fetchone()
+        return None if row is None else self._row_to_holding_metadata(row)
 
     def get_all_holding_metadata(self, profile_id: str) -> dict[int, HoldingMetadata]:
         with get_connection() as connection:
@@ -980,19 +1003,8 @@ class AppRepository:
                 """,
                 (profile_id,),
             ).fetchall()
-        return {
-            row["entry_id"]: HoldingMetadata(
-                entry_id=row["entry_id"],
-                quantity=row["quantity"],
-                purchase_date=row["purchase_date"],
-                is_external=bool(row["is_external"]),
-                asset_type=row["asset_type"],
-                regions=json.loads(row["regions_json"]),
-                sectors=json.loads(row["sectors_json"]),
-                themes=json.loads(row["themes_json"]),
-            )
-            for row in rows
-        }
+        return {row["entry_id"]: self._row_to_holding_metadata(row) for row in rows}
+
 
     # ------------------------------------------------------------------
     # Asset price snapshots
@@ -1615,8 +1627,9 @@ class AppRepository:
                         """
                         INSERT INTO holding_metadata
                             (entry_id, quantity, purchase_date, is_external,
-                             asset_type, regions_json, sectors_json, themes_json)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                             asset_type, regions_json, sectors_json, themes_json,
+                             entry_fx_rate, entry_fx_date, entry_fx_pair)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(entry_id) DO NOTHING
                         """,
                         (
@@ -1628,6 +1641,10 @@ class AppRepository:
                             row.get("regions_json", "[]"),
                             row.get("sectors_json", "[]"),
                             row.get("themes_json", "[]"),
+                            # Older exports have no entry rate; the backfill fills it.
+                            row.get("entry_fx_rate"),
+                            row.get("entry_fx_date"),
+                            row.get("entry_fx_pair"),
                         ),
                     )
                     counts["holding_metadata"] += 1

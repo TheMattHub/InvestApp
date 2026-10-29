@@ -1,7 +1,8 @@
+import logging
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import lru_cache
 
 from investapp.catalog import load_catalog
@@ -14,7 +15,12 @@ from investapp.models import (
     PortfolioSummary,
 )
 from investapp.services.fx import FxService, normalize_currency
-from investapp.storage import AppRepository
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
+
+logger = logging.getLogger(__name__)
+
+# Entry rates fetched per backfill run; each is one Yahoo chart call.
+_ENTRY_FX_BATCH = 50
 
 
 @lru_cache(maxsize=1)
@@ -50,6 +56,24 @@ def _base_currency(profile_id: str, repo: AppRepository) -> str:
     """The profile's base currency; EUR when no profile is saved."""
     saved = repo.get_profile(profile_id)
     return (normalize_currency(saved[0].base_currency) if saved else None) or "EUR"
+
+
+def _fx_pair(currency: str, base: str) -> str:
+    return f"{currency}{base}=X"
+
+
+def _entry_day(h: EnrichedHolding) -> date | None:
+    """The day whose closing rate is the holding's entry rate.
+
+    The purchase date when set; otherwise the day it was added (today for a new holding, the
+    best known date for an old one). Future dates are clamped to today; unreadable -> None.
+    """
+    raw = h.purchase_date or h.added_at
+    try:
+        day = date.fromisoformat((raw or "")[:10])
+    except ValueError:
+        return None
+    return min(day, datetime.now(UTC).date())
 
 
 @dataclass
@@ -120,6 +144,9 @@ class PortfolioService:
                     quantity=meta.quantity,
                     purchase_date=meta.purchase_date,
                     is_external=meta.is_external,
+                    entry_fx_rate=meta.entry_fx_rate,
+                    entry_fx_date=meta.entry_fx_date,
+                    entry_fx_pair=meta.entry_fx_pair,
                     asset_type=asset_type,
                     regions=regions,
                     sectors=sectors,
@@ -129,6 +156,21 @@ class PortfolioService:
             )
         return enriched
 
+    @staticmethod
+    def _price_and_currencies(
+        h: EnrichedHolding, repo: AppRepository, base: str
+    ) -> tuple[float | None, str, str]:
+        """(latest price, value currency, cost currency), minor units already in major units."""
+        snapshot = repo.get_latest_price_snapshot(h.symbol)
+        price, snap_cur = (
+            _normalize_money(snapshot.price, snapshot.price_currency) if snapshot else (None, None)
+        )
+        snap_cur = normalize_currency(snap_cur)
+        # Manual/external entries often have no currency: assume the snapshot's, else base.
+        cost_cur = normalize_currency(h.price_currency) or snap_cur or base
+        value_cur = snap_cur or cost_cur
+        return price, value_cur, cost_cur
+
     def _convert_holdings(
         self,
         profile_id: str,
@@ -137,21 +179,16 @@ class PortfolioService:
         """Price every holding and convert it into the profile's base currency.
 
         Returns (base_currency, converted holdings, symbols excluded for lack of an FX rate).
-        Rates are fetched once for all currencies present; amounts in different currencies are
-        never summed, so a holding without a rate is excluded instead.
+        Value uses today's rate; cost uses the stored purchase-date rate, so P&L includes the
+        currency gain or loss. A holding with no valid entry rate yet falls back to today's
+        rate and is flagged cost_at_today_fx. Amounts in different currencies are never
+        summed, so a holding without any usable rate is excluded instead.
         """
         base = _base_currency(profile_id, repo)
         items: list[tuple[EnrichedHolding, float | None, str, str]] = []
         currencies: set[str] = set()
         for h in self.get_enriched_holdings(profile_id, repo):
-            snapshot = repo.get_latest_price_snapshot(h.symbol)
-            price, snap_cur = (
-                _normalize_money(snapshot.price, snapshot.price_currency) if snapshot else (None, None)
-            )
-            snap_cur = normalize_currency(snap_cur)
-            # Manual/external entries often have no currency: assume the snapshot's, else base.
-            cost_cur = normalize_currency(h.price_currency) or snap_cur or base
-            value_cur = snap_cur or cost_cur
+            price, value_cur, cost_cur = self._price_and_currencies(h, repo, base)
             currencies.update({cost_cur, value_cur})
             items.append((h, price, value_cur, cost_cur))
 
@@ -159,16 +196,61 @@ class PortfolioService:
         converted: list[_Converted] = []
         unconverted: list[str] = []
         for h, price, value_cur, cost_cur in items:
-            value_rate, cost_rate = rates.get(value_cur), rates.get(cost_cur)
+            value_rate = rates.get(value_cur)
             has_cost = bool(h.entry_price)
+            at_today_fx = False
+            if cost_cur == base:
+                cost_rate: float | None = 1.0
+            elif h.entry_fx_rate and h.entry_fx_pair == _fx_pair(cost_cur, base):
+                cost_rate = h.entry_fx_rate
+            else:
+                # No stored rate, or it was taken for another currency or base.
+                cost_rate = rates.get(cost_cur)
+                at_today_fx = has_cost
             if value_rate is None or (has_cost and cost_rate is None):
                 unconverted.append(h.symbol)
                 converted.append(_Converted(h, price, None, None, None))
                 continue
             cost = h.entry_price * h.quantity * cost_rate if has_cost else None
             value = price * h.quantity * value_rate if price is not None else None
-            converted.append(_Converted(h, price, value, cost, value_rate))
+            holding = h.model_copy(update={"cost_at_today_fx": True}) if at_today_fx else h
+            converted.append(_Converted(holding, price, value, cost, value_rate))
         return base, converted, unconverted
+
+    def fill_entry_fx_rates(
+        self,
+        profile_id: str,
+        repo: AppRepository,
+        *,
+        entry_ids: set[int] | None = None,
+        limit: int = _ENTRY_FX_BATCH,
+    ) -> int:
+        """Store the purchase-date rate for holdings that lack a valid one; returns how many.
+
+        Holdings in the base currency or without an entry price need none. Stops at the first
+        failure: rate_on has then started the FX cooldown, and the next run retries.
+        """
+        base = _base_currency(profile_id, repo)
+        fx = self._fx_factory(repo)
+        filled = 0
+        for h in self.get_enriched_holdings(profile_id, repo):
+            if filled >= limit:
+                break
+            if (entry_ids is not None and h.entry_id not in entry_ids) or not h.entry_price:
+                continue
+            _, _, cost_cur = self._price_and_currencies(h, repo, base)
+            pair = _fx_pair(cost_cur, base)
+            if cost_cur == base or (h.entry_fx_rate and h.entry_fx_pair == pair):
+                continue
+            day = _entry_day(h)
+            if day is None:
+                continue
+            rate = fx.rate_on(cost_cur, base, day)
+            if rate is None:
+                break
+            repo.set_entry_fx(h.entry_id, rate, day.isoformat(), pair)
+            filled += 1
+        return filled
 
     def get_portfolio_summary(
         self,
@@ -226,6 +308,7 @@ class PortfolioService:
             else 0.0
         )
 
+        at_today_fx = [h.symbol for h in enriched_with_prices if h.cost_at_today_fx]
         return PortfolioSummary(
             profile_id=profile_id,
             generated_at=generated_at,
@@ -239,6 +322,8 @@ class PortfolioService:
             price_data_coverage=price_data_coverage,
             base_currency=base,
             unconverted_symbols=unconverted,
+            cost_at_today_fx_count=len(at_today_fx),
+            cost_at_today_fx_symbols=at_today_fx,
         )
 
     def get_allocation_breakdown(
@@ -320,3 +405,22 @@ class PortfolioService:
             asset_type_weights=_weights(breakdown.by_asset_type),
             theme_weights=_weights(breakdown.by_theme),
         )
+
+
+def record_entry_fx(repo: AppRepository, entry_id: int, profile_id: str = DEFAULT_PROFILE_ID) -> None:
+    """Called after a holding is saved. Never raises: a save must not fail because FX is
+    unavailable; the holding then shows cost at today's rate until the backfill fills it."""
+    try:
+        PortfolioService().fill_entry_fx_rates(profile_id, repo, entry_ids={entry_id}, limit=1)
+    except Exception:
+        logger.warning("Entry FX rate for holding %s not stored; backfill will retry",
+                       entry_id, exc_info=True)
+
+
+def backfill_entry_fx(profile_id: str = DEFAULT_PROFILE_ID) -> int:
+    """Scheduler job: fill missing entry rates for existing holdings, one batch per run."""
+    try:
+        return PortfolioService().fill_entry_fx_rates(profile_id, AppRepository())
+    except Exception:
+        logger.warning("Entry FX backfill failed", exc_info=True)
+        return 0

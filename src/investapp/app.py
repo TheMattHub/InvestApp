@@ -27,6 +27,7 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
+from investapp.services import portfolio as portfolio_service
 from investapp.services import portfolio_assessment
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.fundamentals import FundamentalsService
@@ -210,6 +211,18 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         hour=8,
         minute=0,
         id="monthly_portfolio_assessment",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # Purchase-date FX rates the save path could not fetch. Once at start-up (in the scheduler's
+    # thread, so start-up is not blocked), then daily. Resolved at run time so tests can stub it.
+    scheduler.add_job(
+        lambda: portfolio_service.backfill_entry_fx(),
+        trigger="interval",
+        days=1,
+        next_run_time=datetime.now(timezone.utc),
+        id="backfill_entry_fx",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

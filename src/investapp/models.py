@@ -605,6 +605,10 @@ class HoldingMetadata(BaseModel):
     regions: list[str] = Field(default_factory=list)
     sectors: list[str] = Field(default_factory=list)
     themes: list[str] = Field(default_factory=list)
+    # Base per 1 unit of the cost currency on entry_fx_date, for the pair entry_fx_pair.
+    entry_fx_rate: float | None = None
+    entry_fx_date: str | None = None
+    entry_fx_pair: str | None = None
 
 
 class EnrichedHolding(BaseModel):
@@ -631,6 +635,11 @@ class EnrichedHolding(BaseModel):
     unrealized_pnl: float | None = None
     unrealized_pnl_pct: float | None = None
     fx_rate: float | None = None  # multiplier into the base currency
+    entry_fx_rate: float | None = None
+    entry_fx_date: str | None = None
+    entry_fx_pair: str | None = None
+    # True when the cost basis used today's rate because no purchase-date rate is stored yet.
+    cost_at_today_fx: bool = False
 
 
 class PortfolioSummary(BaseModel):
@@ -646,6 +655,9 @@ class PortfolioSummary(BaseModel):
     price_data_coverage: int
     base_currency: str = "EUR"
     unconverted_symbols: list[str] = Field(default_factory=list)
+    # Holdings whose cost basis fell back to today's rate (0 -> "at purchase-date rate").
+    cost_at_today_fx_count: int = 0
+    cost_at_today_fx_symbols: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

@@ -179,10 +179,14 @@ class YahooQuoteProvider:
         symbol: str,
         start_date: str,
         end_date: str,
+        *,
+        exchange_dates: bool = False,
     ) -> list[dict]:
         """Fetch daily OHLCV history for a symbol between start_date and end_date (ISO format).
 
         Returns a list of snapshot dicts compatible with AppRepository.bulk_save_price_snapshots.
+        exchange_dates labels each bar with its date in the exchange's time zone instead of UTC:
+        Yahoo FX bars start at midnight London time, i.e. 23:00 UTC the day before in summer.
         """
         import datetime as _dt
         from datetime import date
@@ -226,6 +230,14 @@ class YahooQuoteProvider:
             closes = result["indicators"]["quote"][0].get("close", [])
         except (KeyError, IndexError, TypeError):
             return []
+        bar_tz: _dt.tzinfo = _dt.UTC
+        if exchange_dates and meta.get("exchangeTimezoneName"):
+            from zoneinfo import ZoneInfo
+
+            try:
+                bar_tz = ZoneInfo(str(meta["exchangeTimezoneName"]))
+            except (KeyError, ValueError):
+                return []  # wrong dates are worse than none for the caller
 
         snapshots: list[dict] = []
         prev_close: float | None = None
@@ -233,7 +245,7 @@ class YahooQuoteProvider:
             if close is None:
                 continue
             try:
-                recorded_at = _dt.datetime.fromtimestamp(ts, tz=_dt.UTC).date().isoformat()
+                recorded_at = _dt.datetime.fromtimestamp(ts, tz=bar_tz).date().isoformat()
             except (OSError, ValueError):
                 continue
             change_pct = (close - prev_close) / prev_close * 100 if prev_close else None
