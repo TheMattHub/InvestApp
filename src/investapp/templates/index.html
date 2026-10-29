@@ -589,6 +589,7 @@
     input[type="text"],
     input[type="email"],
     input[type="number"],
+    input[type="search"],
     select,
     textarea {
       width: 100%;
@@ -607,6 +608,7 @@
     input[type="text"]:focus,
     input[type="email"]:focus,
     input[type="number"]:focus,
+    input[type="search"]:focus,
     select:focus,
     textarea:focus {
       border-color: var(--blue);
@@ -3575,6 +3577,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
   ═══════════════════════════════════════ -->
   <script>
     // ── Page navigation ──────────────────────
+    let _pageHistoryReady = false;
+    const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
     function showPage(target) {
       document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -3589,7 +3593,12 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       document.querySelectorAll('.more-row').forEach(b =>
         b.classList.toggle('active', b.dataset.tab === target));
       closeMoreSheet();
-      history.replaceState(null, '', '#' + target);
+      // Push an entry so back/forward walk through pages; the first call (page load)
+      // and hashchange-driven calls (hash already equal) must not add one.
+      if (location.hash !== '#' + target) {
+        history[_pageHistoryReady ? 'pushState' : 'replaceState'](null, '', '#' + target);
+      }
+      _pageHistoryReady = true;
       setTimeout(initAnimations, 30);
       if (target === 'news') initNewsPage();
       if (target === 'portfolio') initPortfolioPage();
@@ -4505,6 +4514,12 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const unconvNote = unconv.length
         ? `<div class="text-xs text-muted" style="margin-top:8px;">No exchange rate for ${unconv.map(_esc).join(', ')} — excluded from totals.</div>`
         : '';
+      // Cost is converted at the purchase-date rate when one is known; holdings without
+      // an entry rate fall back to today's rate, so say which case applies.
+      const fxN = summary.cost_at_today_fx_count || 0;
+      const fxLabel = fxN === 0 ? 'at purchase-date rate'
+        : `partly at today's rate (${fxN} holding${fxN === 1 ? '' : 's'})`;
+      const fxTitle = fxN ? ` title="${_esc((summary.cost_at_today_fx_symbols || []).join(', '))}"` : '';
       document.getElementById('portfolio-kpis').innerHTML =
         `<div class="kpi-card"><span class="kpi-icon">💰</span>
           <div class="kpi-label">Current Value</div>
@@ -4513,7 +4528,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         <div class="kpi-card"><span class="kpi-icon">🧾</span>
           <div class="kpi-label">Cost Basis</div>
           <div class="kpi-value">${_fmt(summary.total_cost_basis)} ${cur}</div>
-          <div class="kpi-sub">Total invested, at today's exchange rate</div></div>
+          <div class="kpi-sub"${fxTitle}>Total invested, ${fxLabel}</div></div>
         <div class="kpi-card"><span class="kpi-icon">📈</span>
           <div class="kpi-label">Unrealized P&amp;L</div>
           <div class="kpi-value" style="color:${pnlColor};">${pnl>=0?'▲':'▼'} ${_fmt(Math.abs(pnl))} ${cur}</div>
@@ -4576,6 +4591,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         <div class="row gap-6" style="margin-top:6px;flex-wrap:wrap;align-items:center;">
           <span style="font-size:0.8rem;color:${pnlColor};font-weight:600;">${pnlStr}</span>
           ${h.entry_price != null ? `<span class="text-xs text-muted">avg ${Number(h.entry_price).toFixed(2)} ${_esc(h.price_currency||'')}</span>` : ''}
+          ${h.cost_at_today_fx ? '<span class="text-xs text-muted" title="No purchase-date exchange rate: cost converted at today\'s rate">cost at today\'s rate</span>' : ''}
         </div>
       </div>`;
     }
@@ -5042,9 +5058,15 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       showPage('dashboard');
       {% else %}
       const h = location.hash.replace('#', '');
-      const valid = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
-      showPage(valid.includes(h) ? h : 'dashboard');
+      showPage(_VALID_PAGES.includes(h) ? h : 'dashboard');
       {% endif %}
+    });
+
+    // Back/forward and hash links. showPage leaves the hash alone when it already
+    // matches, so this cannot loop.
+    window.addEventListener('hashchange', () => {
+      const h = location.hash.replace('#', '');
+      if (_VALID_PAGES.includes(h)) showPage(h);
     });
 
     // ── News page ─────────────────────────────────────────
@@ -5259,6 +5281,33 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
     // Caps are fractions in the API, percentages on screen.
     function _capPct(v) { return v == null ? 'no cap' : (Number(v) * 100).toFixed(1).replace(/\.0$/, '') + '%'; }
     function _capName(k) { return String(k || '').replace(/_/g, ' '); }
+    // Label overrides are flat keys like "region:Europe"; the label is catalog text.
+    function _capLabel(k) {
+      const s = String(k || ''), i = s.indexOf(':');
+      if (i < 0) return _capName(s);
+      const dim = s.slice(0, i);
+      return dim.charAt(0).toUpperCase() + dim.slice(1) + ' · ' + s.slice(i + 1);
+    }
+    function renderCapOverrides(current) {
+      const groups = [['region', 'Region'], ['sector', 'Sector']];
+      const keys = Object.keys(current || {}).filter(k => k.indexOf(':') > 0);
+      if (!keys.length) return '';
+      const html = groups.map(([dim, title]) => {
+        const items = keys.filter(k => k.slice(0, k.indexOf(':')) === dim).map(k =>
+          `<li>${_esc(k.slice(k.indexOf(':') + 1))}: ${_esc(_capPct(current[k]))}
+            <button class="btn btn-ghost btn-sm" data-override-key="${_esc(k)}" onclick="removeCapOverride(this.dataset.overrideKey)">Remove</button></li>`).join('');
+        return items ? `<div class="text-xs text-muted" style="margin-top:6px;">${title} overrides</div><ul class="text-sm" style="margin:2px 0 0 18px;">${items}</ul>` : '';
+      }).join('');
+      return `<div style="margin-top:14px;"><strong class="text-sm">Label overrides</strong>${html}</div>`;
+    }
+    async function removeCapOverride(key) {
+      try {
+        const r = await fetch('/api/ai/caps/override/' + encodeURIComponent(key), { method: 'DELETE' });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); _capsMsg(j.detail || 'Could not remove', true); return; }
+        _capsMsg('');
+        loadCaps();
+      } catch (e) { _capsMsg(e.message, true); }
+    }
     function _capsMsg(text, isErr) {
       const el = document.getElementById('caps-msg');
       el.textContent = text || '';
@@ -5271,21 +5320,22 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         const r = await fetch('/api/ai/caps');
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const c = await r.json();
-        const keys = Object.keys(c.current || {});
+        const keys = Object.keys(c.current || {}).filter(k => k.indexOf(':') < 0);
         const rows = keys.map(k => `<tr><td>${_esc(_capName(k))}</td><td>${_esc(_capPct(c.current[k]))}</td>
           <td>${c.outer && c.outer[k] != null
             ? `<input type="number" step="0.5" min="0.5" max="100" data-outer-key="${_esc(k)}" value="${_esc((Number(c.outer[k]) * 100).toFixed(1).replace(/\.0$/, ''))}" style="width:80px;" /> %`
             : '<span class="text-muted">none</span>'}</td></tr>`).join('');
-        const pending = (c.pending || []).map(p => `<li>${_esc(_capName(p.cap_key))}: ${_esc(_capPct(p.old_value))} → ${_esc(_capPct(p.new_value))}
+        const pending = (c.pending || []).map(p => `<li>${_esc(_capLabel(p.cap_key))}: ${_esc(_capPct(p.old_value))} → ${_esc(_capPct(p.new_value))}
           <div class="text-xs text-muted">${_esc(p.reason)}</div>
           <button class="btn btn-primary btn-sm" onclick="decideCap(${Number(p.change_id)}, 'approve')">Approve</button>
           <button class="btn btn-ghost btn-sm" onclick="decideCap(${Number(p.change_id)}, 'reject')">Reject</button></li>`).join('');
         const hist = (c.history || []).map(h => `<tr><td class="text-xs">${_esc((h.created_at || '').slice(0, 10))}</td>
-          <td class="text-xs">${_esc(_capName(h.cap_key))}</td>
+          <td class="text-xs">${_esc(_capLabel(h.cap_key))}</td>
           <td class="text-xs">${_esc(_capPct(h.old_value))} → ${_esc(_capPct(h.new_value))}</td>
           <td class="text-xs">${_esc(h.status)} · ${_esc(h.source)}</td><td class="text-xs text-muted">${_esc(h.reason)}</td></tr>`).join('');
         body.innerHTML = `<table class="text-sm" style="width:100%;"><thead><tr><th align="left">Cap</th><th align="left">Current</th><th align="left">Outer bound (yours)</th></tr></thead><tbody>${rows}</tbody></table>
           <button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="saveOuterCaps()">Save outer bounds</button>
+          ${renderCapOverrides(c.current)}
           <div style="margin-top:14px;"><strong class="text-sm">Pending loosenings</strong>
             ${pending ? `<ul class="text-sm" style="margin:4px 0 0 18px;">${pending}</ul>` : '<div class="text-xs text-muted">No pending changes.</div>'}</div>
           <div style="margin-top:14px;"><strong class="text-sm">Recent changes</strong>
