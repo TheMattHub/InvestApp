@@ -37,3 +37,15 @@ IDs are stable. Prefixes: `A` = Phase A review findings, `B` = Phase B plan find
   - Docker installs the AI extra.
   - Open: the Clear button's behaviour has no test (served-page check only).
 - Wave 2 started: Phase B Task 1 (privacy allow-lists) ∥ Task 2 (decision log, analyst interface).
+- Wave 2 done (b266009, daf9f88).
+  - Prompts are built from fail-closed allow-lists in `ai_payload` (`profile_view`, `snapshot_view`, `weights_view`).
+  - The backstop matches small numbers only near a held symbol or unit word.
+  - `ai_decisions` log added; benchmarks are CSPX.L, EXSA.DE, EIMI.L and SWDA.L.
+- Security review fix (70dea67): the privacy guard compares magnitudes, so a negative P&L is caught. It keeps raw pence values and watchlist quantities.
+- Wave 3 done (tests 386):
+  - Task 3 personas (filings-keyed cache) and Task 4 look-through + blend (cache_keyed rows, no duplicate inserts).
+  - Task 9 market context, and Task 6 caps + sizing (c1b2b09).
+  - Ruling: the sizing total P = holdings + deployable cash, because a purchase converts cash and leaves P unchanged. The holdings-only formula blocked every first stock buy. Cost if wrong: weights are shown relative to a portfolio that includes uninvested budget.
+  - Ruling: asset-class and style tags (fixed-income and its sub-classes, money-market, dividend, factors, esg) are not sectors. Such ETFs are broad unless they carry a real sector tag. Cost if wrong: a style ETF could exceed 15% unchecked.
+  - Open: personas call the private `AiClient._model_for`; add a public `model_for` in Task 7.
+- Wave 4 started: Task 5 (runner, segments, weekly job) ∥ Task 10 (cap proposals and approval).
