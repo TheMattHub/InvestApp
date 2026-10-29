@@ -278,6 +278,24 @@ class BlendedView(BaseModel):
     data_gaps: list[str] = Field(default_factory=list)
 
 
+class Segment(BaseModel):
+    """A slice of the market, same values as the Markets Explorer filters. All None = everything."""
+    asset_type: str | None = None
+    sector: str | None = None
+    region: str | None = None
+    index: str | None = None
+
+
+class AnalysisRunReport(BaseModel):
+    symbols: int
+    analysed: int  # symbols that ended with a rating
+    cache_hits: int  # persona views served from the decision log (no AI call)
+    abstained: int  # symbols that ended without a rating
+    cost_usd: float
+    status: Literal["done", "stopped_budget", "not_configured", "error"]
+    message: str = ""
+
+
 class SizingSuggestion(BaseModel):
     symbol: str
     action: Literal["buy", "trim", "hold", "none"]

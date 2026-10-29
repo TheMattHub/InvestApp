@@ -26,6 +26,7 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
+from investapp.services.analysis import runner as analysis_runner
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.scout import AlphaVantageScoutService
@@ -172,6 +173,20 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
             coalesce=True,
             replace_existing=True,
         )
+    # After refresh_fundamentals (07:30). Always registered: the job itself skips when AI is
+    # not configured or another AI job holds the slot. Resolved by attribute at run time so
+    # tests can replace it.
+    scheduler.add_job(
+        lambda: analysis_runner.run_weekly_job(),
+        trigger="cron",
+        day_of_week="sun",
+        hour=8,
+        minute=30,
+        id="weekly_ai_analysis",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     return scheduler
 
 
