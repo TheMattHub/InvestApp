@@ -146,6 +146,17 @@ def test_portfolio_summary_and_allocation_empty_then_with_holding(client: TestCl
     assert any(b["label"] == "etf" for b in allocation["by_asset_type"])
 
 
+def test_portfolio_summary_reports_base_currency(client: TestClient) -> None:
+    """Contract the Portfolio page relies on to label totals and warn about excluded holdings."""
+    summary = client.get("/api/portfolio/summary").json()
+    assert summary["base_currency"] == "EUR"
+    assert summary["unconverted_symbols"] == []
+
+    allocation = client.get("/api/portfolio/allocation").json()
+    assert allocation["base_currency"] == "EUR"
+    assert allocation["unconverted_symbols"] == []
+
+
 # ---------------------------------------------------------------------------
 # Config API
 # ---------------------------------------------------------------------------

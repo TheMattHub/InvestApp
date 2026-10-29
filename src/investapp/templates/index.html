@@ -4178,18 +4178,23 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const pnl    = summary.total_unrealized_pnl    || 0;
       const pnlPct = summary.total_unrealized_pnl_pct || 0;
       const pnlColor = pnl >= 0 ? 'var(--green)' : 'var(--red)';
+      const cur = _esc(summary.base_currency || '');
+      const unconv = summary.unconverted_symbols || [];
+      const unconvNote = unconv.length
+        ? `<div class="text-xs text-muted" style="margin-top:8px;">No exchange rate for ${unconv.map(_esc).join(', ')} — excluded from totals.</div>`
+        : '';
       document.getElementById('portfolio-kpis').innerHTML =
         `<div class="kpi-card"><span class="kpi-icon">💰</span>
           <div class="kpi-label">Current Value</div>
-          <div class="kpi-value" style="color:var(--blue);">${_fmt(summary.total_current_value)}</div>
+          <div class="kpi-value" style="color:var(--blue);">${_fmt(summary.total_current_value)} ${cur}</div>
           <div class="kpi-sub">${summary.holdings_with_quantity || 0} holdings</div></div>
         <div class="kpi-card"><span class="kpi-icon">🧾</span>
           <div class="kpi-label">Cost Basis</div>
-          <div class="kpi-value">${_fmt(summary.total_cost_basis)}</div>
+          <div class="kpi-value">${_fmt(summary.total_cost_basis)} ${cur}</div>
           <div class="kpi-sub">Total invested</div></div>
         <div class="kpi-card"><span class="kpi-icon">📈</span>
           <div class="kpi-label">Unrealized P&amp;L</div>
-          <div class="kpi-value" style="color:${pnlColor};">${pnl>=0?'▲':'▼'} ${_fmt(Math.abs(pnl))}</div>
+          <div class="kpi-value" style="color:${pnlColor};">${pnl>=0?'▲':'▼'} ${_fmt(Math.abs(pnl))} ${cur}</div>
           <div class="kpi-sub">${(pnl>=0?'+':'')+pnlPct.toFixed(2)}%</div></div>
         <div class="kpi-card"><span class="kpi-icon">🗂</span>
           <div class="kpi-label">Price Coverage</div>
@@ -4198,25 +4203,25 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
       const holdings = summary.holdings || [];
       if (holdings.length === 0) {
-        document.getElementById('portfolio-holdings').innerHTML =
+        document.getElementById('portfolio-holdings').innerHTML = unconvNote +
           '<div class="empty-state"><div class="empty-state-icon">💼</div>' +
           '<div class="empty-state-title">No holdings yet</div>' +
           '<div class="empty-state-sub">Add your first position using the form below.</div></div>';
       } else {
-        document.getElementById('portfolio-holdings').innerHTML =
-          '<div class="stack">' + holdings.map(renderHoldingCard).join('') + '</div>';
+        document.getElementById('portfolio-holdings').innerHTML = unconvNote +
+          '<div class="stack">' + holdings.map(h => renderHoldingCard(h, cur)).join('') + '</div>';
       }
 
       renderAllocation(allocation);
       setTimeout(initAnimations, 30);
     }
 
-    function renderHoldingCard(h) {
+    function renderHoldingCard(h, cur) {
       const pnl = h.unrealized_pnl;
       const pnlPct = h.unrealized_pnl_pct;
       const pnlColor = pnl == null ? 'var(--muted)' : pnl >= 0 ? 'var(--green)' : 'var(--red)';
       const pnlStr = pnl == null ? '—'
-        : (pnl >= 0 ? '▲ +' : '▼ ') + _fmt(Math.abs(pnl))
+        : (pnl >= 0 ? '▲ +' : '▼ ') + _fmt(Math.abs(pnl)) + ' ' + cur
           + (pnlPct != null ? ' (' + (pnlPct >= 0 ? '+' : '') + pnlPct.toFixed(2) + '%)' : '');
       const rl = h.risk_level || '';
       const riskPill = rl ? `<span class="pill risk-${_esc(rl)}">${_esc(rl)}</span>` : '';
@@ -4238,7 +4243,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           </div>
           <div style="text-align:right;white-space:nowrap;flex-shrink:0;">
             <div style="font-size:1rem;font-weight:700;color:var(--text);">
-              ${h.current_value != null ? _fmt(h.current_value) : '—'}
+              ${h.current_value != null ? _fmt(h.current_value) + ' ' + cur : '—'}
             </div>
             <div class="text-xs text-muted">${h.quantity} units</div>
           </div>
@@ -4268,6 +4273,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
               <div class="alloc-label">${_esc(s.label)}</div>
               <div class="alloc-track"><div class="alloc-fill" style="width:${pct}%;"></div></div>
               <div class="alloc-pct">${pct}%</div>
+              <div class="text-xs text-muted" style="white-space:nowrap;">${_fmt(s.market_value)} ${_esc(allocation.base_currency || '')}</div>
             </div>`;
           }).join('') + '</div>';
       }).join('');
