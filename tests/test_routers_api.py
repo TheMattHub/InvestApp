@@ -258,7 +258,10 @@ def test_health_returns_ok(client: TestClient) -> None:
 # Config secret masking
 # ---------------------------------------------------------------------------
 
-_SECRET_KEYS = ["anthropic_api_key", "smtp_password", "telegram_bot_token", "github_token"]
+_SECRET_KEYS = [
+    "anthropic_api_key", "smtp_password", "telegram_bot_token", "github_token",
+    "alpha_vantage_key", "twelve_data_key",
+]
 
 
 def test_get_config_masks_secrets(client: TestClient) -> None:

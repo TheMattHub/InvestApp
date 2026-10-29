@@ -3339,7 +3339,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         </div>
 
         <div>
-          <button id="cfg-save-btn"class="btn btn-primary" style="min-width:160px;">Save settings</button>
+          <button id="cfg-save-btn" class="btn btn-primary" style="min-width:160px;">Save settings</button>
         </div>
 
       </div>
@@ -4464,7 +4464,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       // stays empty (placeholder text "set"), and saving it blank re-sends the placeholder, which
       // the server ignores, so the stored secret survives.
       const SECRET_PLACEHOLDER = '__set__';
-      const secretKeys = ['telegram_bot_token', 'github_token', 'smtp_password', 'anthropic_api_key'];
+      const secretKeys = ['telegram_bot_token', 'github_token', 'smtp_password', 'anthropic_api_key',
+                          'alpha_vantage_key', 'twelve_data_key'];
       const secretIsSet = {};
       const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
       const banner  = document.getElementById('config-save-banner');
