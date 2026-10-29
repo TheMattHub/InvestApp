@@ -261,6 +261,11 @@ _SCHEMA_STATEMENTS: list[str] = [
     )""",
     """CREATE INDEX IF NOT EXISTS idx_memberships_index
         ON asset_index_memberships(index_code)""",
+    """CREATE TABLE IF NOT EXISTS fx_rates (
+        pair TEXT PRIMARY KEY,
+        rate REAL NOT NULL,
+        fetched_at TEXT NOT NULL
+    )""",
 ]
 
 
@@ -2045,6 +2050,31 @@ class AppRepository:
                 ).fetchone()
                 result.append({"region": region, "count": int(row["n"])})
         return result
+
+    def upsert_fx_rates(self, rates: dict[str, float]) -> None:
+        """Store FX rates keyed by Yahoo pair symbol (e.g. "USDEUR=X")."""
+        if not rates:
+            return
+        fetched_at = _utc_now()
+        with get_connection() as conn:
+            conn.executemany(
+                """INSERT INTO fx_rates (pair, rate, fetched_at) VALUES (?, ?, ?)
+                   ON CONFLICT(pair) DO UPDATE SET
+                       rate = excluded.rate, fetched_at = excluded.fetched_at""",
+                [(pair, rate, fetched_at) for pair, rate in rates.items()],
+            )
+
+    def get_fx_rates(self, pairs: list[str]) -> dict[str, tuple[float, str]]:
+        """Return {pair: (rate, fetched_at ISO)} for the pairs that are stored."""
+        if not pairs:
+            return {}
+        placeholders = ",".join("?" * len(pairs))
+        with get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT pair, rate, fetched_at FROM fx_rates WHERE pair IN ({placeholders})",
+                pairs,
+            ).fetchall()
+        return {row["pair"]: (row["rate"], row["fetched_at"]) for row in rows}
 
     def get_symbol_tiers(self, symbols: list[str]) -> dict[str, str | None]:
         """Return {symbol: tier} for the given symbols.

@@ -65,7 +65,9 @@ def _fast_test_defaults(request, monkeypatch):
 
     monkeypatch.setenv("INVESTAPP_MARKET_PROVIDER", "demo")
     monkeypatch.setenv("INVESTAPP_BACKFILL_ENABLED", "0")
+    from investapp.services import fx as _fx
     from investapp.services import macro as _macro
     from investapp.services import news as _news
     monkeypatch.setattr(_macro.MacroService, "get_context", lambda self: [])
     monkeypatch.setattr(_news.NewsService, "fetch_all", lambda self, symbols: [])
+    monkeypatch.setattr(_fx.FxService, "_fetch_rates", lambda self, pairs: {})
