@@ -27,7 +27,7 @@ _shared_provider: QuoteProvider | None = None
 
 
 def normalize_currency(code: str | None) -> str | None:
-    """Uppercase an ISO code; empty/None -> None. Pence (GBp/GBX) is handled
+    """Uppercase an ISO code; empty/None -> None. Minor units (GBp, GBX, ZAc, ILA) are handled
     earlier by portfolio._normalize_money."""
     code = (code or "").strip().upper()
     return code or None

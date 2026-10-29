@@ -33,15 +33,16 @@ def _utc_now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
-# Yahoo quotes LSE-listed securities in pence (currency "GBp"/"GBX"), not pounds. Portfolio
-# math sums prices across holdings as if they were all in the same major unit, so a pence
-# price left unconverted inflates cost basis / value / P&L for that holding by 100x.
-_PENCE_CURRENCIES = {"GBp", "GBX"}
+# Yahoo quotes some exchanges in a minor unit (LSE pence "GBp"/"GBX", JSE cents "ZAc", TASE
+# agorot "ILA"). Portfolio math sums prices across holdings as if they were all in the same
+# major unit, so a minor-unit price left unconverted inflates cost basis / value / P&L for that
+# holding by 100x. Keys are case-sensitive on purpose: "ZAc" is cents, "ZAC" is not a currency.
+_MINOR_UNIT_CURRENCIES = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
 
 
 def _normalize_money(price: float | None, currency: str | None) -> tuple[float | None, str | None]:
-    if price is not None and currency in _PENCE_CURRENCIES:
-        return price / 100, "GBP"
+    if price is not None and currency in _MINOR_UNIT_CURRENCIES:
+        return price / 100, _MINOR_UNIT_CURRENCIES[currency]
     return price, currency
 
 

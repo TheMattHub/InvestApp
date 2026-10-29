@@ -4251,7 +4251,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         <div class="kpi-card"><span class="kpi-icon">🧾</span>
           <div class="kpi-label">Cost Basis</div>
           <div class="kpi-value">${_fmt(summary.total_cost_basis)} ${cur}</div>
-          <div class="kpi-sub">Total invested</div></div>
+          <div class="kpi-sub">Total invested, at today's exchange rate</div></div>
         <div class="kpi-card"><span class="kpi-icon">📈</span>
           <div class="kpi-label">Unrealized P&amp;L</div>
           <div class="kpi-value" style="color:${pnlColor};">${pnl>=0?'▲':'▼'} ${_fmt(Math.abs(pnl))} ${cur}</div>

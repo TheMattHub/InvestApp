@@ -247,3 +247,13 @@ def test_empty_entry_currency_uses_snapshot_currency(repo: AppRepository) -> Non
     summary = _fx_service({"USD": 0.5}).get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
     assert summary.total_cost_basis == pytest.approx(400.0)
     assert summary.total_current_value == pytest.approx(500.0)
+
+
+@pytest.mark.parametrize("minor,major", [("GBX", "GBP"), ("ZAc", "ZAR"), ("ILA", "ILS")])
+def test_minor_unit_currencies_become_major_units(repo: AppRepository, minor: str, major: str) -> None:
+    from investapp.services.portfolio import _normalize_money
+
+    assert _normalize_money(1000.0, minor) == (10.0, major)
+    _add_priced(repo, "XYZ", minor, 1000.0, 1.0)
+    summary = _fx_service({major: 0.5}).get_portfolio_summary(DEFAULT_PROFILE_ID, repo)
+    assert summary.holdings[0].current_value == pytest.approx(5.0)
