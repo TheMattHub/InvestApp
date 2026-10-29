@@ -20,6 +20,12 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
+| R2-1 | open (fix round) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
+| R2-2 | open (fix round) | Expired batch releases its reservation with zero usage although billed |
+| R2-3 | open (fix round) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |
+| R2-4 | open (fix round) | ETF thesis re-asked weekly with unchanged inputs (7-day re-insert) |
+| R2-5 | open (fix round) | Paid batch replies lost if writing rows fails after close; log batch_id |
+| R2-6 | open (fix round) | Folded cards stuck closed after widening from phone to desktop |
 | U1-1 | open (U2) | Grid columns `1fr` = `minmax(auto,1fr)` stretch on wide items: markets 506, data 467, news 416, segment report 620 px at 360 |
 | U1-2 | open (U2) | Profile `.grid-2-narrow` inline `1fr 300px` beats the media query (618 px) |
 | U1-3 | open (U2) | Markets filter bar 1004 px tall on a phone, sticky; covers the screen until scroll >240 |
@@ -100,4 +106,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - U2 done (b6b8225): phone layout at ≤640 px with bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet), `minmax(0,1fr)` grids, folded filter bar, 20-row board with Show more (phone only), 40 px targets, 16 px inputs, full-screen modals, reserved progress lines. U1-1..U1-10 closed (641–960 px keeps the icon rail). No horizontal scroll on 10 pages + 2 modals at 360/390/430; 1920 unchanged. Fixed: hidden toast swallowed taps. New: U2-1 white search input, U2-2 no hashchange routing, U2-3 tablet rail unlabelled.
 - Full suite after wave 2: 497 passed, 5 deselected.
 - Wave 3 started: UI wiring (D4 KPI label, D3 overrides in caps panel, U2-1, U2-2).
+- Wave 3 done (57d2dd2): cost KPI label follows `cost_at_today_fx_count`; cap overrides listed with Remove; dark search input (U2-1); `showPage` pushes history + `hashchange` listener (U2-2). Tests 498.
+- Wave end: coordinator browser pass on a DB copy (360 px: no sideways scroll on 10 pages, tab bar shown; 1920 px: sidebar 224 px, tab bar hidden) — clean. Opus review "ready after fixes": R2-1..R2-6; D4 tooltip escaping and D1 SDK call shapes checked OK. One fix round dispatched.
 - Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).
