@@ -2,8 +2,8 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: AI tier Phases A and B built (431 tests before the wave-end fix
-  round). The wave-end review verdict was "ready after fixes", and that fix round is in progress.
+- Branch `feature/ai-tier`: AI tier Phases A and B built (448 tests after the wave-end fix
+  round). Wave-end review "ready after fixes"; all findings fixed and re-reviewed.
 - Next: re-review the fix round, then the user decides merge/push. Phase C (TradingAgents deep
   dive, scorecard) gets its own plan.
 
@@ -16,17 +16,17 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | ID | Status | Summary |
 |---|---|---|
 | P7-1 | fixed (be6a8bb) | Persona cache key ignored the symbol; identical filings shared a cache entry |
-| C1 | fix round | Portfolio "Price coverage" KPI shows a count with a % sign |
-| C2 | fix round | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
-| C3 | fix round | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
+| C1 | fixed (d76a9c0..69bfb63) | Portfolio "Price coverage" KPI shows a count with a % sign |
+| C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
+| C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | open (likely pre-existing) | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
-| R1 | fix round | Segment report never suggests buys for assets not held (catalog has no prices) |
-| R2 | fix round | Blend/look-through dedupe on any historical key: stale views, A→B→A wrong |
-| R3 | fix round | Assessment targets and amounts use different bases (holdings vs holdings + deployable) |
-| R4 | fix round | Estimate raises 500 on an unpriced model name |
-| R5 | fix round | Raw counts in the market context can trip the privacy backstop |
-| R6–R8 | fix round | Dead B8 loop; listed duplications; privacy set rebuilt on every call |
-| R9 | fix round | Weekly/monthly jobs don't set the shared job outcome or progress |
+| R1 | fixed (d76a9c0..69bfb63) | Segment report never suggests buys for assets not held (catalog has no prices) |
+| R2 | fixed (d76a9c0..69bfb63) | Blend/look-through dedupe on any historical key: stale views, A→B→A wrong |
+| R3 | fixed (d76a9c0..69bfb63) | Assessment targets and amounts use different bases (holdings vs holdings + deployable) |
+| R4 | fixed (d76a9c0..69bfb63) | Estimate raises 500 on an unpriced model name |
+| R5 | fixed (d76a9c0..69bfb63) | Raw counts in the market context can trip the privacy backstop |
+| R6–R8 | fixed (d76a9c0..69bfb63) | Dead B8 loop; listed duplications; privacy set rebuilt on every call |
+| R9 | fixed (d76a9c0..69bfb63) | Weekly/monthly jobs don't set the shared job outcome or progress |
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
@@ -74,3 +74,4 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   - Browser pass on a seeded copy of the DB (C1–C4).
   - Opus review: R1–R10, "ready after fixes".
   - One fix round dispatched (R1–R9, C1–C3).
+- Wave-end fix round done (d76a9c0..69bfb63, tests 448); scoped re-review: all addressed.
