@@ -642,3 +642,9 @@ def test_assessment_progress_visible_via_jobs_current(client, assess) -> None:
     latest = client.get("/api/ai/assessment/latest").json()["assessment"]
     assert latest["assessment_id"] == end["result"]["assessment_id"]
     assert latest["cap_changes"][0]["status"] == "applied"
+
+
+def test_portfolio_page_has_assessment_card_and_caps_panel(client: TestClient) -> None:
+    html = client.get("/").text
+    assert 'id="assessment-card"' in html
+    assert 'id="caps-panel"' in html
