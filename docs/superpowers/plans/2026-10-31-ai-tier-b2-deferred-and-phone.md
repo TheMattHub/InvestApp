@@ -129,6 +129,21 @@
   - tabular digits on KPIs
 - Tests: a Playwright check (marked `integration` or `ui`, not in the fast set) that asserts no horizontal scroll at 360/390/430 on each page. Plus served-page tests for the viewport meta and breakpoints.
 
+### Overhaul gate (user, 2026-10-29)
+
+- A full UI/UX overhaul may come later. If U1 shows that phone fixes need very large changes (rewriting most of `index.html`, a new layout system), stop and propose the overhaul as its own plan instead of patching.
+- U2 fixes stay compatible with that: CSS tokens and breakpoints, no new framework.
+
+## U3 — Use the app from the phone without a computer on (user, 2026-10-29)
+
+- Today the app runs on the desktop/laptop; the phone can only reach it while that machine is on. The user wants the phone to be enough.
+- That needs an always-on host plus private, authenticated access. Options to present (with cost and effort) before building:
+  - a small always-on box at home (mini PC / Raspberry Pi) running the existing Docker image, reached through a private network such as Tailscale (no public port)
+  - a small cloud VM or container host with the same image, behind HTTPS and a login
+- Whatever the host: login required (the roadmap's "authentication" item moves earlier), HTTPS, secrets in env not in the DB dump, the database backed up, scheduled jobs keep running there.
+- Phone side: a web-app manifest and icon so the page installs to the home screen (PWA); no native app.
+- Decision needed from the user (host option) after U2; U3 gets its own short plan.
+
 ## Waves
 
 1. D1 ∥ D2 (worktrees) ∥ U1 (read-only).
