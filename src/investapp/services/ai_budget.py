@@ -17,9 +17,6 @@ _CACHE_READ_FACTOR = 0.1
 _CACHE_WRITE_FACTOR = 1.25
 _BATCH_FACTOR = 0.5
 
-_DEFAULT_MONTHLY_BUDGET = 90.0
-
-
 class BudgetExceeded(Exception):
     pass
 
@@ -50,6 +47,20 @@ def cost_usd(
     return total * _BATCH_FACTOR if batch else total
 
 
+def worst_case_cost_usd(
+    input_tokens: int, output_tokens: int, cache_read_tokens: int = 0, cache_write_tokens: int = 0
+) -> float:
+    """Cost at the highest known input and output prices, for usage on a model with no price."""
+    in_price = max(p[0] for p in PRICES_PER_MTOK.values())
+    out_price = max(p[1] for p in PRICES_PER_MTOK.values())
+    return (
+        input_tokens * in_price
+        + output_tokens * out_price
+        + cache_read_tokens * in_price * _CACHE_READ_FACTOR
+        + cache_write_tokens * in_price * _CACHE_WRITE_FACTOR
+    ) / 1_000_000
+
+
 # Reservations are process-wide on purpose: two AiBudget instances (or threads) in one process
 # must not both spend the last dollars. reservation_id -> (tier, amount_usd).
 _lock = threading.Lock()
@@ -61,24 +72,13 @@ def _month_start_iso() -> str:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
 
 
-def _parse_float(raw: str, default: float, low: float = 0.0, high: float | None = None) -> float:
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return default
-    if value != value or value in (float("inf"), float("-inf")):  # NaN / inf
-        return default
-    value = max(low, value)
-    return min(value, high) if high is not None else value
-
-
 class AiBudget:
     def __init__(self, repo: AppRepository, settings: AppSettingsService) -> None:
         self._repo = repo
         self._settings = settings
 
     def monthly_cap(self) -> float:
-        return _parse_float(self._settings.get("ai_monthly_budget_usd"), _DEFAULT_MONTHLY_BUDGET)
+        return max(0.0, self._settings.get_float("ai_monthly_budget_usd"))
 
     @staticmethod
     def _check_tier(tier: int) -> None:
@@ -89,7 +89,7 @@ class AiBudget:
 
     def tier_cap(self, tier: int) -> float:
         self._check_tier(tier)
-        share = _parse_float(self._settings.get("ai_tier3_share_pct"), 0.0, 0.0, 100.0) / 100
+        share = min(100.0, max(0.0, self._settings.get_float("ai_tier3_share_pct"))) / 100
         tier3 = self.monthly_cap() * share
         return tier3 if tier == 3 else self.monthly_cap() - tier3
 

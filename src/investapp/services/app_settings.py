@@ -1,3 +1,4 @@
+import math
 import os
 
 from investapp.storage import AppRepository
@@ -62,6 +63,20 @@ class AppSettingsService:
             if env_value is not None:
                 return env_value
         return default
+
+    def get_bool(self, key: str) -> bool:
+        return self.get(key).strip().lower() in ("1", "true", "yes", "on")
+
+    def get_float(self, key: str, default: float | None = None) -> float:
+        """The setting as a finite float. Unparseable, NaN or infinite values fall back to
+        `default`, which itself defaults to the key's built-in default (so it lives only in _KEY_MAP)."""
+        if default is None:
+            default = float(_KEY_MAP[key][1])
+        try:
+            value = float(self.get(key))
+        except (TypeError, ValueError):
+            return default
+        return value if math.isfinite(value) else default
 
     def get_all(self) -> dict[str, str]:
         db_values = self._repo.get_all_settings()

@@ -32,7 +32,7 @@ def ai_status() -> JSONResponse:
         "remaining_tier2": budget.remaining(2),
         "remaining_tier3": budget.remaining(3),
         "by_job_type": _repository.ai_cost_by_job_type(since),
-        "share_portfolio_weights": settings.get("ai_share_portfolio_weights") == "1",
+        "share_portfolio_weights": settings.get_bool("ai_share_portfolio_weights"),
     })
 
 

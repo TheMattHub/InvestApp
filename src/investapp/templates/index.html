@@ -4464,8 +4464,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       // stays empty (placeholder text "set"), and saving it blank re-sends the placeholder, which
       // the server ignores, so the stored secret survives.
       const SECRET_PLACEHOLDER = '__set__';
-      const secretKeys = ['telegram_bot_token', 'github_token', 'smtp_password', 'anthropic_api_key',
-                          'alpha_vantage_key', 'twelve_data_key'];
+      let secretKeys = [];  // filled from GET /api/config/ (secret_keys), so the server owns the list
       const secretIsSet = {};
       const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
       const banner  = document.getElementById('config-save-banner');
@@ -4484,6 +4483,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       fetch('/api/config/')
         .then(r => r.json())
         .then(cfg => {
+          secretKeys = cfg.secret_keys || [];
           for (const [key, elId] of Object.entries(fields)) {
             const el = document.getElementById(elId);
             if (!el || cfg[key] === undefined) continue;

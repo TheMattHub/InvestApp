@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from investapp.models import AiRequest, AiResult, AiUsage
-from investapp.services.ai_budget import AiBudget, UnknownModelPrice, cost_usd
+from investapp.services.ai_budget import AiBudget, UnknownModelPrice, cost_usd, worst_case_cost_usd
 from investapp.services.ai_privacy import check_cloud_request, forbidden_numbers
 from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
@@ -35,6 +35,11 @@ def _default_anthropic_factory(api_key: str) -> Any:
 
 def _anthropic_importable() -> bool:
     return importlib.util.find_spec("anthropic") is not None
+
+
+def _default_input_estimate(req: AiRequest) -> int:
+    """Rough token count (~3 chars per token, plus headroom) for callers with no better figure."""
+    return (len(req.system) + len(req.prompt)) // 3 + 200
 
 
 class AiClient:
@@ -69,31 +74,42 @@ class AiClient:
         key = "ai_model_thorough" if req.model_role == "thorough" else "ai_model_default"
         return self._settings.get(key)
 
-    def estimate_cost(self, req: AiRequest, input_tokens: int) -> float:
+    def estimate_cost(self, req: AiRequest, input_tokens: int | None = None) -> float:
         """Conservative: assumes the full max_output_tokens is produced."""
         if self._provider() == "local":
             return 0.0
+        if input_tokens is None:
+            input_tokens = _default_input_estimate(req)
         return cost_usd(self._model_for(req), input_tokens, req.max_output_tokens)
 
-    def complete(self, req: AiRequest, input_tokens_estimate: int) -> AiResult:
-        if (
-            not self.is_configured()
-            and self._provider() == "anthropic"
-            and self._settings.get("anthropic_api_key")
-        ):
-            raise AiNotConfigured("Install the AI extra: pip install -e .[ai]")
-        if not self.is_configured():
-            raise AiNotConfigured("AI is not configured: choose a provider and fill in its settings")
+    def complete(self, req: AiRequest, input_tokens_estimate: int | None = None) -> AiResult:
+        configured = self.is_configured()  # once: it reads several settings and probes the import
         provider = self._provider()
+        if not configured:
+            if provider == "anthropic" and self._settings.get("anthropic_api_key"):
+                raise AiNotConfigured("Install the AI extra: pip install -e .[ai]")
+            raise AiNotConfigured("AI is not configured: choose a provider and fill in its settings")
         if provider != "local":
-            share = self._settings.get("ai_share_portfolio_weights") == "1"
+            share = self._settings.get_bool("ai_share_portfolio_weights")
             check_cloud_request(req, share, forbidden_numbers(self._repo))
 
-        reservation = self._budget.reserve(req.tier, self.estimate_cost(req, input_tokens_estimate))
+        if input_tokens_estimate is None:
+            input_tokens_estimate = _default_input_estimate(req)
+        estimate = self.estimate_cost(req, input_tokens_estimate)
+        reservation = self._budget.reserve(req.tier, estimate)
+        # Only the network call may release the reservation: once a reply exists, money was spent.
         try:
-            result, usage = self._call_local(req) if provider == "local" else self._call_anthropic(req)
+            raw = self._send_local(req) if provider == "local" else self._send_anthropic(req)
         except BaseException:
             self._budget.release(reservation)  # the call failed: nothing was spent
+            raise
+        try:
+            parse = self._parse_local if provider == "local" else self._parse_anthropic
+            result, usage = parse(raw, req)
+        except BaseException:
+            # The provider answered (and billed) but the reply is unreadable: keep the estimate
+            # on the ledger rather than lose the spend.
+            self._budget.settle(reservation, self._estimated_usage(req, provider, input_tokens_estimate, estimate))
             raise
         # If settle() fails it keeps the reservation on purpose, so it must not be released here.
         self._budget.settle(reservation, usage)
@@ -101,11 +117,17 @@ class AiClient:
             raise AiRefusal(f"{result.model} refused the request")
         return result
 
-    def _call_anthropic(self, req: AiRequest) -> tuple[AiResult, AiUsage]:
+    def _estimated_usage(self, req: AiRequest, provider: str, input_tokens: int, cost: float) -> AiUsage:
+        model = self._settings.get("ai_local_model") if provider == "local" else self._model_for(req)
+        return AiUsage(
+            tier=req.tier, job_type=req.job_type, provider=provider, model=model,
+            input_tokens=input_tokens, output_tokens=req.max_output_tokens, cost_usd=cost,
+        )
+
+    def _send_anthropic(self, req: AiRequest) -> Any:
         client = (self._factory or _default_anthropic_factory)(self._settings.get("anthropic_api_key"))
-        requested = self._model_for(req)
-        response = client.beta.messages.create(
-            model=requested,
+        return client.beta.messages.create(
+            model=self._model_for(req),
             max_tokens=req.max_output_tokens,
             system=req.system,
             messages=[{"role": "user", "content": req.prompt}],
@@ -113,8 +135,10 @@ class AiClient:
             betas=[_FALLBACK_BETA],
             fallbacks="default",
         )
+
+    def _parse_anthropic(self, response: Any, req: AiRequest) -> tuple[AiResult, AiUsage]:
         # A server-side fallback may have served a different model than the one requested.
-        served = getattr(response, "model", None) or requested
+        served = getattr(response, "model", None) or self._model_for(req)
         raw = response.usage
         in_tok = int(getattr(raw, "input_tokens", 0) or 0)
         out_tok = int(getattr(raw, "output_tokens", 0) or 0)
@@ -123,9 +147,9 @@ class AiClient:
         try:
             cost = cost_usd(served, in_tok, out_tok, cache_read, cache_write)
         except UnknownModelPrice:
-            # Usage was incurred; price it at the requested model rather than lose it.
-            served = requested
-            cost = cost_usd(served, in_tok, out_tok, cache_read, cache_write)
+            # Usage was incurred on a model we cannot price: keep the served label so the ledger
+            # is honest, and charge the highest known price so the cap errs on the safe side.
+            cost = worst_case_cost_usd(in_tok, out_tok, cache_read, cache_write)
         text = "".join(
             getattr(b, "text", "") for b in (response.content or []) if getattr(b, "type", "text") == "text"
         )
@@ -140,11 +164,10 @@ class AiClient:
         )
         return result, usage
 
-    def _call_local(self, req: AiRequest) -> tuple[AiResult, AiUsage]:
+    def _send_local(self, req: AiRequest) -> dict:
         base = self._settings.get("ai_local_base_url").rstrip("/")
-        model = self._settings.get("ai_local_model")
         body = {
-            "model": model,
+            "model": self._settings.get("ai_local_model"),
             "messages": [
                 {"role": "system", "content": req.system},
                 {"role": "user", "content": req.prompt},
@@ -154,7 +177,10 @@ class AiClient:
         with httpx.Client(transport=self._transport, timeout=_LOCAL_TIMEOUT_S) as http:
             resp = http.post(f"{base}/chat/completions", json=body)
             resp.raise_for_status()
-            data = resp.json()
+            return resp.json()
+
+    def _parse_local(self, data: dict, req: AiRequest) -> tuple[AiResult, AiUsage]:
+        model = self._settings.get("ai_local_model")
         choice = data["choices"][0]
         raw = data.get("usage") or {}
         in_tok = int(raw.get("prompt_tokens", 0) or 0)

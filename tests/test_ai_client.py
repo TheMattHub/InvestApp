@@ -156,3 +156,38 @@ def test_thorough_role_uses_thorough_model(repo):
     fake = FakeAnthropic(model="claude-opus-5-5")
     _client(repo, fake).complete(_req(model_role="thorough"), 100)
     assert fake.calls[0]["model"] == "claude-opus-5-5"
+
+
+def test_parse_failure_settles_estimate_and_reraises(repo):
+    """A2: the call was made (and billed) but the reply was unreadable: keep the estimate on the
+    ledger instead of releasing it, so the spend stays counted."""
+    fake = FakeAnthropic()
+    fake._create = lambda **kw: SimpleNamespace(
+        model="claude-sonnet-5-5", stop_reason="end_turn", content=[],
+        usage=SimpleNamespace(input_tokens="garbage", output_tokens=1),
+    )
+    fake.beta = SimpleNamespace(messages=SimpleNamespace(create=fake._create))
+    client = _client(repo, fake)
+    with pytest.raises(ValueError):
+        client.complete(_req(), 1000)
+    rows = _rows(repo)
+    assert len(rows) == 1
+    assert rows[0]["cost_usd"] == pytest.approx(client.estimate_cost(_req(), 1000))
+    assert not ai_budget._reservations
+
+
+def test_unpriced_served_model_keeps_label_and_prices_at_highest(repo):
+    """A3: the label stays the served model; the cost is the most expensive known price."""
+    result = _client(repo, FakeAnthropic(model="claude-future-9")).complete(_req(), 1000)
+    assert result.model == "claude-future-9"
+    assert _rows(repo)[0]["model"] == "claude-future-9"
+    assert result.cost_usd == pytest.approx((1000 * 4.00 + 200 * 20.00) / 1_000_000)
+
+
+def test_input_token_estimate_is_optional(repo):
+    """A6: default estimate is (len(system)+len(prompt))//3 + 200."""
+    client = _client(repo, FakeAnthropic())
+    req = _req()
+    expected = (len(req.system) + len(req.prompt)) // 3 + 200
+    assert client.estimate_cost(req) == client.estimate_cost(req, expected)
+    assert client.complete(req).text == "answer"

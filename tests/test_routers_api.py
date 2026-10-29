@@ -327,3 +327,8 @@ def test_ai_test_error_never_leaks_key(client: TestClient, monkeypatch) -> None:
     body = client.post("/api/ai/test").json()
     assert body["ok"] is False
     assert "sk-secret-123" not in body["error"]
+
+
+def test_get_config_lists_secret_keys(client: TestClient) -> None:
+    """A9: the browser takes its secret-key list from the server, not its own copy."""
+    assert sorted(client.get("/api/config/").json()["secret_keys"]) == sorted(_SECRET_KEYS)

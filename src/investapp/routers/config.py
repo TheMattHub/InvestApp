@@ -20,6 +20,8 @@ def get_config() -> JSONResponse:
         k: (SECRET_PLACEHOLDER if v else "") if k in SECRET_KEYS else v
         for k, v in svc.get_all().items()
     }
+    # The browser takes its list of secret inputs from here instead of keeping its own copy.
+    masked["secret_keys"] = sorted(SECRET_KEYS)
     return JSONResponse(masked)
 
 
