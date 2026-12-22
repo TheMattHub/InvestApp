@@ -2477,6 +2477,7 @@
       html += `<div class="as-choices">${reply.choices.map((c, j) =>
         `<button class="chip-label" onclick="sendToAssistant(_asTurns[${i}].reply.choices[${j}].send)">${_esc(c.label)}</button>`).join('')}</div>`;
     }
+    if (reply.open === 'trading') html += '<div class="btn-row"><a class="btn btn-ghost btn-sm" href="#trading">Open Automatic trading</a></div>';
     return `<div class="as-turn">${html}</div>`;
   }
 
@@ -2486,7 +2487,7 @@
     const log = document.getElementById('as-log');
     log.parentElement.classList.toggle('is-empty', !_asTurns.length);
     document.getElementById('as-new').hidden = !_asTurns.length;
-    const empty = `<div class="as-turn"><p>${_asState && _asState.can_talk ? 'Ask me about a strategy, a product or the markets, or tell me what you own.' : 'Tell me about what you own, what you want to follow, or how much risk you want.'} I can't place trades.</p>
+    const empty = `<div class="as-turn"><p>${_asState && _asState.can_talk ? 'Ask me about a strategy, a product or the markets, or tell me what you own.' : 'Tell me about what you own, what you want to follow, or how much risk you want.'} I can't trade with real money.</p>
       <div class="as-choices">${_asState && _asState.can_talk ? '<button class="chip-label" onclick="sendToAssistant(\'What should I look at, given my portfolio and the news?\')">What should I look at?</button>' : ''}${(_asState ? _asState.examples : []).map((e, i) =>
         `<button class="chip-label" onclick="fillAssistant(${i})">${_esc(e)}</button>`).join('')}</div></div>`;
     log.innerHTML = _asTurns.length ? _asTurns.map((t, i) =>
@@ -2508,14 +2509,10 @@
   }
 
   function _drawAssistantSide() {
-    document.querySelectorAll('#as-mode button').forEach(b => {
-      const on = b.dataset.mode === _asState.mode;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on);
-    });
-    document.getElementById('as-mode-text').textContent = _asState.mode === 'full'
-      ? 'Changes happen at once, with Undo. Taking out a holding and raising a limit still ask.'
-      : 'You see the list first and confirm it with one tap.';
+    document.getElementById('as-level').innerHTML = `<b>Level ${_asState.level} of 5, ${_TRADE_LEVELS[_asState.level - 1][0]}.</b> ${_asState.level >= 3
+      ? 'Changes to your records happen at once, with Undo. Taking out a holding, raising a limit and anything you say aloud still ask.'
+      : 'You see each change first and confirm it with one tap.'}`;
+    document.getElementById('as-old-mode').hidden = !_asState.had_full_mode;
     document.getElementById('as-ai').innerHTML = _asState.can_talk
       ? 'Questions are answered by the AI chosen in Settings. Amounts and dates you type are hidden from a cloud AI.'
       : 'Short requests work without an AI. To discuss strategies and markets, <a href="#config">set one up in Settings</a>.';
@@ -2658,9 +2655,10 @@
     speechSynthesis.speak(say);
   }
 
-  async function setAssistantMode(mode) {
-    try { _asState.mode = (await _asFetch('/mode', { mode }, 'PUT')).mode; _drawAssistantSide(); }
-    catch (e) { showBuildToast(e.message, 'error'); }
+  async function forgetOldMode(choose) {
+    try { await _asFetch('/old-mode', null, 'DELETE'); _asState.had_full_mode = false; _drawAssistantSide(); }
+    catch (e) { showBuildToast(e.message, 'error'); return; }
+    if (choose) showPage('trading');
   }
 
   // Guided setup: one step at a time, in the same card as the talk.

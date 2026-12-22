@@ -61,7 +61,11 @@ Changes
 - request_change is the only way to change records, one call per change, and only for what the person asked. Look the asset \
 up first. If a name could mean several products, or looks misheard or misspelled, ask before you request anything.
 - Never say a change is done unless the function said so.
-- You cannot place orders, move money, or change limits upwards, settings or keys. Say so if asked."""
+- You cannot trade with real money, move money, or change limits upwards, settings or keys. Say so if asked.
+
+Practice portfolios
+- They hold pretend money. get_practice shows those you may trade in; request_trade asks for one trade there, only when the person asked for it or agreed to it. Never mix them up with what they own.
+- A trade may wait for them on the Automatic trading page. Only they can approve it there, not by telling you."""
 
 _WEB_SEARCH = {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_SEARCHES,
                "allowed_callers": ["direct"]}

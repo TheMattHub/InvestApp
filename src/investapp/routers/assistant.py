@@ -13,7 +13,6 @@ from investapp.services.assistant import chat, checkup, reminders, screenshot
 from investapp.services.assistant.changes import (
     FX_AT_ONCE,
     MODE_ASK,
-    MODE_FULL,
     ChangeConflict,
     ChangeNotFound,
     ChangeSet,
@@ -28,6 +27,7 @@ from investapp.services.assistant.holdings_import import (
 from investapp.services.assistant.service import EXAMPLES, AssistantService, Reply
 from investapp.services.assistant.setup import SetupAnswers, steps
 from investapp.services.runtime import MonitoringWorkflow
+from investapp.services.trading import agent
 from investapp.storage import AppRepository
 
 logger = logging.getLogger(__name__)
@@ -100,16 +100,13 @@ class ScreenshotRequest(BaseModel):
     words: list[screenshot.Word] = Field(max_length=screenshot.MAX_WORDS)
 
 
-class ModeRequest(BaseModel):
-    mode: str = Field(pattern=f"^({MODE_ASK}|{MODE_FULL})$")
-
-
 @router.get("/")
 def state(repo: AppRepository = Depends(get_repository)) -> dict:
     service = AssistantService(repo)
     stored = repo.get_profile()
     return {
-        "mode": service.log.mode(),
+        "level": agent.automation_level(),
+        "had_full_mode": service.log.had_full_mode(),
         "can_talk": _chat(repo).available(),
         "has_profile": stored is not None,
         "setup": steps(stored[0] if stored else None),
@@ -118,10 +115,11 @@ def state(repo: AppRepository = Depends(get_repository)) -> dict:
     }
 
 
-@router.put("/mode")
-def set_mode(request: ModeRequest, repo: AppRepository = Depends(get_repository)) -> dict:
-    AppSettingsService(repo).save({"assistant_mode": request.mode})
-    return {"mode": request.mode}
+@router.delete("/old-mode")
+def forget_old_mode(repo: AppRepository = Depends(get_repository)) -> dict:
+    """The person has seen that the automation level replaced "Do it at once"."""
+    AppSettingsService(repo).save({"assistant_mode": MODE_ASK})
+    return {"ok": True}
 
 
 @router.get("/upkeep")

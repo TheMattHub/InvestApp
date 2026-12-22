@@ -27,17 +27,20 @@ def request_trade(
     percent_of_budget: float | None = None,
     percent_of_cash: float | None = None,
     portfolio: str | None = None,
+    ask_first: bool = False,
 ) -> dict[str, Any]:
     """Ask for a trade. Give exactly one size; `amount` is in the portfolio's currency.
 
-    `portfolio` is an id from `portfolios()`; it may be left out when there is only one. `symbol` is one exact catalog symbol. Repeating a request_id returns the first answer instead of
+    `portfolio` is an id from `portfolios()`; it may be left out when there is only one.
+    `ask_first` makes the user confirm it at every level: for a request that was spoken, or made after reading
+    text from outside. `symbol` is one exact catalog symbol. Repeating a request_id returns the first answer instead of
     trading twice. Returns {order_id, status, code, message}; status is refused, waiting (for the
     user), filled, failed or sending.
     """
     sizes = {"amount": amount, "quantity": quantity, "percent_of_position": percent_of_position,
              "percent_of_budget": percent_of_budget, "percent_of_cash": percent_of_cash}
     given = {k: v for k, v in sizes.items() if v is not None}
-    return TradingEngine().request(request_id, symbol, side, reason, given, portfolio)
+    return TradingEngine().request(request_id, symbol, side, reason, given, portfolio, ask_first)
 
 
 def trade_status(order_id: str) -> dict[str, Any] | None:

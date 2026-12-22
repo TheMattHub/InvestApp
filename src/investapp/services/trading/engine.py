@@ -143,7 +143,8 @@ class TradingEngine:
     # ── Deciding, inside an exclusive transaction ─────────────────────
 
     def _decide(self, conn: sqlite3.Connection, snap: _Snapshot, side: str, size_kind: str, size: float,
-                approved: bool, order_id: str = "", by_hand: bool = False) -> Decision:
+                approved: bool, order_id: str = "", by_hand: bool = False,
+                ask_first: bool = False) -> Decision:
         events = ledger.read(conn)
         controls = user_controls.current(events)
         now = _now()
@@ -171,6 +172,7 @@ class TradingEngine:
             cash=account.cash, held=account.positions.get(snap.asset.symbol, 0.0) if snap.asset else 0.0,
             result=result, fee_for=self._broker.fee, open_orders=open_orders, approved=approved,
             takes_orders=self._broker.takes_orders, allows_automation=self._broker.allows_automation,
+            ask_first=ask_first,
         ))
         if decision.code == "loss_cap":
             self._pause_for_loss(conn, controls)
@@ -196,7 +198,7 @@ class TradingEngine:
     # ── Requests ──────────────────────────────────────────────────────
 
     def request(self, request_id: str, symbol: str, side: str, reason: str, size: dict[str, float],
-                portfolio: str | None = None) -> dict[str, Any]:
+                portfolio: str | None = None, ask_first: bool = False) -> dict[str, Any]:
         """The assistant asks for a trade. Without `portfolio`, its only one is meant."""
         request_id, symbol = _clean(request_id, 80), _clean(symbol, 40)
         side, reason = _clean(side, 8).lower(), _clean(reason, 400)
@@ -207,7 +209,7 @@ class TradingEngine:
             return _refusal("bad_request")  # also catches NaN
         size = {kind: float(amount)}
         try:
-            return self._request(request_id, symbol, side, reason, size, portfolio)
+            return self._request(request_id, symbol, side, reason, size, portfolio, ask_first)
         except ledger.LedgerBroken:
             logger.error("The trading log failed its check; trading is stopped")
             return _refusal("log_broken")
@@ -216,7 +218,7 @@ class TradingEngine:
             return _refusal("check_failed")
 
     def _request(self, request_id: str, symbol: str, side: str, reason: str,
-                 size: dict[str, float], portfolio: str | None) -> dict[str, Any]:
+                 size: dict[str, float], portfolio: str | None, ask_first: bool) -> dict[str, Any]:
         kind, amount = next(iter(size.items()))
         for _ in range(3):
             accounts = self.controls().accounts
@@ -235,7 +237,7 @@ class TradingEngine:
                                       "WHERE created_at > ? AND placed_by = 'assistant'", (hour_ago,))
                 if recent.fetchone()["n"] >= _MAX_REQUESTS_PER_HOUR:
                     return _refusal("too_many_requests")
-                decision = self._decide(conn, snap, side, kind, amount, approved=False)
+                decision = self._decide(conn, snap, side, kind, amount, approved=False, ask_first=ask_first)
                 review = self._review(snap, decision, side, symbol, size)
                 order_id = self._store(conn, snap, "assistant", request_id, reason, decision, review)
             if decision.outcome == "send":

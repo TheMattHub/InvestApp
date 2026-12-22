@@ -244,6 +244,8 @@ def _general(t: str, today: date) -> Intent | None:
         return Intent("reminders")
     if _m(r"(?:run |do )?(?:a |the |my )?(?:weekly )?check[- ]?up|check my (?:records|portfolio|data)|what needs (?:my )?attention", t):
         return Intent("checkup")
+    if _m(r"(?:please )?(?:pause|stop|halt)(?: all| automatic| the)* trad(?:ing|es)(?: now| please)?", t):
+        return Intent("pause_trading")
     if _m(r"(?:help|what can you do)", t):
         return Intent("help")
     if _m(r"how am i doing|how is my portfolio(?: doing)?|what do i own", t):

@@ -24,6 +24,7 @@ from investapp.services.assistant.changes import (
 )
 from investapp.services.assistant.setup import SetupAnswers, profile_values
 from investapp.services.profile import REGION_OPTIONS, ProfileService
+from investapp.services.trading import agent
 from investapp.storage import AppRepository
 
 EXAMPLES = ["I own 10 VWCE at 110, bought in March 2024", "Watch Apple and Enel", "Less risk",
@@ -50,6 +51,7 @@ class Reply(BaseModel):
     show: str | None = None  # a page to open
     start_setup: bool = False
     start_import: bool = False
+    open: str | None = None  # "trading": offer a button to that page
     done: bool = False  # something was set that is not a change to the records, such as a reminder
     sources: list[Source] = Field(default_factory=list)
     cost_usd: float | None = None  # set when an AI answered
@@ -66,7 +68,7 @@ class _Ask(Exception):
 
 class AssistantService:
     """`talk` answers what the rules don't understand. `from_ai` marks requests written by an AI: they
-    may only tighten limits. `always_ask` holds back changes even in Full mode. A `spoken` request
+    may only tighten limits. `always_ask` holds back changes at every level. A `spoken` request
     always asks too, and says which asset it was understood as."""
 
     def __init__(self, repo: AppRepository, talk: Callable[[str], Reply] | None = None,
@@ -209,7 +211,7 @@ class AssistantService:
 
     def _do_help(self, text: str) -> Reply:
         return Reply(text="I can set up your profile, add or correct what you own, keep your watchlist "
-                          "and change your limits. I never place trades. For example:",
+                          "and change your limits. I can stop automatic trading. For example:",
                      choices=[Choice(label=e, send=e) for e in EXAMPLES])
 
     def _do_setup(self, text: str) -> Reply:
@@ -246,6 +248,12 @@ class AssistantService:
             return Reply(text="Everything looks in order.")
         return Reply(text="\n".join(["This is worth a look:", *(f"- **{f.title}.** {f.detail}" for f in found)]),
                      choices=[Choice(label=f.action, send=f.send) for f in found if f.send][:MAX_MATCHES])
+
+    def _do_pause_trading(self, text: str) -> Reply:
+        agent.pause_trading("Asked for in the assistant.")
+        if not agent.trading_status()["paused"]:
+            return Reply(text="I could not pause trading. Use the button on the Automatic trading page.", open="trading")
+        return Reply(text="Automatic trading is paused. Only you can start it again, on its page.", open="trading", done=True)
 
     def _do_show(self, text: str, page: str) -> Reply:
         return Reply(text="", show=page)

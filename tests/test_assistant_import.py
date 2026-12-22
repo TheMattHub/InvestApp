@@ -8,6 +8,7 @@ from investapp.services.assistant import holdings_import as module
 from investapp.services.assistant import service as service_module
 from investapp.services.assistant.changes import InvalidChange
 from investapp.services.assistant.holdings_import import Answers, HoldingsImport
+from investapp.services.trading import controls as trading_controls
 from investapp.storage import AppRepository, init_db
 
 LISTED = [*ASSETS,
@@ -153,7 +154,7 @@ def test_holdings_that_are_here_already(repo) -> None:
 
 def test_an_import_is_shown_first_even_in_full_mode_and_undone_as_one(repo) -> None:
     service = service_module.AssistantService(repo)
-    service_module.AppSettingsService(repo).save({"assistant_mode": "full"})
+    trading_controls.change({"level": 3}, None)
     found = _read(repo, "10 VWCE at 100\n5 Enel\n2 Apple Inc.\n1 IWDA.L").change_set
     assert found.status == "proposed" and not repo.get_watchlist()
     service.log.apply(found.set_id)

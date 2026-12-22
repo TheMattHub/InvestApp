@@ -23,12 +23,14 @@ from investapp.services import caps
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import ProfileService
+from investapp.services.trading import agent
 from investapp.services.transactions import TransactionError, TransactionService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 logger = logging.getLogger(__name__)
 
 MODE_ASK, MODE_FULL = "ask", "full"
+RECORDS_AT_ONCE = 3  # automation level
 FX_AT_ONCE = 3  # above this many assets the entry exchange rates are left to the backfill
 
 # Profile fields the assistant may change. Fail-closed: where alerts are sent is not here, so no
@@ -99,7 +101,7 @@ class Change(BaseModel):
     before: Any = None
     after: Any = None
     trade: Trade | None = None  # asset only; without it the change is about the watchlist
-    needs_ok: bool = False  # asks even in Full mode
+    needs_ok: bool = False  # asks at every level
     lines: list[Line] = Field(default_factory=list)
 
 
@@ -254,11 +256,16 @@ class ChangeLog:
         self._settings = settings or AppSettingsService(repo)
 
     def mode(self) -> str:
-        return MODE_FULL if self._settings.get("assistant_mode") == MODE_FULL else MODE_ASK
+        """Follows the one automation level of the app: from level 3 on, records change at once."""
+        return MODE_FULL if agent.automation_level() >= RECORDS_AT_ONCE else MODE_ASK
+
+    def had_full_mode(self) -> bool:
+        """"Do it at once" was chosen before the level replaced that switch, and the level asks first."""
+        return self._settings.get("assistant_mode") == MODE_FULL and self.mode() == MODE_ASK
 
     def propose(self, title: str, changes: list[Change], source: str,
                 always_ask: bool = False) -> ChangeSet | None:
-        """Log the list as proposed; in Full mode also apply it, unless a change always asks.
+        """Log the list as proposed; from level 3 on also apply it, unless a change always asks.
         None when there is nothing to change."""
         if not changes:
             return None
