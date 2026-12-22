@@ -30,6 +30,7 @@ from investapp.routers.watchlist import router as watchlist_router
 from investapp.services import portfolio as portfolio_service
 from investapp.services import portfolio_assessment
 from investapp.services.analysis import runner as analysis_runner
+from investapp.services.analysis import scorecard
 from investapp.services.db_backup import create_backup
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
@@ -196,6 +197,19 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         hour=8,
         minute=0,
         id="monthly_portfolio_assessment",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # Settles AI views whose horizon has passed. Also runs at start-up, because a home computer is
+    # often off at night and a missed cron run is not repeated. Resolved at run time (tests stub it).
+    scheduler.add_job(
+        lambda: scorecard.run_settlement_job(),
+        trigger="cron",
+        hour=1,
+        minute=30,
+        next_run_time=datetime.now(UTC),
+        id="settle_ai_views",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

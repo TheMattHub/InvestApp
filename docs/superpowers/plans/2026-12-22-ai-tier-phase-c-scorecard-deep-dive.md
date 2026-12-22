@@ -6,7 +6,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-29-ai-analysis-tier-design.md` (§7, §8, §9, §12, §14). Source review: [`docs/roadmap.md`](../../roadmap.md#source-review-22-december-2026).
 
-**Status (22 December 2026):** the scorecard is built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1), open and not merged. The deep dive is not started. Its working choice is option A below, which the owner can still change.
+**Status (22 December 2026):** the scorecard is built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1) and merged. The deep dive is not started. Its working choice is option A below, which the owner can still change.
 
 ## Global constraints
 
@@ -15,7 +15,7 @@
 
 ---
 
-## Part 1 — Scorecard (increment 6): built, in review
+## Part 1 — Scorecard (increment 6): done
 
 Pull request 1 holds the design and its rulings. In short: a nightly job grades each view once at its horizon, on dividend- and split-adjusted prices, in the benchmark's currency, and the System page shows hit rate and excess return per source.
 
