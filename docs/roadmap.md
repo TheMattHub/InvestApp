@@ -27,15 +27,21 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Alerts when a condition that would change the deep dive's verdict is met.
    - Splitting new money towards the parts of the portfolio below target.
    - A record of buys, sells and dividends, for true returns over time. Tier 3 needs it too.
-3. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
-4. **Assistant mode**, one pull request per step:
+3. **Gaps found by using the app as a new investor** (22 December 2026, compared with Ghostfolio, Wealthfolio and getquin; proposed order):
+   - First start: search, ticker recognition and prices work without setup (built).
+   - Mark ETFs that EU residents cannot buy, such as US ETFs without an EU information sheet.
+   - The record of buys, sells and dividends above, moved up, with "buy more", "sell" and "edit". Then the true return against a world index, and dividend income.
+   - A savings goal, and whether you are on track.
+   - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.
+4. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
+5. **Assistant mode**, one pull request per step:
    - Done: guided setup, typed requests by rules, a change log with Undo, "Ask first" and "Do it at once".
+   - Done: conversation with an AI about strategies and products, with a small set of functions so each message stays cheap. Typed amounts are replaced by labels before a cloud AI sees them; web results carry a link and a date.
+   - Done: voice in browsers that support it; the asset heard is matched to the catalog and shown for a check, and a spoken request always asks first.
    - Import holdings from a pasted list or a broker's file.
-   - Conversation with an AI about strategies and products, using a small set of functions so each message stays cheap. Amounts are replaced by labels before a cloud AI sees them; current claims carry a source and a date.
-   - Voice: the product name heard is matched to the catalog and shown for a check; nothing happens before a review.
    - Suggestions, a weekly check-up, notifications and reminders.
    - A connection (MCP) for other AI assistants, off by default, never returning amounts.
-5. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
+6. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).
 

@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**723 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**755 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -12,7 +12,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT`
 - `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
 - `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
-- `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`.
+- `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`. `canonical_symbol("AAPL")` → `AAPL.US`: both add endpoints use it, and `by_symbol()` lets US listings answer to the plain ticker.
 - `services/universe_loader.py` — reads `data/universes/*.csv`, thread-safe; `_slugify(symbol) = re.sub(r"[^a-z0-9]+", "-", symbol.lower())`
 - `services/providers.py` — `YahooBatchedQuoteProvider` (100/batch, 4 workers), `YahooQuoteProvider`, `ScreeningEngine`, `_CANDIDATE_LIMIT=400`
 - `services/yahoo_health.py` — last Yahoo refusal (401/403/429) per area (`quotes`, `prices`, `fundamentals`), in memory; `warnings()` feeds the Dashboard and Provider Stack card; 15 min pause after a refused crumb. Batched quotes with no answer fall back to the chart endpoint (one request per symbol, 20 s limit, answers shared 5 min). `fetch_quotes_checked(symbols) → (quotes, unanswered)`: unanswered says nothing about the symbol, so `verify_batch` never counts it as a failure
@@ -36,7 +36,10 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/market_context.py` — macro + regional valuations for the assessment; `services/ai_payload.py` also has `weights_view` (percentages only, by currency too)
 - `services/portfolio_assessment.py` — one AI call: diagnosis, 5 scores, proposed caps, rebalancing ideas (amounts computed locally); stored in `portfolio_assessments`
 - `services/assistant/` — the Assistant page; works with no AI. `commands` (typed request → `Intent`, by rules; an amount with two readings such as `1.250` is asked, never guessed), `assets.find_assets` (ISIN, ticker, name; several matches become choices), `service.AssistantService.handle`, `setup` (guided setup: 5 steps → profile values), `changes.ChangeLog` (every change is a `ChangeSet` with exact before/after state: propose → apply → undo; stops when the data changed in the meantime; the log holds the user's figures and must never enter an AI prompt). `PROFILE_LABELS` is the fail-closed list of profile fields it may change; where alerts are sent is not on it. Setting `assistant_mode`: `ask` (default) or `full` (applies at once; removing a holding and raising a cap still ask, `Change.needs_ok`). It has no way to trade, or to change keys, the AI budget or the outer cap bounds
-- `routers/assistant.py` — `/api/assistant/` (state), `/message`, `/setup`, `/mode`, `/changes/{id}/apply|dismiss|undo`
+- `services/assistant/chat.py` — `Chat.say()`: what the rules can't answer goes to the chosen AI. Conversations live in memory (2 h idle, 20 at most) and are append-only, since thinking blocks are bound to the history; at most 6 rounds and 3 web searches per message. `masking.Vault` swaps typed amounts and dates for labels (`[N1]`, `[D1]`) before a cloud AI sees them, fills them back into the answer and does sums on them; a local model skips the privacy check. `tools.TOOLS` are the AI's only functions (find_asset, get_asset, get_situation, get_markets, calculate, request_change). `request_change` takes the same typed command a person would write and only proposes: the AI cannot raise a cap or trade. A tool that returns personal data must be listed in `tools.PERSONAL`, so its result is privacy-checked
+- `AiClient.converse()` / `tool_results()` — one round of a tool conversation, Anthropic or local, budgeted like `complete()` plus $0.01 per web search
+- **Voice** (`toggleListening`, `_listen` in `_script.html`): browser speech recognition, on the device where the browser offers it, otherwise only after the person agrees to the browser maker's service. The text lands in the box to check, never sent by itself; `spoken: true` makes every change ask first and repeat symbol, name and ISIN, in `full` mode too. Needs HTTPS or localhost
+- `routers/assistant.py` — `/api/assistant/` (state), `/message` ({text, spoken, conversation} → reply with `choices`, `sources`, `cost_usd`, `also`), `/conversations/{id}` (DELETE), `/setup`, `/mode`, `/changes/{id}/apply|dismiss|undo`
 - `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`, `/deep-dive/*`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
@@ -110,6 +113,8 @@ TIERS (cost partition)
 | `database_backup` | daily 05:00, only if `INVESTAPP_DB_BACKUP_KEEP` > 0 (Docker: 7) |
 
 `schedule_missed_jobs()` records the weekly/monthly jobs in `job_runs` and runs a missed one after start-up (`_CATCH_UP_JOBS`); never on a first start.
+
+First start: the start-up thread calls `MonitoringWorkflow.prepare_first_start()` before the first cycle. It loads the built-in lists when the catalog is empty and fetches a price for active assets that never had one. The first ranking also recomputes the tiers. Saving a holding calls `routers/prices.ensure_price(symbol)`, so its value is right at once.
 
 ### Scripts (`scripts/`)
 
@@ -283,7 +288,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `INVESTAPP_DATABASE_PATH`
 - `INVESTAPP_ENV` (`production` requires the login), `INVESTAPP_AUTH_USERNAME`, `INVESTAPP_AUTH_PASSWORD` (both or neither)
 - `INVESTAPP_DB_BACKUP_KEEP` (default 0 = off)
-- `INVESTAPP_ASSISTANT_MODE` (`ask` default, or `full`)
+- `INVESTAPP_ASSISTANT_MODE` (`ask` default, or `full`), `INVESTAPP_ASSISTANT_WEB_SEARCH` (default 1; Anthropic only)
 - `INVESTAPP_ALPHA_VANTAGE_KEY` (optional, daily scout only)
 - `INVESTAPP_TWELVE_DATA_KEY` (optional)
 - `INVESTAPP_FUNDAMENTALS_ENABLED` (default on; `0` disables fundamentals job)

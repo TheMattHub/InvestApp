@@ -22,7 +22,7 @@
         <div id="segment-confirm" style="display:none;margin-bottom:12px;" class="card-sm"></div>
         <div id="segment-report" class="card-sm" style="display:none;margin-bottom:12px;"></div>
 
-        {% if monitoring_board and monitoring_board.overall %}
+        {% set ranked = monitoring_board.overall if monitoring_board else [] %}
         <!-- Type and view are always visible; the rest opens with "Filters" -->
         <div class="filter-bar is-minimized">
           <div class="filter-bar-header">
@@ -106,9 +106,9 @@
         </div>
         <div id="explorer-search-meta" class="text-xs text-subtle" style="margin-bottom:6px;"></div>
 
-        <div class="arow-legend" aria-hidden="true"><span></span><span></span><span style="text-align:right">Price</span><span style="text-align:right">Match</span><span style="width:70px"></span></div>
+        {% if ranked %}<div class="arow-legend" aria-hidden="true"><span></span><span></span><span style="text-align:right">Price</span><span style="text-align:right">Match</span><span style="width:70px"></span></div>{% endif %}
         <div id="market-board-list" class="arows">
-          {% for entry in monitoring_board.overall %}{{ asset_row(entry, board=true) }}{% endfor %}
+          {% for entry in ranked %}{{ asset_row(entry, board=true) }}{% endfor %}
         </div>
         <button id="market-board-more" class="btn btn-ghost board-more" onclick="showMoreBoard()">Show more</button>
 
@@ -119,9 +119,10 @@
         <!-- Catalog matches (shown for a search, an index, region or sector, or the full catalog) -->
         <div id="explorer-catalog-divider" class="section-title" style="margin-top:26px;display:none;">Also in the catalog, not ranked</div>
         <div id="explorer-catalog-results"></div>
-        {% else %}
-          {{ empty('chart-line', 'No ranking yet', 'Check the markets from the dashboard to rank assets for your profile.') }}
-        {% endif %}
+        {% if not ranked %}<!-- Before the first ranking, search and the full catalog already work -->
+        <div id="market-no-ranking">
+          {{ empty('chart-line', 'No ranking yet', 'Save your profile to rank assets for you. You can already search for any asset above.') }}
+        </div>{% endif %}
       </div>
 
       {% if monitoring_board and monitoring_board.categories %}

@@ -92,3 +92,24 @@ def load_catalog() -> list[AssetCandidate]:
     Call _load_catalog_cached.cache_clear() to invalidate after a catalog rebuild.
     """
     return list(_load_catalog_cached())
+
+
+def by_symbol(assets: list[AssetCandidate]) -> dict[str, AssetCandidate]:
+    """Upper-case symbol -> asset. US listings also answer to their plain ticker: the lists say
+    ``AAPL.US`` where people, brokers and Yahoo say ``AAPL``."""
+    index = {a.symbol.upper(): a for a in assets}
+    for symbol, asset in list(index.items()):
+        if symbol.endswith(".US"):
+            index.setdefault(symbol.removesuffix(".US"), asset)
+    return index
+
+
+@lru_cache(maxsize=1)
+def _load_symbol_index_cached() -> dict[str, AssetCandidate]:
+    return by_symbol(_load_catalog_cached())
+
+
+def canonical_symbol(symbol: str) -> str:
+    """The catalog's spelling of a typed ticker, or the ticker unchanged when it is not listed."""
+    asset = _load_symbol_index_cached().get(symbol.strip().upper())
+    return asset.symbol if asset else symbol.strip()

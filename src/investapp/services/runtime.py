@@ -160,6 +160,11 @@ class MonitoringWorkflow:
                 recommendations=recommendations,
             )
 
+            if previous_snapshot is None:
+                # The hot tier comes from the ranking, so until now it held only the watchlist.
+                # Without this, prices would not refresh between today and the 06:00 job.
+                self.recompute_active_universe(profile_id)
+
             alerts = self.monitoring_service.build_alert_preview(
                 profile,
                 recommendations,
@@ -429,6 +434,7 @@ class MonitoringWorkflow:
         # --- Invalidate caches ---
         _catalog._load_catalog_cached.cache_clear()
         _catalog._load_active_cached.cache_clear()
+        _catalog._load_symbol_index_cached.cache_clear()
         _portfolio._catalog_index.cache_clear()
         _portfolio._catalog_by_symbol.cache_clear()
         _isin._catalog_by_isin.cache_clear()
@@ -464,6 +470,54 @@ class MonitoringWorkflow:
     def refresh_cold_tier(self, profile_id: str = DEFAULT_PROFILE_ID) -> None:
         """Weekly price refresh for cold-tier symbols (Sunday 03:00)."""
         self._refresh_tier("cold", profile_id)
+
+    def prepare_first_start(self) -> None:
+        """Make a new installation usable: load the built-in asset lists when the catalog is empty,
+        and fetch a price for active assets that never had one. Runs at every start, but costs
+        next to nothing once both are there. Never raises."""
+        try:
+            if self.repository.catalog_size()[0] == 0:
+                self._seed_built_in_lists()
+        except Exception:
+            logger.warning("Built-in asset lists not loaded", exc_info=True)
+        try:
+            self._fetch_missing_prices()
+        except Exception:
+            logger.warning("First prices not fetched; the scheduled refreshes will", exc_info=True)
+
+    def _seed_built_in_lists(self) -> None:
+        import sys
+        from pathlib import Path
+        scripts_dir = str(Path(__file__).parent.parent.parent.parent / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from build_catalog import build
+        build(self.repository, include_web=False)
+        self.recompute_active_universe()
+
+    def _fetch_missing_prices(self) -> None:
+        from investapp.services.app_settings import AppSettingsService
+
+        symbols = [a.symbol for a in self.repository.load_active_catalog()]
+        priced = self.repository.get_latest_price_snapshots_as_dicts(symbols)
+        missing = [s for s in symbols if s not in priced]
+        if not missing:
+            return
+        provider = AppSettingsService(self.repository).get("market_provider")
+        stack = self.discovery_service.provider_registry.resolve(provider)
+        quotes = stack.quote_provider.fetch_quotes(missing)
+        today_iso = datetime.now(UTC).date().isoformat()
+        self.repository.bulk_save_price_snapshots([
+            {
+                "symbol": symbol,
+                "recorded_at": today_iso,
+                "price": q.latest_price,
+                "price_currency": q.price_currency or "USD",
+                "change_percent": q.price_change_percent,
+                "data_source": q.source,
+            }
+            for symbol, q in quotes.items() if q.latest_price is not None
+        ])
 
     def run_catalog_build(self) -> dict:
         """Weekly catalog rebuild: CSV seed + Wikipedia + SEC EDGAR (Saturday 02:00)."""

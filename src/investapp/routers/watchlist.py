@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 
+from investapp.catalog import canonical_symbol
 from investapp.models import WatchlistAddRequest, WatchlistEntry, WatchlistResponse
+from investapp.routers.prices import ensure_price
 from investapp.services.portfolio import record_entry_fx
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
@@ -39,6 +41,9 @@ def add_to_watchlist(
     profile_id: str = DEFAULT_PROFILE_ID,
     repo: AppRepository = Depends(get_repository),
 ) -> WatchlistEntry:
+    # An entry saved under the plain ticker keeps it, so the same asset is not added twice.
+    if not repo.is_on_watchlist(profile_id, request.symbol):
+        request = request.model_copy(update={"symbol": canonical_symbol(request.symbol)})
     entry = repo.add_to_watchlist(
         profile_id=profile_id,
         symbol=request.symbol,
@@ -65,6 +70,7 @@ def add_to_watchlist(
             sectors=request.sectors,
             themes=request.themes,
         )
+        ensure_price(entry.symbol)
         record_entry_fx(repo, entry.entry_id, profile_id)
         entry = entry.model_copy(
             update={"quantity": request.quantity, "purchase_date": request.purchase_date}

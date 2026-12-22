@@ -67,6 +67,12 @@ what you want on the **Assistant** page: "I own 10 VWCE at 110", "watch Enel", "
 "max 4% per stock". It shows a list of what would change; you confirm it, and can undo it later. It
 runs on your computer by fixed rules, needs no AI account, and cannot place trades.
 
+If you set up an AI under **Settings**, you can also ask it questions about strategies, products and
+the markets. Amounts and dates you type are replaced by labels before a cloud AI sees them, web
+sources are listed with their dates, and each answer shows what it cost. In browsers with speech
+recognition you can speak instead of typing: you check the text before sending it, and a spoken
+request always shows the exact asset for you to confirm. Answers are opinions, not financial advice.
+
 ---
 
 ## Quick start (5 minutes)
