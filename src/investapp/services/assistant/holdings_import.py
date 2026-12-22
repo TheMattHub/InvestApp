@@ -33,7 +33,7 @@ MAX_ASSETS = 300
 MAX_LINE, MAX_LINES = 300, 5000  # of a list without column titles
 _HEADER_WITHIN = 40  # broker files often start with the account's details
 
-# Column titles in English, Italian, German, French and Spanish, as _plain() leaves them.
+# Column titles in English, Italian, German, French and Spanish, as plain() leaves them.
 _TITLES: dict[str, str] = {
     "isin": "isin|isin code|codice isin|code isin|codigo isin|symbol isin|isin wkn",
     "symbol": "symbol|ticker|ticker symbol|simbolo|symbole|kurzel",
@@ -58,7 +58,7 @@ _TITLES: dict[str, str] = {
     "side": "type|side|action|buy sell|transaction type|order type|transaction|operation|activity|tipo|operazione"
             "|segno|tipo operazione|typ|art|transaktion|sens|operacion|direction",
 }
-_COLUMN_OF = {title: column for column, titles in _TITLES.items() for title in titles.split("|")}
+COLUMN_OF = {title: column for column, titles in _TITLES.items() for title in titles.split("|")}
 _BUY = frozenset("buy|b|bought|purchase|savings plan|savings plan execution|market buy|limit buy|acquisto|compra|a|kauf"
                  "|sparplan|sparplanausfuhrung|achat|suscripcion|sottoscrizione|sottoscrizioni".split("|"))
 _SELL = frozenset("sell|s|sold|sale|market sell|limit sell|stop sell|vendita|v|verkauf|vente|venta|rimborso".split("|"))
@@ -136,7 +136,7 @@ class _Asks(Exception):
         self.questions = list(questions)
 
 
-def _plain(title: str) -> str:
+def plain(title: str) -> str:
     text = unicodedata.normalize("NFKD", re.sub(r"\(.*?\)|\[.*?\]", " ", title))
     words = re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c)).lower())
     if len(words) > 1 and words[-1].upper() in _CURRENCIES:
@@ -172,7 +172,7 @@ def _find_header(text: str, answers: Answers) -> tuple[list[str], list[list[str]
         for i, titles in enumerate(table[:_HEADER_WITHIN]):
             columns: dict[str, int] = {}
             for j, title in enumerate(titles):
-                column = _COLUMN_OF.get(_plain(title))
+                column = COLUMN_OF.get(plain(title))
                 if column:
                     columns.setdefault(column, j)
             for column, chosen in (("quantity", answers.quantity_column), ("name", answers.asset_column)):
@@ -198,7 +198,7 @@ def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, in
                 answers: Answers) -> tuple[list[_Row], int]:
     """The rows, and how many lines had no asset or no quantity (cash, totals, footnotes)."""
     has_trades = "side" in columns and any(
-        _plain(line[columns["side"]]) in _BUY | _SELL for line in lines if len(line) > columns["side"])
+        plain(line[columns["side"]]) in _BUY | _SELL for line in lines if len(line) > columns["side"])
     if not has_trades:
         columns = {k: v for k, v in columns.items() if k != "side"}  # "Type: ETF" says nothing about trades
     paid = columns.get("paid")
@@ -399,7 +399,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         if not quantity:
             other["with no shares"] += 1
             continue
-        side = _plain(row.side)
+        side = plain(row.side)
         if side in _SELL:
             quantity = -abs(quantity)
         elif side in _BUY:
