@@ -13,9 +13,10 @@ services:
       INVESTAPP_DATABASE_PATH: /data/investapp.db
       INVESTAPP_WEB_HOST: 0.0.0.0
       INVESTAPP_WEB_PORT: "8080"
-      # Trust the proxy's X-Forwarded headers (HTTPS cookie, sign-in limit per address). Safe only
-      # because the port below is published on this machine alone.
-      FORWARDED_ALLOW_IPS: "*"
+      # Trust X-Forwarded headers (HTTPS cookie, sign-in limit per address) from the host's proxy,
+      # which reaches the container through Docker's own network. Not "*": that would believe the
+      # address a visitor claims, and a new one per attempt would get around the sign-in limit.
+      FORWARDED_ALLOW_IPS: "127.0.0.1,172.16.0.0/12"
     ports:
       # Not reachable from outside: Tailscale Serve or an HTTPS proxy on the host forwards to it.
       - "127.0.0.1:8080:8080"

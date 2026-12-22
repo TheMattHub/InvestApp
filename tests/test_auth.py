@@ -2,9 +2,11 @@
 
 import base64
 import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from investapp import auth
 from investapp.app import create_app
@@ -126,6 +128,23 @@ def test_repeated_failures_are_blocked(client, monkeypatch):
     real = auth.time.monotonic
     monkeypatch.setattr(auth.time, "monotonic", lambda: real() + auth._FAILURE_WINDOW + 1)
     assert _login(client).status_code == 303
+
+
+def test_invented_forwarded_addresses_do_not_avoid_the_limit(monkeypatch, tmp_path):
+    """Behind the compose file's proxy setting, a visitor's own X-Forwarded-For entry is ignored."""
+    compose = (Path(__file__).parent.parent / "docker-compose.yml").read_text(encoding="utf-8")
+    trusted = re.search(r'FORWARDED_ALLOW_IPS: "([^"]+)"', compose)[1]
+    app = ProxyHeadersMiddleware(_app(monkeypatch, tmp_path), trusted_hosts=trusted)
+    client = TestClient(app, client=("172.18.0.1", 5000), follow_redirects=False)
+
+    def attempt(i, visitor, password="wrong"):
+        # The proxy appends the real address to whatever the visitor sent.
+        return _login(client, password, headers={"X-Forwarded-For": f"203.0.113.{i}, {visitor}"})
+
+    for i in range(auth._MAX_FAILURES):
+        assert attempt(i, "198.51.100.7").status_code == 401
+    assert attempt(99, "198.51.100.7", PASSWORD).status_code == 429
+    assert attempt(99, "198.51.100.8", PASSWORD).status_code == 303
 
 
 @pytest.mark.parametrize("username,password", [(USER, PASSWORD), ("", "")])
