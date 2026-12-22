@@ -10,6 +10,7 @@ A row is closed exactly once. When it cannot be scored it is closed with a `sett
 instead of an excess return, so gaps are counted rather than hidden.
 """
 import logging
+import math
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -35,6 +36,9 @@ _MAX_CONSECUTIVE_OUTAGES = 3
 _NO_DATA_STATUS = {400, 404, 422}
 
 _DIRECTIONS = {"Buy": 1, "Overweight": 1, "Hold": 0, "Underweight": -1, "Sell": -1}
+
+# Two-sided 95% point of the normal distribution.
+_Z95 = 1.96
 
 Closes = dict[date, float]
 
@@ -209,12 +213,44 @@ def run_settlement_job(repo: AppRepository | None = None, service: SettlementSer
     return counts
 
 
+def _separate_windows(windows: list[tuple[date, date]]) -> int:
+    """The most windows that can be picked without any two overlapping."""
+    count, busy_until = 0, date.min
+    for start, end in sorted(windows, key=lambda w: w[1]):
+        if start >= busy_until:
+            count, busy_until = count + 1, end
+    return count
+
+
+def independent_views(windows: dict[str, list[tuple[date, date]]]) -> float:
+    """How many independent views the given (start, end) windows per asset are worth.
+
+    Views on one asset with overlapping windows largely share one outcome, so they are treated as
+    one repeated view. An asset with many repeats also dominates the pooled hit rate, which lowers
+    the count further (Kish's effective sample size). Views on different assets count as
+    independent, which is generous when the assets move together.
+    """
+    windows = {asset: w for asset, w in windows.items() if w}
+    if not windows:
+        return 0.0
+    total = sum(len(w) for w in windows.values())
+    return total**2 / sum(len(w) ** 2 / _separate_windows(w) for w in windows.values())
+
+
+def hit_rate_range(hit_rate: float, n: float) -> tuple[float, float]:
+    """95% Wilson score interval for a hit rate over `n` independent views."""
+    spread = _Z95**2 / n
+    centre = (hit_rate + spread / 2) / (1 + spread)
+    half = _Z95 / (1 + spread) * math.sqrt(hit_rate * (1 - hit_rate) / n + spread / (4 * n))
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
 def summary(repo: AppRepository) -> dict[str, Any]:
     """Track record per source, the blend first. Hit rate and average excess return cover settled
     views that took a side; the average is signed by that side, so a correct "will lag" call
-    counts as a gain."""
+    counts as a gain. `hit_rate_low`/`_high` is the 95% range over the independent views."""
     groups: dict[str, dict[str, Any]] = {}
-    symbols: dict[str, set[str]] = defaultdict(set)
+    windows: dict[str, dict[str, list[tuple[date, date]]]] = defaultdict(lambda: defaultdict(list))
     gains: dict[str, list[float]] = defaultdict(list)
     next_due: date | None = None
     for row in repo.list_ai_decision_outcomes():
@@ -235,11 +271,15 @@ def summary(repo: AppRepository) -> dict[str, Any]:
             g["scored"] += 1
             g["hits"] += gain > 0
             gains[source].append(gain)
-            symbols[source].add(row["symbol"].upper())
+            windows[source][row["symbol"].upper()].append(
+                (decision_day(row["created_at"]), due_day(row["created_at"], row["horizon_days"])))
     for source, g in groups.items():
         n = g["scored"]
-        g["assets"] = len(symbols[source])
+        g["assets"] = len(windows[source])
         g["hit_rate"] = g["hits"] / n if n else None
+        g["independent"] = independent_views(windows[source])
+        g["hit_rate_low"], g["hit_rate_high"] = (
+            hit_rate_range(g["hit_rate"], g["independent"]) if n else (None, None))
         g["avg_excess_return"] = sum(gains[source]) / n if n else None
     return {
         "sources": sorted(groups.values(), key=lambda g: (g["source"] != "blend", g["source"])),

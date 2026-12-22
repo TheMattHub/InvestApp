@@ -10,7 +10,14 @@ from fastapi.testclient import TestClient
 from investapp.config import get_settings
 from investapp.services import fx
 from investapp.services.analysis import scorecard
-from investapp.services.analysis.scorecard import SettlementService, direction, due_day, summary
+from investapp.services.analysis.scorecard import (
+    SettlementService,
+    direction,
+    due_day,
+    hit_rate_range,
+    independent_views,
+    summary,
+)
 from investapp.services.providers import YahooQuoteProvider
 from investapp.storage import AppRepository, get_connection, init_db
 
@@ -230,9 +237,36 @@ def test_summary_signs_returns_by_side_and_keeps_neutral_views_out(repo):
     blend, garp = out["sources"]
     assert blend == {"source": "blend", "pending": 1, "scored": 4, "hits": 2, "no_direction": 1,
                      "unscored": 1, "assets": 3, "hit_rate": 0.5,
-                     "avg_excess_return": pytest.approx(0.03)}
+                     "avg_excess_return": pytest.approx(0.03),
+                     # A counts twice for one outcome: 4 views on 3 assets are worth 16 / 6.
+                     "independent": pytest.approx(16 / 6),
+                     "hit_rate_low": pytest.approx(0.1167, abs=1e-3),
+                     "hit_rate_high": pytest.approx(0.8833, abs=1e-3)}
     assert garp["pending"] == 1 and garp["hit_rate"] is None and garp["avg_excess_return"] is None
     assert out["next_due"] == due_day(str(START), 126).isoformat()
+
+
+def test_independent_views_discount_repeats():
+    def weekly(count, horizon=365):
+        starts = [START + timedelta(weeks=i) for i in range(count)]
+        return [(s, s + timedelta(days=horizon)) for s in starts]
+
+    assert independent_views({}) == 0
+    assert independent_views({"A": weekly(1), "B": weekly(1)}) == 2
+    assert independent_views({"A": weekly(20)}) == 1
+    # Three years of weekly one-year views: three separate years, not 157 results.
+    assert independent_views({"A": weekly(157)}) == pytest.approx(3)
+    # Back-to-back windows share no days.
+    assert independent_views({"A": [(START, DUE), (DUE, DUE + timedelta(days=365))]}) == 2
+    # One asset logged 50 times outweighs ten logged once.
+    assert independent_views({"A": weekly(50), **{f"B{i}": weekly(1) for i in range(10)}}) < 1.5
+
+
+def test_hit_rate_range():
+    assert hit_rate_range(0.6, 20) == pytest.approx((0.3866, 0.7812), abs=1e-4)
+    low, high = hit_rate_range(1.0, 1)
+    assert low == pytest.approx(0.2065, abs=1e-4) and high == 1.0
+    assert hit_rate_range(0.0, 5)[0] == 0.0
 
 
 def test_summary_empty(repo):

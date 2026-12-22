@@ -4956,9 +4956,9 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const cell = 'padding:6px 10px 6px 0;white-space:nowrap;font-variant-numeric:tabular-nums;';
       const rows = d.sources.map(s => `<tr style="border-top:1px solid var(--border);">
           <td style="${cell}color:var(--text);">${_esc(_SCORECARD_SOURCES[s.source] || s.source)}</td>
-          <td style="${cell}">${pct(s.hit_rate)}</td>
+          <td style="${cell}">${pct(s.hit_rate)}${s.scored ? ` <span class="text-subtle">(${Math.round(s.hit_rate_low * 100)} to ${Math.round(s.hit_rate_high * 100)}%)</span>` : ''}</td>
           <td style="${cell}${color(s.avg_excess_return)}">${pct(s.avg_excess_return, true)}</td>
-          <td style="${cell}">${s.scored}${s.scored ? ` on ${s.assets} asset${s.assets === 1 ? '' : 's'}` : ''}</td>
+          <td style="${cell}">${s.scored}${s.scored ? ` on ${s.assets} asset${s.assets === 1 ? '' : 's'}, worth ${Math.max(1, Math.round(s.independent))} independent` : ''}</td>
           <td style="${cell}">${s.no_direction}</td>
           <td style="${cell}">${s.unscored}</td>
           <td style="${cell}">${s.pending}</td>
@@ -4969,7 +4969,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         <p class="text-xs text-subtle" style="margin-top:10px;">
           A hit is an asset that beat its benchmark after a positive view, or lagged it after a negative one.
           Average excess return counts gains from following the view, dividends included, in the benchmark's currency.
-          The combined rating is logged again every week, so its scores overlap: read them with the number of assets.
+          The range in brackets is where the true hit rate probably lies (95% confidence). While it includes 50%, the record could be luck.
+          Repeated views on one asset over the same months count as one independent view.
         </p>`;
     }
 
