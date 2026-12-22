@@ -44,7 +44,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Done: import from a pasted list or a broker's CSV file; a file of trades is recorded trade by trade, and importing a newer file adds only what is new.
    - Done: check-up of the records, a weekly message about anything new, and reminders, by email or Telegram.
    - Suggestions from the portfolio, markets and news come from the conversation, on request. A regular AI message is left out for now, as each one costs money.
-   - A connection (MCP) for other AI assistants, off by default, never returning amounts.
+   - Done: a connection (MCP) for other AI assistants, off by default, never returning amounts. It works for assistants that can send a key, such as Claude Code. Web and phone assistants that need a sign-in page (OAuth) and an HTTPS address wait for hosting.
 6. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).

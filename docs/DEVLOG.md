@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1114 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1159 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,15 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22 (assistant, connection for other assistants)
+
+- Another AI assistant can use InvestApp over MCP (`/mcp`): look up assets and markets, leave requests about the records, and ask for practice trades. Off until a key is made in Settings; replacing or turning off the key takes effect at once.
+- A request is stored as written and answered the same way whatever the records hold. Otherwise "sold 40", "sold 50" would find out how many shares there are. It waits on the Assistant page and is always shown as a proposal, at every automation level. Practice trades always wait too.
+- The owner's concern: what an AI reads goes to the company that runs it, and InvestApp cannot tell which AI is connected. So a warning has to be accepted before a key is made, and the profile, the names of what is owned and the percentages have a switch each, off at first. Amounts are never sent. What InvestApp can't prevent, and says: an assistant on the same computer may open the database file itself.
+- Closed side ways while the switches are off: practice copies of the real portfolio, reasons for refused trades (a lock, the country, the brokers), ratings and stored figures (they exist mostly for followed assets), and holdings listed by size.
+- Written by hand instead of with the official SDK, which would add about 20 packages for seven functions. Checked against that SDK's client in the current and the older protocol, and with Claude Code's connection check. No AI was asked anything.
+- Known gap: no OAuth, so assistants that only accept a sign-in page cannot connect yet.
 
 ### 2026-12-22 (assistant, practice trades and one level)
 

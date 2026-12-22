@@ -52,8 +52,10 @@ ALL_KEYS: list[str] = list(_KEY_MAP.keys())
 
 # Secrets are never sent to the browser: the API shows SECRET_PLACEHOLDER when one is stored,
 # and a save that echoes the placeholder back leaves the stored value alone.
+CONNECTION_KEY = "connection_key"  # with what it may see; written by services/assistant/connection only
 SECRET_KEYS: frozenset[str] = frozenset(
     {
+        CONNECTION_KEY,
         "anthropic_api_key", "smtp_password", "telegram_bot_token", "github_token",
         "alpha_vantage_key", "twelve_data_key",
     }

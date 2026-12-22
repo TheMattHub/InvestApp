@@ -29,6 +29,7 @@ SESSION_SECONDS = 30 * 24 * 3600
 _RENEW_BELOW = SESSION_SECONDS // 2  # a visit in the second half of the period renews the cookie
 
 _PUBLIC_PATHS = {"/health", "/login"}
+MCP_PATH = "/mcp"  # another assistant sends its own key, checked in routers/connection.py
 _PUBLIC_PREFIX = "/static/"  # icons, manifest, chart library: nothing personal
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _MAX_LOGIN_BODY = 4096
@@ -143,7 +144,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if path == "/login":
             return await self._login(request)
-        if path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIX):
+        if path in _PUBLIC_PATHS or path == MCP_PATH or path.startswith(_PUBLIC_PREFIX):
             return await call_next(request)
 
         remaining = self._session_remaining(request.cookies.get(SESSION_COOKIE, ""))

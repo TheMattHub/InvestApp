@@ -21,7 +21,7 @@ def get_config() -> JSONResponse:
         for k, v in svc.get_all().items()
     }
     # The browser takes its list of secret inputs from here instead of keeping its own copy.
-    masked["secret_keys"] = sorted(SECRET_KEYS)
+    masked["secret_keys"] = sorted(SECRET_KEYS & set(ALL_KEYS))
     return JSONResponse(masked)
 
 

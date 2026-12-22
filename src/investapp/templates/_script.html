@@ -72,6 +72,7 @@
     setTimeout(initAnimations, 30);
     if (target === 'news') initNewsPage();
     if (target === 'assistant') loadAssistant();
+    if (target === 'config') _connection('GET');
     if (target === 'dashboard') { loadValueHero(); _loadDashboardFindings(); }
     if (target === 'portfolio') initPortfolioPage();
     if (target === 'trading') initTradingPage();
@@ -1682,6 +1683,46 @@
     }
   })();
 
+  // ── Connection for another assistant ─────
+  async function _connection(method, path, body) {
+    const el = id => document.getElementById('mcp-' + id);
+    let found;
+    try {
+      const r = await fetch('/api/connection' + (path || ''), {
+        method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      if (!r.ok) throw new Error(`The server answered ${r.status}.`);
+      found = await r.json();
+    } catch (e) {
+      if (method !== 'GET') await _connection('GET');  // show what really holds
+      el('state').textContent = 'This did not work. ' + e.message;
+      return;
+    }
+    const on = !!found.since;
+    el('state').textContent = on ? `On, with a key made on ${_day(found.since)}.` : 'Off.';
+    el('start').hidden = on;
+    el('accept').checked = false;
+    el('create').disabled = !on;
+    el('create').textContent = on ? 'Replace the key' : 'Create a key';
+    el('off').hidden = el('shares').hidden = !on;
+    for (const [name, shared] of Object.entries(found.shares)) el(name).checked = shared;
+    el('weights').disabled = !found.shares.holdings;
+    if (method === 'PUT') return;  // a key just made stays on screen
+    const address = location.origin + '/mcp';
+    el('key').hidden = !found.key;
+    el('address').textContent = found.key ? address : '';
+    el('secret').textContent = found.key || '';
+    el('command').textContent = found.key
+      ? `claude mcp add --transport http investapp ${address} --header "Authorization: Bearer ${found.key}"` : '';
+  }
+  function createConnection() {
+    if (!document.getElementById('mcp-off').hidden && !confirm('Replace the key? The old one stops working at once.')) return;
+    _connection('POST', '', { accepted: true });
+  }
+  function saveConnectionShares() {
+    const is = name => document.getElementById('mcp-' + name).checked;
+    _connection('PUT', '/shares', { profile: is('profile'), holdings: is('holdings'), weights: is('weights') && is('holdings') });
+  }
+
   // ── AI test connection + spend meter ─────
   document.getElementById('cfg-ai-test-btn')?.addEventListener('click', async () => {
     const out = document.getElementById('cfg-ai-test-result');
@@ -2562,6 +2603,11 @@
         ${f.action ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_doFinding(${i})">${_esc(f.action)}</button>` : ''}</details>`).join('')
       : '<p class="text-sm text-muted">Everything looks in order.</p>';
     document.getElementById('as-weekly').checked = _upkeep.weekly;
+    document.getElementById('as-requests-card').hidden = !_upkeep.requests.length;
+    document.getElementById('as-requests').innerHTML = _upkeep.requests.map(r => `
+      <div class="as-reminder"><span><b>${_esc(r.text)}</b><small>${_day(r.created_at)}</small></span>
+        <span class="row gap-6" style="flex:none;flex-wrap:nowrap;"><button type="button" class="btn btn-ghost btn-sm" onclick="reviewRequest(${r.id})">Review</button>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="Dismiss: ${_esc(r.text)}" onclick="dismissRequest(${r.id})">Dismiss</button></span></div>`).join('');
     document.getElementById('as-reminders').innerHTML = _upkeep.reminders.length ? _upkeep.reminders.map(r => `
       <div class="as-reminder"><span><b>${_esc(r.text)}</b><small>${_esc(r.when)}</small></span>
         <button type="button" class="btn btn-ghost btn-sm" aria-label="Remove the reminder: ${_esc(r.text)}" onclick="_removeReminder(${r.id})">Remove</button></div>`).join('')
@@ -2571,7 +2617,10 @@
   async function _loadDashboardFindings() {
     const link = document.getElementById('alerts-findings'), none = document.getElementById('alerts-none');
     let n = 0;
-    try { n = (await _asFetch('/upkeep')).findings.filter(f => f.key !== 'no-profile').length; } catch (e) { /* no link */ }
+    try {
+      const found = await _asFetch('/upkeep');
+      n = found.findings.filter(f => f.key !== 'no-profile').length + found.requests.length;
+    } catch (e) { /* no link */ }
     link.hidden = !n;
     link.innerHTML = `${n} thing${n === 1 ? '' : 's'} worth a look${_ic('chevron-right')}`;
     if (none) none.hidden = n > 0;
@@ -2583,6 +2632,21 @@
     const input = document.getElementById('as-input');
     input.value = f.fill;
     input.focus();
+  }
+  // Read like a typed request, and always shown as a proposal first.
+  async function reviewRequest(id) {
+    if (_asBusy) return;
+    const asked = _upkeep.requests.find(r => r.id === id);
+    let reply;
+    try { reply = await _asFetch(`/requests/${id}/review`, null, 'POST'); }
+    catch (e) { reply = { text: e.message }; }
+    _asTurns.push({ me: `From your other assistant: ${asked.text}` });
+    await _afterReply(reply, true);
+    _loadUpkeep();
+  }
+  async function dismissRequest(id) {
+    try { await _asFetch('/requests/' + id, null, 'DELETE'); } catch (e) { /* handled already */ }
+    _loadUpkeep();
   }
   async function _removeReminder(id) {
     try { await _asFetch('/reminders/' + id, null, 'DELETE'); } catch (e) { /* gone already */ }
@@ -2613,7 +2677,7 @@
     }
     if ((reply.choices || []).length) {
       html += `<div class="as-choices">${reply.choices.map((c, j) =>
-        `<button class="chip-label" onclick="sendToAssistant(_asTurns[${i}].reply.choices[${j}].send)">${_esc(c.label)}</button>`).join('')}</div>`;
+        `<button class="chip-label" onclick="_pickChoice(${i}, ${j})">${_esc(c.label)}</button>`).join('')}</div>`;
     }
     if (reply.open === 'trading') html += '<div class="btn-row"><a class="btn btn-ghost btn-sm" href="#trading">Open Automatic trading</a></div>';
     return `<div class="as-turn">${html}</div>`;
@@ -2660,7 +2724,12 @@
       : '<p class="text-sm text-muted">Nothing yet. Changes you make here are listed with an Undo.</p>';
   }
 
-  async function sendToAssistant(text, spoken) {
+  // Answers to a connected assistant's request keep asking first, whatever the level.
+  function _pickChoice(i, j) {
+    const turn = _asTurns[i], choice = turn.reply.choices[j];
+    sendToAssistant(choice.send, false, turn.ask && !choice.confirms);
+  }
+  async function sendToAssistant(text, spoken, ask) {
     text = text.trim();
     if (!text || _asBusy) return;
     const talk = _asTalk;
@@ -2668,13 +2737,13 @@
     _asBusy = true;
     _drawAssistantLog();
     let reply;
-    try { reply = await _asFetch('/message', { text, spoken: !!spoken, conversation: talk }); }
+    try { reply = await _asFetch('/message', { text, spoken: !!spoken, ask: !!ask, conversation: talk }); }
     catch (e) { reply = { text: e.message }; }
     _asBusy = false;
     if (talk !== _asTalk) { _drawAssistantLog(); return; }  // a new conversation was started meanwhile
     if (reply.show) { _asTurns.pop(); _drawAssistantLog(); showPage(reply.show); return; }
     if (reply.start_import) { _asTurns.pop(); startImport(); return; }
-    await _afterReply(reply);
+    await _afterReply(reply, ask);
     if (spoken) _readAloud(reply);
     if (reply.start_setup) startAssistantSetup();
   }
@@ -2695,9 +2764,9 @@
     _heard = false;
   });
 
-  async function _afterReply(reply) {
+  async function _afterReply(reply, ask) {
     const parts = [reply, ...(reply.also || [])];
-    parts.forEach(p => { if (p.change_set) _syncChange(p.change_set); _asTurns.push({ reply: p }); });
+    parts.forEach(p => { if (p.change_set) _syncChange(p.change_set); _asTurns.push({ reply: p, ask: !!ask }); });
     _drawAssistantLog();
     if (parts.some(p => p.done)) _loadUpkeep();
     if (parts.some(p => p.change_set && p.change_set.status !== 'proposed')) await _refreshAssistantSide();

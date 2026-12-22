@@ -175,6 +175,44 @@
       </div>
     </div>
 
+    <!-- Connection for another assistant -->
+    <div class="card setting">
+      <div class="setting-intro"><h2>Connect another assistant</h2><p>Lets an AI assistant you already use, such as Claude Code, work with InvestApp over MCP. Off unless you create a key.</p></div>
+      <div class="field-stack">
+        <p class="text-sm">It gets market data and your practice portfolios, and can leave requests that wait for your yes. It never gets amounts, share counts or cash from InvestApp.</p>
+        <p id="mcp-state" class="text-sm" role="status"></p>
+        <div id="mcp-start" class="stack" style="gap:12px;" hidden>
+          <div class="notice" style="margin:0;"><div class="stack" style="gap:8px;">
+            <p><b>Before you connect one</b></p>
+            <p>What the assistant reads here goes to the company that runs it, unless its model runs on your own computer. So does everything you type to it, amounts included.</p>
+            <p>An assistant that works on this computer, such as Claude Code, may also be able to open InvestApp's pages and its database file, and see everything. Don't start it in InvestApp's folder or let it read that folder, and give InvestApp a login.</p>
+            <p>The private choice is a model on your own computer: choose it under AI analysts above and ask on the Assistant page. Then nothing goes to an AI company.</p>
+          </div></div>
+          <label class="text-sm check-row"><input id="mcp-accept" type="checkbox" onchange="document.getElementById('mcp-create').disabled = !this.checked" />
+            <span>I understand what the assistant's company can see</span></label>
+        </div>
+        <div id="mcp-key" class="stack" style="gap:8px;" hidden>
+          <p class="text-sm"><b>Copy this now: the key is not shown again.</b> Treat it like a password.</p>
+          <div class="text-sm">Address <code id="mcp-address"></code></div>
+          <div class="text-sm">Key <code id="mcp-secret"></code></div>
+          <div class="text-sm">For Claude Code, run <code id="mcp-command"></code></div>
+        </div>
+        <div id="mcp-shares" class="stack" style="gap:10px;" hidden>
+          <div class="form-label">What it may also see</div>
+          <label class="text-sm check-row"><input id="mcp-profile" type="checkbox" onchange="saveConnectionShares()" />
+            <span>My profile and limits<span class="text-xs text-muted" style="display:block;">Risk, goals, preferences, experience, how stable your income is, how many months of savings you keep, and portfolio limits. Not your name or budget.</span></span></label>
+          <label class="text-sm check-row"><input id="mcp-holdings" type="checkbox" onchange="saveConnectionShares()" />
+            <span>The names of what I own<span class="text-xs text-muted" style="display:block;">Also practice portfolios copied from your real one, and InvestApp's ratings.</span></span></label>
+          <label class="text-sm check-row"><input id="mcp-weights" type="checkbox" onchange="saveConnectionShares()" />
+            <span>Their percentages<span class="text-xs text-muted" style="display:block;">Each holding's share of the portfolio. Needs the names.</span></span></label>
+        </div>
+        <div class="btn-row">
+          <button id="mcp-create" type="button" class="btn btn-ghost" onclick="createConnection()" disabled>Create a key</button>
+          <button id="mcp-off" type="button" class="btn btn-ghost" onclick="_connection('DELETE')" hidden>Turn off</button>
+        </div>
+      </div>
+    </div>
+
     <div class="save-bar">
       <button id="cfg-save-btn" class="btn btn-primary">Save settings</button>
     </div>

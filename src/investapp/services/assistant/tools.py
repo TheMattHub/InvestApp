@@ -67,7 +67,7 @@ TOOLS = [
                "money in the portfolio's currency", reason="One short sentence"),
 ]
 
-_CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
+CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
             "remove", "sell", "own", "buy", "remind", "pause_trading"}
 MAX_TRADES = 5  # in one message
 
@@ -81,7 +81,7 @@ def compact(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
-def _pct(value: float | None) -> str | None:
+def pct(value: float | None) -> str | None:
     # With the % sign the privacy check reads it as a share, not as an amount.
     return None if value is None else f"{value:.1f}%"
 
@@ -90,8 +90,9 @@ class ToolBox:
     """Runs the calls of one message. `replies` collects what the person has to see or decide."""
 
     def __init__(self, repo: AppRepository, vault: Vault, share_weights: bool, outside_text: bool,
-                 spoken: bool = False) -> None:
+                 spoken: bool = False, amounts: bool = True) -> None:
         self._repo = repo
+        self._amounts = amounts  # False leaves them out altogether, labels included
         self._vault = vault
         self._share = share_weights
         self.outside_text = outside_text  # headlines or web pages were read in this conversation
@@ -126,7 +127,7 @@ class ToolBox:
             "symbol": asset.symbol, "name": asset.name, "type": asset.asset_type, "regions": asset.regions,
             "sectors": asset.sectors, "risk": asset.risk_level, "currency": asset.price_currency,
             "yearly_cost": None if asset.ter_pct is None else f"{asset.ter_pct}%",
-            "returns": {k: _pct(market_context._return_pct(history, today, d))
+            "returns": {k: pct(market_context._return_pct(history, today, d))
                         for k, d in (("3m", 91), ("1y", 365), ("3y", 1095))},
         }
         facts = self._repo.get_fundamentals([asset.symbol]).get(asset.symbol)
@@ -149,13 +150,16 @@ class ToolBox:
             "profile": profile_view(stored[0]) if stored else "not set up",
             "limits": {k: f"{v * 100:g}%" for k, v in caps.current_caps(self._repo, AppSettingsService(self._repo)).items()},
         }
-        if stored:
+        if stored and self._amounts:
             p = stored[0]
             out["to_invest_now"] = self._amount(p.lump_sum_amount)
             out["to_invest_monthly"] = self._amount(p.monthly_budget)
         if summary.holdings:
-            out["portfolio_value"] = self._amount(summary.total_current_value)
-            out["holdings"] = {h.symbol: self._amount(h.current_value) for h in summary.holdings}
+            if self._amounts:
+                out["portfolio_value"] = self._amount(summary.total_current_value)
+                out["holdings"] = {h.symbol: self._amount(h.current_value) for h in summary.holdings}
+            else:
+                out["holdings"] = sorted(h.symbol for h in summary.holdings)  # by size would tell the largest
             if self._share:
                 weights = weights_view(summary, service.get_allocation_breakdown("default", self._repo))
                 out["weights"] = {k: {n: f"{v}%" for n, v in part.items()} for k, part in weights.items()}
@@ -179,7 +183,7 @@ class ToolBox:
             self.outside_text = True
         return compact({
             "economy": context["macro"],
-            "regions": {r: {"3m": _pct(v["return_3m"]), "1y": _pct(v["return_12m"])}
+            "regions": {r: {"3m": pct(v["return_3m"]), "1y": pct(v["return_12m"])}
                         for r, v in context["regions"].items()},
             "headlines": [[i.published_at[:16], i.title[:160]] for i in items[:8]] or "none available",
         })
@@ -199,7 +203,7 @@ class ToolBox:
         except ValueError as exc:
             return f"not done: {self._vault.mask(str(exc))}"
         else:
-            if intent is None or intent.kind not in _CHANGES:
+            if intent is None or intent.kind not in CHANGES:
                 return "error: not one of the forms above, or not possible from here"
         # Text from the web could talk the AI into a change, so after reading any the person confirms.
         reply = AssistantService(self._repo, from_ai=True, always_ask=self.outside_text,
@@ -225,9 +229,9 @@ class ToolBox:
             if p["copy_of_real_holdings"] and not self._share:
                 out["holdings"] = "a copy of their real ones; not shared, the person can allow percentages under Settings"
             else:
-                out |= {"cash": _pct(p["cash_pct"]), "result": _pct(p["result_pct"]),
-                        "world_index_result": _pct(p["index_result_pct"]),
-                        "holdings": {h["symbol"]: {"weight": _pct(h["weight_pct"]), "gain": _pct(h["gain_pct"])}
+                out |= {"cash": pct(p["cash_pct"]), "result": pct(p["result_pct"]),
+                        "world_index_result": pct(p["index_result_pct"]),
+                        "holdings": {h["symbol"]: {"weight": pct(h["weight_pct"]), "gain": pct(h["gain_pct"])}
                                      for h in p["positions"]}}
             found.append(out)
         status = agent.trading_status()
