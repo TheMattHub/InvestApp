@@ -1,4 +1,5 @@
 """Company lists of ETFs: issuer formats (recorded answers), refresh, look-through and overlap."""
+import csv
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -231,3 +232,15 @@ def test_endpoints_and_card(repo, monkeypatch):
     assert client.post("/api/portfolio/look-through/refresh").status_code == 409
     html = client.get("/").text
     assert 'id="portfolio-look-through"' in html and "loadLookThrough();" in html
+
+
+def test_catalogue_isins_have_a_valid_check_digit():
+    for path in (Path(__file__).parents[1] / "data" / "universes").glob("*.csv"):
+        with path.open(encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if not (isin := row["isin"]):
+                    continue
+                digits = "".join(str(int(c, 36)) for c in isin)
+                total = sum(sum(divmod(int(d) * (1 + i % 2), 10))
+                            for i, d in enumerate(reversed(digits)))
+                assert len(isin) == 12 and total % 10 == 0, (path.name, row["symbol"], isin)
