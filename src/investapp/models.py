@@ -763,6 +763,33 @@ class TrueReturns(BaseModel):
     left_out: dict[str, str] = Field(default_factory=dict)
 
 
+class SavingsGoal(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    amount: float = Field(gt=0, le=1e12, allow_inf_nan=False)  # base currency, in today's money
+    target_date: date
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip(cls, v: Any) -> Any:
+        return v.strip() if isinstance(v, str) else v
+
+
+class GoalProgress(BaseModel):
+    goal: SavingsGoal
+    base_currency: str
+    value: float  # the whole portfolio today
+    monthly: float  # the profile's monthly budget
+    months: int  # until the target date
+    status: Literal["reached", "ahead", "on_track", "behind", "missed"]
+    expected: float  # at average growth, in today's money
+    cautious: float  # when markets do worse than in about 5 of 6 cases
+    growth_pct: float  # yearly, after inflation
+    monthly_needed: float
+    soon: bool  # needed within five years
+    unpriced: int = 0  # holdings counted at cost
+    unconverted: list[str] = Field(default_factory=list)  # holdings not counted
+
+
 class SplitIdea(BaseModel):
     symbol: str
     name: str

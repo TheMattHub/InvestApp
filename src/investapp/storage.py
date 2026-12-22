@@ -20,6 +20,7 @@ from investapp.models import (
     Recommendation,
     RecommendationSnapshot,
     RiskTolerance,
+    SavingsGoal,
     StoredAlert,
     SuitabilityProfile,
     UserProfile,
@@ -215,6 +216,12 @@ _SCHEMA_STATEMENTS: list[str] = [
     """CREATE INDEX IF NOT EXISTS idx_transactions_symbol ON transactions(profile_id, symbol)""",
     """CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_import_ref
         ON transactions(profile_id, import_ref) WHERE import_ref IS NOT NULL""",
+    """CREATE TABLE IF NOT EXISTS savings_goals (
+        profile_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        amount REAL NOT NULL,
+        target_date TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS virtual_portfolios (
         portfolio_id INTEGER PRIMARY KEY AUTOINCREMENT,
         profile_id TEXT NOT NULL,
@@ -1846,6 +1853,27 @@ class AppRepository:
     # Data portability
     # ------------------------------------------------------------------
 
+    def save_goal(self, goal: SavingsGoal, profile_id: str = DEFAULT_PROFILE_ID) -> None:
+        with get_connection() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO savings_goals (profile_id, name, amount, target_date) "
+                "VALUES (?, ?, ?, ?)",
+                (profile_id, goal.name, goal.amount, goal.target_date.isoformat()),
+            )
+
+    def get_goal(self, profile_id: str = DEFAULT_PROFILE_ID) -> SavingsGoal | None:
+        with get_connection() as connection:
+            row = connection.execute(
+                "SELECT name, amount, target_date FROM savings_goals WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchone()
+        return SavingsGoal.model_validate(row) if row else None
+
+    def delete_goal(self, profile_id: str = DEFAULT_PROFILE_ID) -> bool:
+        with get_connection() as connection:
+            return connection.execute(
+                "DELETE FROM savings_goals WHERE profile_id = ?", (profile_id,)).rowcount > 0
+
     def export_data(self, snapshot_limit: int = 20) -> dict[str, object]:
         with get_connection() as connection:
             profiles = [
@@ -1871,6 +1899,7 @@ class AppRepository:
                 ).fetchall()
             ]
             transactions = connection.execute("SELECT * FROM transactions ORDER BY tx_id").fetchall()
+            goals = connection.execute("SELECT * FROM savings_goals").fetchall()
             alerts = [
                 dict(row)
                 for row in connection.execute(
@@ -1919,6 +1948,7 @@ class AppRepository:
             "watchlist_entries": watchlist,
             "holding_metadata": holding_metadata,
             "transactions": transactions,
+            "savings_goals": goals,
             "alert_events": alerts,
             "recommendation_snapshots": snapshots,
             "virtual_portfolios": virtual_portfolios,
@@ -1931,6 +1961,7 @@ class AppRepository:
             "watchlist_entries": 0,
             "holding_metadata": 0,
             "transactions": 0,
+            "savings_goals": 0,
             "alert_events": 0,
             "recommendation_snapshots": 0,
             "virtual_portfolios": 0,
@@ -1950,6 +1981,14 @@ class AppRepository:
                     (row["profile_id"], row["profile_json"], row["updated_at"]),
                 )
                 counts["profiles"] += 1
+
+            for row in data.get("savings_goals", []):  # like the profile, the backup's wins
+                connection.execute(
+                    "INSERT OR REPLACE INTO savings_goals (profile_id, name, amount, target_date) "
+                    "VALUES (?, ?, ?, ?)",
+                    (row["profile_id"], row["name"], row["amount"], row["target_date"]),
+                )
+                counts["savings_goals"] += 1
 
             # An asset with a history here keeps it: merging two histories would count trades twice.
             known = {(r["profile_id"], r["symbol"]) for r in connection.execute(

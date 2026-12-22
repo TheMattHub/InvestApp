@@ -1011,6 +1011,93 @@
       ${out.length ? `<p class="text-sm text-amber" style="margin-top:8px;">Left out: ${out.map(([s, w]) => `${_esc(s)} (${why[w]})`).join(', ')}.</p>` : ''}</div>`;
   }
 
+  let _goal = null;
+  async function loadGoal() {
+    const card = document.getElementById('savings-goal');
+    try {
+      const resp = await fetch('/api/portfolio/goal');
+      if (resp.status === 404) { card.style.display = 'none'; return; }
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      _goal = await resp.json();
+    } catch (e) {
+      card.style.display = '';
+      card.innerHTML = '<h2>Savings goal</h2><p class="text-sm text-muted">Could not load your goal right now.</p>';
+      return;
+    }
+    card.style.display = '';
+    renderGoal();
+  }
+  function _month(iso) {
+    return new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  }
+  function renderGoal() {
+    const card = document.getElementById('savings-goal'), p = _goal;
+    if (!p) {
+      card.innerHTML = `<div class="card-head" style="margin-bottom:0;"><div><h2>Savings goal</h2>
+        <p class="text-sm text-muted">A house, retirement, a sabbatical: see whether you are on track.</p></div>
+        <button class="btn btn-ghost btn-sm" onclick="editGoal()">Set a goal</button></div>`;
+      return;
+    }
+    const cur = _esc(p.base_currency), money = n => `${_whole(n)} ${cur}`;
+    const done = Math.min(100, 100 * p.value / p.goal.amount), left = p.monthly_needed - p.monthly;
+    const lines = {
+      reached: ['You have reached it', 'Your portfolio is worth the goal today. Consider moving what you need soon out of shares.'],
+      ahead: ['Well on track', 'Saving as planned, you would get there even if markets do poorly.'],
+      on_track: ['On track', `Saving as planned, you would get there with average markets. In weak markets you would end near ${money(p.cautious)}.`],
+      behind: ['Behind', `Saving ${money(p.monthly)} a month, you would end near ${money(p.expected)}. ${money(left)} more a month would close the gap, or a later date.`],
+      missed: ['The date has passed', 'Choose a new date to see what it takes.'],
+    };
+    const [title, text] = lines[p.status];
+    const pill = { reached: 'green', ahead: 'green', on_track: 'green', behind: 'amber', missed: 'amber' }[p.status];
+    const notes = [
+      !p.monthly && p.status !== 'reached' ? 'Your profile has no monthly budget, so no new savings are counted. Add one in your profile.' : '',
+      p.soon && p.status !== 'reached' ? 'You need this within five years. Shares can stay down that long, so keep this money in bonds or cash.' : '',
+      p.unpriced ? `${p.unpriced} of your holdings have no price and count at cost.` : '',
+      p.unconverted.length ? `Not counted, no exchange rate: ${p.unconverted.map(_esc).join(', ')}.` : '',
+    ].filter(Boolean).join(' ');
+    card.innerHTML = `<div class="card-head"><h2>${_esc(p.goal.name)}</h2><button class="btn btn-ghost btn-sm" onclick="editGoal()">${_ic('pencil')}Edit</button></div>
+      <div class="alloc-row"><div class="alloc-label">${money(p.value)} of ${money(p.goal.amount)} by ${_month(p.goal.target_date)}</div><div class="alloc-pct">${Math.floor(done)}%</div>
+        <div class="alloc-track"><div class="alloc-fill" style="width:${done}%;"></div></div></div>
+      <p style="margin-top:12px;"><span class="pill pill-${pill}">${title}</span></p><p style="margin-top:8px;">${text}</p>
+      ${notes ? `<p class="text-sm text-amber" style="margin-top:8px;">${notes}</p>` : ''}
+      <p class="text-sm text-muted" style="margin-top:8px;">In today's money. Assumes your whole portfolio is for this goal, ${p.growth_pct}% growth a year after inflation (the average for your plan, not a promise), and the monthly budget in your profile.</p>`;
+  }
+  function editGoal() {
+    const g = _goal ? _goal.goal : { name: '', amount: '', target_date: '' };
+    const soonest = new Date(); soonest.setDate(1); soonest.setMonth(soonest.getMonth() + 1);
+    const min = `${soonest.getFullYear()}-${String(soonest.getMonth() + 1).padStart(2, '0')}-01`;
+    document.getElementById('savings-goal').innerHTML = `<h2>Savings goal</h2>
+      <form onsubmit="return saveGoal(event)"><div class="goal-form">
+        <div><label class="form-label" for="goal-name">What for</label><input id="goal-name" type="text" class="form-control" maxlength="80" required placeholder="e.g. House deposit" value="${_esc(g.name)}"></div>
+        <div><label class="form-label" for="goal-amount">Amount, in today's money</label><input id="goal-amount" type="number" class="form-control" min="1" step="any" inputmode="decimal" required value="${g.amount}"></div>
+        <div><label class="form-label" for="goal-date">By when</label><input id="goal-date" type="date" class="form-control" min="${min}" required value="${_esc(g.target_date)}"></div></div>
+        <div id="goal-error" role="alert" class="text-sm" style="color:var(--red);margin-top:8px;"></div>
+        <div class="btn-row" style="margin-top:14px;"><button class="btn btn-ghost">Save goal</button>
+          <button type="button" class="btn btn-ghost" onclick="renderGoal()">Cancel</button>
+          ${_goal ? '<button type="button" class="btn btn-danger" onclick="removeGoal(this)">Remove</button>' : ''}</div></form>`;
+    document.getElementById('goal-name').focus();
+  }
+  async function _goalRequest(options) {
+    const resp = await fetch('/api/portfolio/goal', { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...options });
+    if (resp.ok) return resp.status === 204 ? null : resp.json();
+    const detail = (await resp.json().catch(() => ({}))).detail;
+    throw new Error(typeof detail === 'string' ? detail : 'That did not work. Check the three fields.');
+  }
+  async function saveGoal(event) {
+    event.preventDefault();
+    const val = id => document.getElementById(id).value;
+    try {
+      _goal = await _goalRequest({ method: 'PUT', body: JSON.stringify({ name: val('goal-name'), amount: parseFloat(val('goal-amount')), target_date: val('goal-date') }) });
+      renderGoal();
+    } catch (e) { document.getElementById('goal-error').textContent = e.message; }
+    return false;
+  }
+  async function removeGoal(btn) {
+    if (!_armed(btn, 'Press again to remove')) return;
+    try { await _goalRequest({ method: 'DELETE' }); _goal = null; renderGoal(); }
+    catch (e) { document.getElementById('goal-error').textContent = e.message; }
+  }
+
   const _PLAN_PARTS = { global_equities: 'Shares worldwide', bonds: 'Bonds', cash_or_short_duration: 'Cash or money market' };
   let _splitGen = 0, _splitTimer = null;
   function _splitTyped() { clearTimeout(_splitTimer); _splitTimer = setTimeout(loadSplit, 300); }
@@ -1302,6 +1389,7 @@
     renderCurrencyExposure(summary);
     loadTrades();
     loadReturns();
+    loadGoal();
     loadSplit();
     loadLookThrough();
     loadDeepDiveSuggestions();
