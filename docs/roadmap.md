@@ -16,11 +16,11 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
 ## Next, in order
 
 1. **Scorecard** (Phase C, part 1). Built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1), waiting to be merged. Tier 3 depends on its results.
-2. **Use from the phone alone** (U3). Home-screen install and login checks can start now; hosting waits for the owner's choice.
+2. **Use from the phone alone** (U3). Home-screen install and login checks can start now; hosting waits for the owner's choice. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused.
 3. **Upkeep.** Small items from the source review:
    - Run the weekly AI batch once against the real API and check how many replies are cut off or unreadable. The DEVLOG lists it as untried, and persona replies are limited to 600 tokens, which also has to cover the model's thinking.
    - Add Claude Opus 5.6 and Sonnet 5.6 to the price table in `services/ai_budget.py`, then compare them with the 5.5 defaults. Prices are the same. Until they are listed, their usage is booked at the highest known price.
-   - Show when Yahoo fundamentals fail for many symbols at once (see Yahoo below).
+   - Show when Yahoo refuses quotes or fundamentals, instead of returning nothing (see Yahoo below), and fall back to the chart endpoint for prices.
 4. **Deep dive** (Phase C, part 2). TradingAgents is no longer a Python package, so the working choice is a small debate built inside InvestApp.
 
 **Owner's choices still open:** the always-on host for U3 (a home box or a cloud server), and whether to keep the working choice for the deep dive.
@@ -81,7 +81,7 @@ Designed after tier 2 has a track record on its scorecard.
 
 ## Source review (22 December 2026)
 
-"Checked" means read on the project's or publisher's own pages or package index, unless noted. Live calls to Yahoo, FRED and SEC were not possible from the review environment, so their status rests on documentation and other projects' reports.
+"Checked" means read on the project's or publisher's own pages or package index, unless noted. InvestApp's own live checks were run the same day from one cloud server: price history, FRED and SEC EDGAR worked. Yahoo refused the login token ("crumb") with "Too Many Requests", so batched quotes and fundamentals returned nothing. That may be specific to that address; it was not checked from a home connection.
 
 ### Sources already in the plans
 
@@ -90,7 +90,7 @@ Designed after tier 2 has a track record on its scorecard.
 | [TradingAgents](https://github.com/TauricResearch/TradingAgents) (Apache-2.0) | [1.0.0 on 24 November](https://raw.githubusercontent.com/TauricResearch/TradingAgents/main/CHANGELOG.md) replaced the Python library with a TypeScript terminal program; latest is 1.0.3 (13 December). [Filings, statements and news need a Tauric key](https://github.com/TauricResearch/TradingAgents#models). The last Python release found is [0.7.1](https://github.com/TauricResearch/TradingAgents/releases) (27 October) | **Change:** drop it as a dependency (working choice; owner to confirm). Consider its scoring rule: enter at the first close after the decision |
 | [ai-hedge-fund](https://github.com/virattt/ai-hedge-fund) (MIT) | Version 2.7.2 has a [paper-trading mode with a hash-chained ledger and kill switch](https://github.com/virattt/ai-hedge-fund/blob/main/ROADMAP.md). A live broker is still planned | **Keep** as a source of ideas, now also for tier 3 |
 | [ib_async](https://ib-api-reloaded.github.io/ib_async/changelog.html) (BSD-2) | 3.0.0 (2 December) and 3.1.0 (7 December) break older code: decimal prices, no fundamentals, TWS or IB Gateway 10.51+ | **Keep** for tier 3; plan on `>=3.1,<4` |
-| Yahoo Finance (unofficial) | Other projects report "Invalid Crumb" refusals on company data: [one in October](https://github.com/leonarduk/allotmint/issues/9323), and [about 30% of tickers in a December run](https://github.com/wfcnub/stockhub/issues/73). InvestApp already refreshes its crumb once on a 401. [yfinance 1.9.0](https://pypi.org/project/yfinance/) (17 December) is actively maintained and useful as an early warning | **Keep**, with visible failure counts. It remains the largest single dependency |
+| Yahoo Finance (unofficial) | Other projects report "Invalid Crumb" refusals on company data: [one in October](https://github.com/leonarduk/allotmint/issues/9323), and [about 30% of tickers in a December run](https://github.com/wfcnub/stockhub/issues/73). In our own check from a cloud server, the crumb request itself got a 429. InvestApp refreshes its crumb once on a 401, but on a 429 it returns empty results without saying why. [yfinance 1.9.0](https://pypi.org/project/yfinance/) (17 December) is actively maintained and useful as an early warning | **Keep**, with visible failure counts. It remains the largest single dependency |
 | [SEC EDGAR](https://www.sec.gov/os/accessing-edgar-data) | No change found: 10 requests per second, and a declared user agent. [edgartools](https://pypi.org/project/edgartools/) (MIT, 6.7.0) is an option if direct calls become awkward | **Keep** as US fallback |
 | FRED | An [API version 2](https://news.research.stlouisfed.org/2025/11/fred-launches-new-version-of-api/) needs a key. No notice found that the keyless CSV download used here is ending | **Keep** the CSV |
 | UCITS KID documents | On 12 November the European Parliament [approved a new KID format](https://www.arthurcox.com/insights/eu-retail-investment-strategy-parliament-rejects-directive-but-approves-priips-reforms/) with a summary page and machine-readable data. It still needs Council adoption; most changes apply 30 months after it enters into force. Submission to the EU's central database starts 10 January 2028 | **Move back.** A parser for today's PDF would need rework |

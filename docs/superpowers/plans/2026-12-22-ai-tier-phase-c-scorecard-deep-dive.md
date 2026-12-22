@@ -21,7 +21,7 @@ Pull request 1 holds the design and its rulings. In short: a nightly job grades 
 
 Possible follow-ups, from the source review. None blocks the merge:
 
-- [ ] **Live check:** one run against real Yahoo data. The pull request lists this as not tested.
+- [x] **Live check:** settlement was run once on live Yahoo data on 22 December 2026, with four made-up views from May. Three were graded (a US, a European and an Indian stock) and the benchmark itself was closed as not scorable, as designed.
 - [ ] **Early results:** also grade at 21 and 63 trading days, labelled *early* and kept apart from final results. Without them the first result comes about six months after the first `garp` view, and the others after a year.
 - [ ] **Entry price:** start from the first close *after* the decision. The pull request uses the close on the decision day or the last one before it, so a Sunday view starts from Friday's price. TradingAgents made this correction in 0.7.0.
 - [ ] **Repeated views:** blends are logged weekly, so one unchanged opinion can count many times. Count only views on the same asset whose periods do not overlap.
