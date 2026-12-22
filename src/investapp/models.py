@@ -763,6 +763,34 @@ class TrueReturns(BaseModel):
     left_out: dict[str, str] = Field(default_factory=dict)
 
 
+class SplitIdea(BaseModel):
+    symbol: str
+    name: str
+    asset_id: str = ""
+    asset_type: str = ""
+    owned: bool
+    currency: str | None = None
+    units: float | None = None  # None without a price or exchange rate
+
+
+class SplitPart(BaseModel):
+    part: str  # an AllocationSlice sleeve
+    target_pct: float
+    current_pct: float | None  # None when unknown
+    amount: float
+    idea: SplitIdea | None = None  # None: nothing suitable is held or ranked
+
+
+class MoneySplit(BaseModel):
+    """New money divided between the parts of the plan, by how far each is below target."""
+
+    base_currency: str
+    amount: float
+    parts: list[SplitPart] = Field(default_factory=list)
+    cash_unknown: bool = False  # no cash is recorded, so its current share is not known
+    left_out: dict[str, str] = Field(default_factory=dict)  # symbol -> no_value | not_in_plan
+
+
 class PortfolioSummary(BaseModel):
     profile_id: str
     generated_at: str
