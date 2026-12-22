@@ -2,9 +2,11 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 898 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1060 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
+
+- Automated trading on simulated money is built (tier 3, first version). Real money and a broker wait on the owner.
 
 ## Bug register
 
@@ -260,3 +262,18 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   entries; importing never merges them into an asset that already has a history.
 - Restoring a removed holding with `undo` brings back its entries, but not the free-text note on its watchlist row.
 - Known limit: stock splits are not adjusted for; correct the entry by hand.
+
+### 2026-12-22 (automated trading on simulated money)
+- Built `services/trading/`, `routers/trading.py`, the Trading page, the 5-minute `trading_check` job and `investapp trading-reset`. Design and threat model: `docs/superpowers/specs/2026-12-22-automated-trading-design.md`.
+- Ruling: limits, locks and results are read back from the hash-chained log, so there is no second copy to tamper with. Cost: the whole chain is read at each request.
+- Ruling: a loss cap pauses trading and sells nothing.
+- Ruling: automation sells only shares it bought with the budget. Selling the user's own shares always asks.
+- Ruling: gains do not raise the budget, losses use it up.
+- Known limits: Yahoo is the only price source; today's loss count starts at the first check of the day, so an overnight gap while the app was off counts only towards the total cap; nothing alerts the user yet; loss caps cannot stop a price that jumps past them.
+- The page and flow were checked in Chromium with invented data and fixed prices. Live Yahoo prices were fetched once and arrive with their times and in pounds, not pence; the full flow was not run on them.
+- Practice portfolios (owner's request, same day): `trading/practice.py`, `practice_ai.py`, the Practice page and the hourly `practice_values` job. One simulated account became several; the AI's list of accounts is in the logged settings.
+- Ruling: limits, locks and the pause bind the AI, not the user's own practice trades. After hours these fill at the last price, with a warning.
+- Ruling: the AI trades a practice portfolio only when asked (one paid call each time, cost shown first), not on a schedule. Never run against a real AI provider.
+- Practice and "Automatic trading" sit beside the Assistant in the menu. A result that rounds to nothing shows as a plain 0, without colour or verdict.
+- Known limits: no dividends, taxes or splits in practice portfolios; the chart has a gap for days the app was off.
+- Fixed on the way: the shared "Working…" button state left a form unusable for 8 seconds when the page stays. Such forms now carry `data-stays`.
