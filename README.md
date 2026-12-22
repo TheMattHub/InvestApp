@@ -122,6 +122,9 @@ INVESTAPP_AUTH_PASSWORD=
 The default provider is **multi** — Yahoo Finance (batched) as the primary quote source,
 cross-validated against Stooq / Twelve Data. Change it on the Config page at any time.
 
+Yahoo sometimes refuses a computer's requests for a while. The Dashboard then says so, and prices
+come from Yahoo's price history service until live quotes work again.
+
 | Provider | Description |
 |---|---|
 | `demo` | Offline, deterministic fake data |
