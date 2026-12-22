@@ -1158,7 +1158,7 @@
       el.innerHTML = `<div class="hero-empty"><h2>Start with what you own</h2>
         <p>Add your holdings and this page follows their value, their return and how well they fit your plan.</p>
         <div class="btn-row"><button class="btn btn-primary" onclick="showPage('portfolio'); openHoldingModal()">${_ic('plus')}Add your first holding</button>
-          <button class="btn btn-ghost" onclick="openImport()">${_ic('upload')}Import a list</button></div></div>`;
+          <button class="btn btn-ghost" onclick="openImport()">${_ic('upload')}Import a list or screenshots</button></div></div>`;
       return;
     }
     const cur = _esc(s.base_currency);
@@ -1292,7 +1292,7 @@
          <div class="empty-state-title">No holdings yet</div>
          <div class="empty-state-sub">Add what you own to see its value, return and spread.</div>
          <button class="btn btn-ghost" onclick="openHoldingModal()">${_ic('plus')}Add holding</button>
-         <button class="btn btn-ghost" onclick="openImport()">${_ic('upload')}Import a list</button></div>`
+         <button class="btn btn-ghost" onclick="openImport()">${_ic('upload')}Import a list or screenshots</button></div>`
       : (notes.length ? `<p class="text-sm text-amber" style="margin-bottom:10px;">${notes.join(' ')}</p>` : '')
         + '<div class="arows">' + [...holdings].sort((a, b) => (b.current_value || 0) - (a.current_value || 0))
           .map(h => renderHoldingCard(h, cur, total)).join('') + '</div>';
@@ -2734,6 +2734,7 @@
   function _closeSetup() {
     _asAnswers = null;
     _focusAssistant(false);
+    document.getElementById('as-setup').classList.remove('is-wide');
     _drawAssistantLog();
   }
 
@@ -2792,8 +2793,9 @@
   // Import: the list goes to the server with the answers so far; it comes back with more questions
   // or with the finished list of changes. Nothing is kept in between.
   let _imText = '', _imAnswers = {}, _imQuestions = [];
-  function _imBox(title, body, nav) {
+  function _imBox(title, body, nav, wide) {
     const box = document.getElementById('as-setup');
+    box.classList.toggle('is-wide', !!wide);
     _focusAssistant(true);
     box.innerHTML = `<h2 class="as-step" tabindex="-1">${title}</h2>${body}
       <p id="as-setup-error" class="text-sm text-red" role="alert"></p>
@@ -2813,18 +2815,23 @@
     _asAnswers = null;
     if (text !== undefined) _imText = text;
     _imAnswers = {};
-    _imBox('Import what you own', `<p class="text-sm text-muted">Paste a list, one asset per line, or choose the CSV file from your broker. No AI sees it, and nothing changes until you confirm.</p>
+    _imBox('Import what you own', `<p class="text-sm text-muted">Choose the way that suits you. No AI sees it, and nothing changes until you confirm.</p>
       <div class="field-stack">
-        <div class="form-group"><label class="form-label" for="im-text">Your list</label>
+        <div class="form-group"><label class="form-label" for="im-text">Paste a list</label>
+          <p class="text-xs text-muted">One asset per line.</p>
           <textarea id="im-text" rows="8" spellcheck="false" placeholder="10 VWCE at 110&#10;200 Enel at 6.5"></textarea></div>
-        <div class="form-group"><label class="form-label" for="im-file">Or a CSV file</label>
+        <div class="form-group"><label class="form-label" for="im-file">Choose a file</label>
+          <p class="text-xs text-muted">The CSV file from your broker.</p>
           <input id="im-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onchange="_readImportFile(this.files[0])" /></div>
+        <div class="form-group"><label class="form-label" for="im-shots">Choose screenshots</label>
+          <p class="text-xs text-muted">Of your broker’s page or app. The pictures are read on this device and are not uploaded.</p>
+          <input id="im-shots" type="file" accept="image/*" multiple onchange="_readShots(this.files)" /></div>
       </div>`,
       `<button class="btn btn-ghost" type="button" onclick="_endImport()">Cancel</button>
        <button class="btn btn-primary" type="button" onclick="_imText = document.getElementById('im-text').value; _sendImport(this)">Read the list</button>`);
     document.getElementById('im-text').value = _imText;
   }
-  function _endImport() { _imText = ''; _closeSetup(); }
+  function _endImport() { _imText = ''; _dropShots(); _closeSetup(); }
   async function _readImportFile(file) {
     if (!file) return;
     const error = document.getElementById('as-setup-error');
@@ -2849,6 +2856,110 @@
     const left = reply.left_out.length ? `\n\nLeft out:\n${reply.left_out.map(l => '- ' + l).join('\n')}` : '';
     _asTurns.push({ me: 'Import my holdings' });
     await _afterReply({ text: reply.text + left, change_set: reply.change_set });
+  }
+
+  // Screenshots: the words are read here, in the browser, with the reader and its language file from
+  // /static/ocr. Only words and their places go to the server, which finds the rows. The person then
+  // checks them beside the pictures, and they go on as a list.
+  const _SHOT = { urls: [], run: 0 };
+  function _dropShots() { _SHOT.run++; _SHOT.urls.forEach(URL.revokeObjectURL); _SHOT.urls = []; }
+  function _loadReader() {
+    if (window.Tesseract) return Promise.resolve();
+    return new Promise((done, fail) => {
+      const s = document.createElement('script');
+      s.src = '/static/ocr/tesseract.min.js';
+      s.onload = done;
+      s.onerror = () => { s.remove(); fail(new Error('The reader could not be loaded. Try again.')); };
+      document.head.append(s);
+    });
+  }
+  // Grey, dark on light and large enough: what the reader is good at.
+  async function _shotCanvas(url) {
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch (e) { throw new Error('One of these files is not a picture this browser can open.'); }
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const k = Math.min(3, Math.max(1, 2200 / w), Math.sqrt(16e6 / (w * h)));
+    const c = document.createElement('canvas');
+    c.width = Math.floor(w * k); c.height = Math.floor(h * k);
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+    let sum = 0;
+    for (let i = 0; i < p.length; i += 4) sum += p[i] = p[i + 1] = p[i + 2] = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+    if (sum / (p.length / 4) < 128) for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = 255 - p[i];
+    x.putImageData(d, 0, 0);
+    return c;
+  }
+  async function _readShots(files) {
+    files = [...files];
+    if (!files.length) return;
+    if (files.length > 10) { document.getElementById('as-setup-error').textContent = 'Choose up to 10 pictures at a time.'; return; }
+    _dropShots();
+    const run = _SHOT.run, urls = _SHOT.urls = files.map(f => URL.createObjectURL(f)), rows = [];
+    const say = i => _imBox('Reading your screenshots', `<p class="text-sm text-muted" role="status">Picture ${i + 1} of ${urls.length}. The first time takes a little longer.</p>`,
+      '<button class="btn btn-ghost" type="button" onclick="_endImport()">Cancel</button>');
+    say(0);
+    let reader, plain = true;
+    try {
+      await _loadReader();
+      reader = await Tesseract.createWorker('eng', 1, { workerPath: '/static/ocr/worker.min.js', corePath: '/static/ocr/core.wasm.js',
+        langPath: '/static/ocr', workerBlobURL: false, cacheMethod: 'none', errorHandler: () => {} });
+      await reader.setParameters({ tessedit_pageseg_mode: '11' });  // text anywhere, not one page
+      for (let i = 0; i < urls.length; i++) {
+        if (run !== _SHOT.run) return;
+        if (i) say(i);
+        const { data } = await reader.recognize(await _shotCanvas(urls[i]), {}, { text: false, blocks: true });
+        const words = (data.blocks || []).flatMap(b => b.paragraphs).flatMap(p => p.lines).flatMap(l => l.words)
+          .map(w => ({ text: w.text.slice(0, 200), sure: w.confidence, ...w.bbox })).slice(0, 4000);
+        const found = await _asFetch('/screenshot', { words });
+        plain = plain && found.decimal === '.';
+        rows.push(...found.rows);
+      }
+    } catch (e) {
+      if (run !== _SHOT.run) return;
+      _dropShots();
+      startImport();
+      document.getElementById('as-setup-error').textContent = e.message || 'The pictures could not be read on this device.';
+      return;
+    } finally { if (reader) reader.terminate(); }
+    if (run === _SHOT.run) _checkShots(rows, plain);
+  }
+  function _shotRow(r, i) {
+    const box = (key, label, more) => `<div class="form-group"><label class="form-label" for="im-${key}-${i}">${label}</label>
+      <input id="im-${key}-${i}" data-f="${key}" type="text" value="${_esc(r[key] || '')}" autocomplete="off" ${more || ''}${r.check.includes(key) || key === 'quantity' && !r.quantity ? 'class="is-unsure"' : ''} /></div>`;
+    return `<fieldset class="im-row"><legend class="sr-only">Holding ${i + 1}</legend>${box('name', 'Name')}${box('isin', 'ISIN or ticker')}
+      ${box('quantity', 'Shares', 'inputmode="decimal" ')}${box('price', 'Price paid', 'inputmode="decimal" ')}${box('currency', 'Currency', 'maxlength="3" ')}
+      <button type="button" class="icon-btn" aria-label="Leave this one out" onclick="this.closest('.im-row').remove()">${_ic('x')}</button></fieldset>`;
+  }
+  let _shotCount = 0;
+  function _checkShots(rows, plain) {
+    const none = !rows.length;
+    if (none) rows = [{ name: '', isin: '', quantity: '', price: '', currency: '', check: [] }];
+    _shotCount = rows.length;
+    _imBox(none ? 'I found no holdings here' : 'Check what I read', `<p class="text-sm text-muted">${none
+        ? 'You can type them in beside the picture, or go back and choose another one.'
+        : 'Compare each line with the picture; tap it for full size. Outlined fields are missing or hard to read. The price paid is optional.'}</p>
+      <div class="im-check"><div class="im-shots">${_SHOT.urls.map((u, i) => `<a href="${u}" target="_blank" rel="noopener" title="Open in full size"><img src="${u}" alt="Screenshot ${i + 1}, open in full size" /></a>`).join('')}</div>
+        <div><div id="im-rows">${rows.map(_shotRow).join('')}</div>
+          <button type="button" class="btn btn-ghost btn-sm im-add" onclick="document.getElementById('im-rows').insertAdjacentHTML('beforeend', _shotRow({ check: [] }, _shotCount++))">Add a line</button></div></div>`,
+      `<button class="btn btn-ghost" type="button" onclick="_dropShots(); startImport()">Back</button>
+       <button class="btn btn-primary" type="button" onclick="_sendShots(this, ${plain})">Continue</button>`, true);
+  }
+  function _sendShots(button, plain) {
+    const clean = v => v.replace(/[;"\s]+/g, ' ').trim();
+    const rows = [...document.querySelectorAll('.im-row')].map(el => Object.fromEntries([...el.querySelectorAll('input')].map(f => [f.dataset.f, clean(f.value)])))
+      .filter(r => r.name || r.isin || r.quantity);
+    const error = document.getElementById('as-setup-error');
+    if (!rows.length) { error.textContent = 'There is nothing to import yet.'; return; }
+    const gap = rows.find(r => !/\d/.test(r.quantity) || !(r.name || r.isin));
+    if (gap) { error.textContent = gap.name || gap.isin ? `How many shares of ${gap.name || gap.isin}?` : 'One line has no name.'; return; }
+    const isin = r => /^[A-Z]{2}[A-Z0-9]{9}\d$/i.test(r.isin);
+    _imText = ['Name;ISIN;Ticker;Quantity;Average price;Currency', ...rows.map(r =>
+      [r.name, isin(r) ? r.isin.toUpperCase() : '', isin(r) ? '' : r.isin, r.quantity, r.price, r.currency.toUpperCase()].join(';'))].join('\n');
+    // The numbers were rewritten with a decimal point. A comma typed since makes that uncertain, so it is asked.
+    _imAnswers = plain && !rows.some(r => (r.quantity + r.price).includes(',')) ? { decimal: '.' } : {};
+    _sendImport(button);
   }
   function _askImport(questions) {
     _imQuestions = questions;

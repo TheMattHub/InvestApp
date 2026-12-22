@@ -40,6 +40,22 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Tesseract
+
+`src/investapp/static/ocr/` reads screenshots in the browser:
+
+- `tesseract.min.js` and `worker.min.js` from tesseract.js 7.0.0 (https://github.com/naptha/tesseract.js),
+  changed only by removing the source-map comments. They bundle regenerator-runtime (MIT, Facebook, Inc.),
+  buffer (MIT, Feross Aboukhadijeh), ieee754 (BSD-3-Clause, Feross Aboukhadijeh) and zlib.js (MIT, imaya).
+- `core.wasm.js` is `tesseract-core-simd-lstm.wasm.js` from tesseract.js-core 7.0.0
+  (https://github.com/naptha/tesseract.js-core), renamed. It contains Tesseract
+  (https://github.com/tesseract-ocr/tesseract, Apache-2.0) and Leptonica (BSD-2-Clause).
+- `eng.traineddata.gz` is the English model from https://github.com/tesseract-ocr/tessdata_best (Apache-2.0),
+  as packaged in `@tesseract.js-data/eng` 1.0.0 (MIT).
+
+tesseract.js, tesseract.js-core, Tesseract and the model are used under the Apache License 2.0; its full
+text is in `src/investapp/static/ocr/LICENSE-Apache-2.0.txt`.
+
 ## Geist
 
 `src/investapp/static/fonts/geist-*.woff2` are the variable Geist fonts (https://github.com/vercel/geist-font),

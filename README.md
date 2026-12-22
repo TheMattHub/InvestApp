@@ -70,7 +70,9 @@ runs on your computer by fixed rules, needs no AI account, and cannot place trad
 
 **Import what you own** reads a pasted list or the CSV file from your broker, with column titles in
 English, Italian, German, French or Spanish. It asks when a number, a date or a product could mean two
-things, names the lines it left out, and changes nothing until you confirm.
+things, names the lines it left out, and changes nothing until you confirm. It also reads **screenshots**
+of your broker's page or app. Your browser reads them on your own device, the pictures are not uploaded,
+and you check each line beside the picture first.
 
 It also **keeps your records in order**. "Worth a look" lists missing purchase prices, limits you are
 above and answers that contradict each other. Type "remind me every month to invest" for a reminder. Both can
