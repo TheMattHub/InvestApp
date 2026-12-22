@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**675 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**800 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -35,12 +35,14 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/sizing.py` — deterministic amounts within caps (AI never outputs amounts); `services/caps.py` — current caps, outer bounds, tighten-now / loosen-on-approval, append-only `cap_changes`
 - `services/market_context.py` — macro + regional valuations for the assessment; `services/ai_payload.py` also has `weights_view` (percentages only, by currency too)
 - `services/portfolio_assessment.py` — one AI call: diagnosis, 5 scores, proposed caps, rebalancing ideas (amounts computed locally); stored in `portfolio_assessments`
+- `services/trading/` — automated trading, **simulated money only**. AI code may import `trading.agent` only (`request_trade`, `trade_status`, `trading_status`, `automation_level`, `pause_trading`); a test enforces it. `checkpoint.py` holds the rules (pure; refuse, ask or send), `engine.py` the order's life and recovery, `controls.py` level/limits/locks (loosening needs the trading password), `ledger.py` the append-only hash-chained `trading_log` from which controls and fills are read, `broker.py` the interface and `SimulatedBroker`. Never add an AI function that approves or loosens, or SQL access for the AI. Messages to the AI contain no amounts. Rules and threat model: `docs/superpowers/specs/2026-12-22-automated-trading-design.md`
+- `routers/trading.py` — `/api/trading/state|controls|locks|pause|password|simulation|orders/{id}/approve|decline`; for the signed-in user only. 403 with `password_needed` when a change loosens something
 - `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`, `/deep-dive/*`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
 - `routers/system.py` — `/catalog-status`, `/initialize-catalog`
-- `templates/` — one served page built from partials: `index.html` (shell: theme script, sidebar, tab bar, More sheet, includes), `_page_<name>.html` (one per page), `_dialogs.html`, `_macros.html` (`ic`, `asset_row`, `empty`, `alert_item`, …), `_icons.html` (Lucide sprite), `_styles.css`, `_script.html` (all JS; `.html` so autoescape stays on). No build step. Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar. Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, modals full-screen, 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`, `tests/test_portfolio_history.py` (markup balance, unique ids)
+- `templates/` — one served page built from partials: `index.html` (shell: theme script, sidebar, tab bar, More sheet, includes), `_page_<name>.html` (one per page), `_dialogs.html`, `_macros.html` (`ic`, `asset_row`, `empty`, `alert_item`, …), `_icons.html` (Lucide sprite), `_styles.css`, `_script.html` (all JS except `_script_trading.html`; `.html` so autoescape stays on). A new page needs its id in `_VALID_PAGES`; a form whose page stays needs `data-stays`. No build step. Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar. Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, modals full-screen, 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`, `tests/test_portfolio_history.py` (markup balance, unique ids)
 - **Look** (an engraved share certificate): colours are tokens in `_styles.css`, light and dark under the same names (`<html data-theme>`, set before first paint; choice in localStorage `investapp-theme`: auto/light/dark, `setTheme()`). Newsreader Display for page titles and headline figures, Geist for the rest; `static/guilloche.svg` only on the dashboard hero and the sign-in page. Rules: assets are one-line rows that open for detail (`.arow`, `toggleRow`), one card level, one primary button per view, icons (`ic()` / `_ic()`) and never emoji, dates through `_day()`, no hard-coded colours. Screenshots use invented data only
 - **Page load never waits for the network**: `ui.py` calls `get_summary(repo=…, live_tiers=set())` (stored prices; a stored daily move older than 3 days is dropped) and macro comes from `MacroService.latest()` (last known figures, refreshed in a background thread; cache shared by all instances)
 
@@ -100,6 +102,7 @@ TIERS (cost partition)
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
 | `settle_ai_views` | daily 01:30, and at start-up |
+| `trading_check` | every 5 min, and at start-up (loss caps, unfinished orders, expired requests) |
 | `backfill_entry_fx` | at start-up, then daily (50 holdings/run) |
 | `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |

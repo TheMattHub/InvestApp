@@ -40,7 +40,7 @@
 
   // ── Page navigation ──────────────────────
   let _pageHistoryReady = false;
-  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
+  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'trading', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
   function showPage(target) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -65,6 +65,7 @@
     if (target === 'news') initNewsPage();
     if (target === 'dashboard') loadValueHero();
     if (target === 'portfolio') initPortfolioPage();
+    if (target === 'trading') initTradingPage();
     if (target === 'markets') {
       _loadExplorerDynamicChips();
       _applyExplorer();
@@ -2215,7 +2216,8 @@
   });
 
   // ── Form submit loading state ─────────────
-  document.querySelectorAll('form').forEach(form => {
+  // data-stays: the form is sent by script and the page stays, so its own code shows progress.
+  document.querySelectorAll('form:not([data-stays])').forEach(form => {
     form.addEventListener('submit', () => {
       const btn = form.querySelector('button[type="submit"]');
       if (btn) {

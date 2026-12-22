@@ -23,6 +23,7 @@ from investapp.routers.prices import router as prices_router
 from investapp.routers.profile import router as profile_router
 from investapp.routers.recommendations import router as recommendations_router
 from investapp.routers.system import router as system_router
+from investapp.routers.trading import router as trading_router
 from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
@@ -35,6 +36,7 @@ from investapp.services.db_backup import create_backup
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.scout import AlphaVantageScoutService
+from investapp.services.trading import engine as trading_engine
 from investapp.storage import AppRepository, init_db
 
 logger = logging.getLogger(__name__)
@@ -238,6 +240,18 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         coalesce=True,
         replace_existing=True,
     )
+    # Loss caps, unfinished orders and expired requests. At start-up too: an order may have been on
+    # its way when the app stopped. Resolved at run time so tests can stub it.
+    scheduler.add_job(
+        lambda: trading_engine.run_trading_check(),
+        trigger="interval",
+        minutes=5,
+        next_run_time=datetime.now(UTC),
+        id="trading_check",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     if settings.db_backup_keep > 0:
         scheduler.add_job(
             lambda: create_backup(settings.db_backup_keep),
@@ -350,6 +364,7 @@ def create_app() -> FastAPI:
     app.include_router(universe_router)
     app.include_router(prices_router)
     app.include_router(ai_router)
+    app.include_router(trading_router)
 
     return app
 

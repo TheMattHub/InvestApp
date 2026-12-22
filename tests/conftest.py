@@ -88,3 +88,7 @@ def _fast_test_defaults(request, monkeypatch):
     monkeypatch.setattr(_assessment, "run_monthly_job", lambda *a, **k: None)
     from investapp.services.analysis import scorecard as _scorecard
     monkeypatch.setattr(_scorecard, "run_settlement_job", lambda *a, **k: None)
+    from investapp.services.trading import controls as _trading_controls
+    from investapp.services.trading import engine as _trading_engine
+    monkeypatch.setattr(_trading_engine, "run_trading_check", lambda: None)
+    _trading_controls._attempts.clear("trading")
