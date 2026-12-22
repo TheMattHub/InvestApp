@@ -196,3 +196,8 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - The first ranking had no prices, because only the hot tier is fetched live and it was empty. Start-up now fetches a price for every active asset that never had one, and the first ranking fills the hot tier.
 - A typed `AAPL` is stored as `AAPL.US`, the catalog's spelling. Holdings saved earlier under the plain ticker keep it and now get their region and sector.
 - A new holding stood at cost with a 0% return until the next refresh. Saving it now fetches its price. When that fails, the Dashboard and Portfolio say there is no price instead of showing 0%.
+
+### 2026-12-22 (ETFs not sold in the EU)
+- For the Italian starter profile, 7 of the 10 assets scoring 100 were US ETFs, which brokers may not sell to private investors in the EU without an EU information sheet (PRIIPs). They are now left out of the ranking when the profile's country is in the EU, EEA or UK, and marked in search.
+- Ruling: decided by country name, US listing or ISIN, not per broker. Cost if wrong: an investor classed as professional, who may buy them, has to find them through search.
+- A watched or held asset that the profile's filters leave out now keeps its own sectors, regions and risk in the ranking, instead of being treated as a global balanced ETF.

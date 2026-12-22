@@ -25,7 +25,7 @@ from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
-from investapp.services.platforms import TradingPlatformService
+from investapp.services.platforms import NOT_SOLD_LABEL, TradingPlatformService
 from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import (
     AGE_RANGE_OPTIONS,
@@ -179,6 +179,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
         "trading_style_options": TRADING_STYLE_OPTIONS,
         "ter_limit_options": TER_LIMIT_OPTIONS,
         "status_message": request.query_params.get("message"),
+        "not_sold_label": NOT_SOLD_LABEL,
         "git_backup_configured": bool(
             app_settings.get("github_token") and app_settings.get("github_repo")
         ),

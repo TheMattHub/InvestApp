@@ -29,7 +29,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - A record of buys, sells and dividends, for true returns over time. Tier 3 needs it too.
 3. **Gaps found by using the app as a new investor** (22 December 2026, compared with Ghostfolio, Wealthfolio and getquin; proposed order):
    - First start: search, ticker recognition and prices work without setup (built).
-   - Mark ETFs that EU residents cannot buy, such as US ETFs without an EU information sheet.
+   - Mark ETFs that EU residents cannot buy, such as US ETFs without an EU information sheet (built). Later: suggest the European ETF on the same index.
    - The record of buys, sells and dividends above, moved up, with "buy more", "sell" and "edit". Then the true return against a world index, and dividend income.
    - A savings goal, and whether you are on track.
    - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.

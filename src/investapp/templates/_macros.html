@@ -32,6 +32,7 @@
       <span class="arow-name">{{ c.name }}</span>
     </div>
     <div class="arow-tags">
+      {% if rec.platform_availability and rec.platform_availability.status == 'restricted' %}<span class="pill pill-amber" title="{{ rec.platform_availability.label }}">Not sold in EU</span>{% endif %}
       {% if tc and tc.signal == 'buy_now' %}<span class="pill pill-green pill-extra" title="{{ tc.signal_reason }}">Good entry</span>
       {% elif tc and tc.signal == 'watch_wait' %}<span class="pill pill-amber pill-extra" title="{{ tc.signal_reason }}">Watch and wait</span>{% endif %}
       {{ ai_badge(rec) }}
@@ -50,8 +51,9 @@
       <div><dt>Risk</dt><dd>{{ (rec.risk_classification or c.risk_level.value)|capitalize }}</dd></div>
       {% if c.ter_pct is not none %}<div><dt>Yearly cost (TER)</dt><dd>{{ "%.2f"|format(c.ter_pct) }}%</dd></div>{% endif %}
       {% if c.isin %}<div><dt>ISIN</dt><dd>{{ c.isin }}</dd></div>{% endif %}
-      {% if rec.platform_availability %}<div><dt>Where to buy</dt><dd>{{ rec.platform_availability.label|replace('Available on ', '') }}</dd></div>{% endif %}
+      {% if rec.platform_availability and rec.platform_availability.status != 'restricted' %}<div><dt>Where to buy</dt><dd>{{ rec.platform_availability.label|replace('Available on ', '') }}</dd></div>{% endif %}
     </dl>
+    {% if rec.platform_availability and rec.platform_availability.status == 'restricted' %}<p>{{ rec.platform_availability.label }}</p>{% endif %}
     {% if rec.reasons %}<p>{{ rec.reasons[:3]|join(' ') }}</p>{% endif %}
     {% if tc and tc.signal != 'neutral' %}<p><strong>{{ 'Good entry point' if tc.signal == 'buy_now' else 'Watch and wait' }}.</strong> {{ tc.signal_reason }}</p>{% endif %}
     {{ ai_sizing_block(rec) }}

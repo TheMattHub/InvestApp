@@ -34,6 +34,42 @@ PLATFORM_LABELS = {
 }
 
 
+# EU, EEA and UK, as people type them: English name, local name, ISO code.
+_PRIIPS_COUNTRIES = frozenset("""
+austria,österreich,at,belgium,belgique,belgië,be,bulgaria,bg,croatia,hrvatska,hr,cyprus,cy,
+czechia,czech republic,česko,cz,denmark,danmark,dk,estonia,eesti,ee,finland,suomi,fi,france,fr,
+germany,deutschland,de,greece,gr,el,hungary,magyarország,hu,ireland,ie,italy,italia,it,
+latvia,latvija,lv,lithuania,lietuva,lt,luxembourg,luxemburg,lu,malta,mt,netherlands,
+the netherlands,nederland,nl,poland,polska,pl,portugal,pt,romania,românia,ro,slovakia,slovensko,
+sk,slovenia,slovenija,si,spain,españa,es,sweden,sverige,se,iceland,ísland,is,liechtenstein,li,
+norway,norge,no,united kingdom,great britain,england,scotland,wales,northern ireland,uk,gb
+""".replace("\n", "").split(","))
+
+NOT_SOLD_LABEL = (
+    "Usually not sold to private investors in the EU and UK: US funds have no EU information "
+    "sheet (KID). Look for a UCITS ETF on the same index."
+)
+
+
+def is_us_etf(symbol: str, isin: str | None, categories: list[str]) -> bool:
+    """A US-listed ETF. European ETFs in the lists carry an exchange suffix or a European ISIN."""
+    if "etf" not in categories:
+        return False
+    if isin:
+        return isin.upper().startswith("US")
+    return "." not in symbol or symbol.upper().endswith(".US")
+
+
+def not_sold_in(country: str, symbol: str, isin: str | None, categories: list[str]) -> bool:
+    """True when brokers may not sell this to a private investor living in ``country`` (PRIIPs
+    rules). An unknown country gets no restriction."""
+    return country.strip().casefold() in _PRIIPS_COUNTRIES and is_us_etf(symbol, isin, categories)
+
+
+def candidate_not_sold(profile: UserProfile, c: AssetCandidate) -> bool:
+    return not_sold_in(profile.country, c.symbol, c.isin, c.asset_categories or [c.asset_type])
+
+
 class TradingPlatformService:
     def label(self, platform_name: str) -> str:
         return PLATFORM_LABELS.get(platform_name, platform_name.replace("_", " ").title())
@@ -47,6 +83,10 @@ class TradingPlatformService:
         candidate: AssetCandidate,
     ) -> PlatformAvailability:
         supported = list(dict.fromkeys(candidate.supported_platforms))
+        if candidate_not_sold(profile, candidate):
+            return PlatformAvailability(
+                status="restricted", label=NOT_SOLD_LABEL, supported_platforms=supported,
+            )
         user_platforms = list(dict.fromkeys(profile.trading_platforms))
         matched = [name for name in user_platforms if name in supported]
 
