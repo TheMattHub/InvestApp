@@ -137,6 +137,8 @@ class RecommendationService:
 
         scored.sort(
             key=lambda item: (
+                # A watched asset the user may not buy is still followed, but never a top pick.
+                item.platform_availability.status == "restricted",
                 -item.match_score,
                 item.candidate.asset_type,
                 item.candidate.name,
