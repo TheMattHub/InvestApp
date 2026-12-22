@@ -14,6 +14,7 @@ from investapp.auth import AuthMiddleware, check_auth_config
 from investapp.config import get_settings
 from investapp.routers.ai import router as ai_router
 from investapp.routers.alerts import router as alerts_router
+from investapp.routers.assistant import router as assistant_router
 from investapp.routers.config import router as config_router
 from investapp.routers.data import router as data_router
 from investapp.routers.health import router as health_router
@@ -350,6 +351,7 @@ def create_app() -> FastAPI:
     app.include_router(universe_router)
     app.include_router(prices_router)
     app.include_router(ai_router)
+    app.include_router(assistant_router)
 
     return app
 

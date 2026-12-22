@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**675 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**723 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -35,13 +35,16 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/sizing.py` — deterministic amounts within caps (AI never outputs amounts); `services/caps.py` — current caps, outer bounds, tighten-now / loosen-on-approval, append-only `cap_changes`
 - `services/market_context.py` — macro + regional valuations for the assessment; `services/ai_payload.py` also has `weights_view` (percentages only, by currency too)
 - `services/portfolio_assessment.py` — one AI call: diagnosis, 5 scores, proposed caps, rebalancing ideas (amounts computed locally); stored in `portfolio_assessments`
+- `services/assistant/` — the Assistant page; works with no AI. `commands` (typed request → `Intent`, by rules; an amount with two readings such as `1.250` is asked, never guessed), `assets.find_assets` (ISIN, ticker, name; several matches become choices), `service.AssistantService.handle`, `setup` (guided setup: 5 steps → profile values), `changes.ChangeLog` (every change is a `ChangeSet` with exact before/after state: propose → apply → undo; stops when the data changed in the meantime; the log holds the user's figures and must never enter an AI prompt). `PROFILE_LABELS` is the fail-closed list of profile fields it may change; where alerts are sent is not on it. Setting `assistant_mode`: `ask` (default) or `full` (applies at once; removing a holding and raising a cap still ask, `Change.needs_ok`). It has no way to trade, or to change keys, the AI budget or the outer cap bounds
+- `routers/assistant.py` — `/api/assistant/` (state), `/message`, `/setup`, `/mode`, `/changes/{id}/apply|dismiss|undo`
 - `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`, `/deep-dive/*`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
 - `routers/system.py` — `/catalog-status`, `/initialize-catalog`
-- `templates/` — one served page built from partials: `index.html` (shell: theme script, sidebar, tab bar, More sheet, includes), `_page_<name>.html` (one per page), `_dialogs.html`, `_macros.html` (`ic`, `asset_row`, `empty`, `alert_item`, …), `_icons.html` (Lucide sprite), `_styles.css`, `_script.html` (all JS; `.html` so autoescape stays on). No build step. Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar. Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, modals full-screen, 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`, `tests/test_portfolio_history.py` (markup balance, unique ids)
+- `templates/` — one served page built from partials: `index.html` (shell: theme script, sidebar, tab bar, More sheet, includes), `_page_<name>.html` (one per page), `_dialogs.html`, `_macros.html` (`ic`, `asset_row`, `empty`, `alert_item`, …), `_icons.html` (Lucide sprite), `_styles.css`, `_script.html` (all JS; `.html` so autoescape stays on). No build step. Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet, which holds the Assistant) replaces the sidebar. Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, modals full-screen, 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`, `tests/test_portfolio_history.py` (markup balance, unique ids)
 - **Look** (an engraved share certificate): colours are tokens in `_styles.css`, light and dark under the same names (`<html data-theme>`, set before first paint; choice in localStorage `investapp-theme`: auto/light/dark, `setTheme()`). Newsreader Display for page titles and headline figures, Geist for the rest; `static/guilloche.svg` only on the dashboard hero and the sign-in page. Rules: assets are one-line rows that open for detail (`.arow`, `toggleRow`), one card level, one primary button per view, icons (`ic()` / `_ic()`) and never emoji, dates through `_day()`, no hard-coded colours. Screenshots use invented data only
+- **First start**: with no saved profile the app opens on the Assistant's setup questions. `default_profile()` is neutral (no name, no amounts); ranking needs a saved profile
 - **Page load never waits for the network**: `ui.py` calls `get_summary(repo=…, live_tiers=set())` (stored prices; a stored daily move older than 3 days is dropped) and macro comes from `MacroService.latest()` (last known figures, refreshed in a background thread; cache shared by all instances)
 
 ---
@@ -280,6 +283,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `INVESTAPP_DATABASE_PATH`
 - `INVESTAPP_ENV` (`production` requires the login), `INVESTAPP_AUTH_USERNAME`, `INVESTAPP_AUTH_PASSWORD` (both or neither)
 - `INVESTAPP_DB_BACKUP_KEEP` (default 0 = off)
+- `INVESTAPP_ASSISTANT_MODE` (`ask` default, or `full`)
 - `INVESTAPP_ALPHA_VANTAGE_KEY` (optional, daily scout only)
 - `INVESTAPP_TWELVE_DATA_KEY` (optional)
 - `INVESTAPP_FUNDAMENTALS_ENABLED` (default on; `0` disables fundamentals job)

@@ -374,6 +374,16 @@ _SCHEMA_STATEMENTS: list[str] = [
         cost_usd REAL NOT NULL DEFAULT 0
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ai_deep_dives_symbol ON ai_deep_dives(symbol, deep_dive_id)",
+    # Changes made through the assistant, with the state before and after (services/assistant).
+    """CREATE TABLE IF NOT EXISTS assistant_changes (
+        set_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        source TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('proposed', 'applied', 'dismissed', 'undone')),
+        changes_json TEXT NOT NULL
+    )""",
 ]
 
 
@@ -1512,6 +1522,119 @@ class AppRepository:
             entry_date=row["entry_date"],
             currency=row["currency"],
         )
+
+    # ------------------------------------------------------------------
+    # Assistant: change log, and the state it reads and restores
+    # ------------------------------------------------------------------
+
+    def insert_assistant_changes(self, title: str, source: str, changes: list[dict]) -> int:
+        now = _utc_now()
+        with get_connection() as conn:
+            # Lists nobody answered are not history.
+            conn.execute(
+                "DELETE FROM assistant_changes WHERE status IN ('proposed', 'dismissed') AND updated_at < ?",
+                ((datetime.now(UTC) - timedelta(days=1)).replace(microsecond=0).isoformat(),))
+            return int(conn.execute(
+                """INSERT INTO assistant_changes
+                       (created_at, updated_at, source, title, status, changes_json)
+                   VALUES (?, ?, ?, ?, 'proposed', ?)""",
+                (now, now, source, title, _json_dumps(changes))).lastrowid)
+
+    @staticmethod
+    def _assistant_dict(row: Any) -> dict[str, Any]:
+        out = dict(row)
+        out["changes"] = json.loads(out.pop("changes_json"))
+        return out
+
+    def get_assistant_changes(self, set_id: int) -> dict[str, Any] | None:
+        with get_connection() as conn:
+            row = conn.execute("SELECT * FROM assistant_changes WHERE set_id = ?", (set_id,)).fetchone()
+        return self._assistant_dict(row) if row else None
+
+    def list_assistant_changes(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Changes that took effect (undone ones included), newest first."""
+        with get_connection() as conn:
+            rows = conn.execute(
+                """SELECT * FROM assistant_changes WHERE status IN ('applied', 'undone')
+                   ORDER BY updated_at DESC, set_id DESC LIMIT ?""", (limit,)).fetchall()
+        return [self._assistant_dict(r) for r in rows]
+
+    def set_assistant_status(self, set_id: int, status: str) -> None:
+        with get_connection() as conn:
+            conn.execute("UPDATE assistant_changes SET status = ?, updated_at = ? WHERE set_id = ?",
+                         (status, _utc_now(), set_id))
+
+    def get_asset_entry_id(self, symbol: str, profile_id: str = DEFAULT_PROFILE_ID) -> int | None:
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT entry_id FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
+                (profile_id, symbol)).fetchone()
+        return row["entry_id"] if row else None
+
+    def get_asset_row(self, symbol: str, profile_id: str = DEFAULT_PROFILE_ID) -> dict[str, Any] | None:
+        """Everything stored about a followed asset; "holding" is None when it is only watched."""
+        entry_id = self.get_asset_entry_id(symbol, profile_id)
+        if entry_id is None:
+            return None
+        with get_connection() as conn:
+            row = dict(conn.execute(
+                """SELECT asset_id, name, entry_price, price_currency, notes, added_at
+                   FROM watchlist_entries WHERE entry_id = ?""", (entry_id,)).fetchone())
+        holding = self.get_holding_metadata(entry_id)
+        row["holding"] = holding.model_dump(mode="json", exclude={"entry_id"}) if holding else None
+        return row
+
+    def write_assistant_state(
+        self, profile_id: str, set_id: int, status: str, rows: dict[str, dict | None],
+        profile: dict[str, dict | None],
+    ) -> None:
+        """Bring assets to the given rows (as get_asset_row returns them; None removes the asset)
+        and the profile to profile["profile"] when that key is there (None removes it), and set
+        the change's status. All of it or nothing."""
+        now = _utc_now()
+        with get_connection() as conn:
+            for symbol, row in rows.items():
+                if row is None:
+                    conn.execute("DELETE FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
+                                 (profile_id, symbol))
+                    continue
+                conn.execute(
+                    """INSERT INTO watchlist_entries (profile_id, symbol, asset_id, name, entry_price,
+                                                      price_currency, notes, added_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(profile_id, symbol) DO UPDATE SET
+                           asset_id = excluded.asset_id, name = excluded.name,
+                           entry_price = excluded.entry_price,
+                           price_currency = excluded.price_currency, notes = excluded.notes""",
+                    (profile_id, symbol, row["asset_id"], row["name"], row["entry_price"],
+                     row["price_currency"], row["notes"], row["added_at"] or now))
+                entry_id = conn.execute(
+                    "SELECT entry_id FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
+                    (profile_id, symbol)).fetchone()["entry_id"]
+                conn.execute("DELETE FROM holding_metadata WHERE entry_id = ?", (entry_id,))
+                h = row["holding"]
+                if h is not None:
+                    conn.execute(
+                        """INSERT INTO holding_metadata
+                               (entry_id, quantity, purchase_date, is_external, asset_type, regions_json,
+                                sectors_json, themes_json, entry_fx_rate, entry_fx_date, entry_fx_pair)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (entry_id, h["quantity"], h["purchase_date"], int(h["is_external"]),
+                         h["asset_type"], _json_dumps(h["regions"]), _json_dumps(h["sectors"]),
+                         _json_dumps(h["themes"]), h["entry_fx_rate"], h["entry_fx_date"],
+                         h["entry_fx_pair"]))
+            if "profile" in profile:
+                if profile["profile"] is None:
+                    conn.execute("DELETE FROM saved_profiles WHERE profile_id = ?", (profile_id,))
+                else:
+                    conn.execute(
+                        """INSERT INTO saved_profiles (profile_id, profile_json, updated_at)
+                           VALUES (?, ?, ?)
+                           ON CONFLICT(profile_id) DO UPDATE SET
+                               profile_json = excluded.profile_json, updated_at = excluded.updated_at""",
+                        (profile_id, _json_dumps(profile["profile"]), now))
+            conn.execute("UPDATE assistant_changes SET status = ?, updated_at = ? WHERE set_id = ?",
+                         (status, now, set_id))
 
     # ------------------------------------------------------------------
     # Data portability

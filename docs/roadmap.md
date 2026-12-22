@@ -28,7 +28,13 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Splitting new money towards the parts of the portfolio below target.
    - A record of buys, sells and dividends, for true returns over time. Tier 3 needs it too.
 3. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
-
+4. **Assistant mode**, one pull request per step:
+   - Done: guided setup, typed requests by rules, a change log with Undo, "Ask first" and "Do it at once".
+   - Import holdings from a pasted list or a broker's file.
+   - Conversation with an AI about strategies and products, using a small set of functions so each message stays cheap. Amounts are replaced by labels before a cloud AI sees them; current claims carry a source and a date.
+   - Voice: the product name heard is matched to the catalog and shown for a check; nothing happens before a review.
+   - Suggestions, a weekly check-up, notifications and reminders.
+   - A connection (MCP) for other AI assistants, off by default, never returning amounts.
 5. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).

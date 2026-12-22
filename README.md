@@ -60,6 +60,15 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
 
 ---
 
+## The assistant
+
+A new install opens with a few questions and builds your profile from the answers. After that, type
+what you want on the **Assistant** page: "I own 10 VWCE at 110", "watch Enel", "less risk",
+"max 4% per stock". It shows a list of what would change; you confirm it, and can undo it later. It
+runs on your computer by fixed rules, needs no AI account, and cannot place trades.
+
+---
+
 ## Quick start (5 minutes)
 
 ### 1. Install

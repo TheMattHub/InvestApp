@@ -214,6 +214,19 @@ def remove_override(repo: AppRepository, settings: AppSettingsService, key: str)
     return _row(repo, cid)
 
 
+def set_by_user(
+    repo: AppRepository, settings: AppSettingsService, key: str, value: float, reason: str,
+) -> None:
+    """The user sets a generic cap, up or down, within the outer bound. An open AI proposal for
+    the key is superseded: it was made against the old value."""
+    if key not in CAP_KEYS:
+        raise LookupError(f"unknown cap {key}")
+    current = current_caps(repo, settings)[key]
+    _supersede_open(repo, key, "user")
+    repo.insert_cap_change(key, current, clamp_cap(key, value, outer_bounds(settings)),
+                           "applied", "user", reason)
+
+
 def decide(
     repo: AppRepository, change_id: int, approve: bool, settings: AppSettingsService | None = None,
 ) -> dict:

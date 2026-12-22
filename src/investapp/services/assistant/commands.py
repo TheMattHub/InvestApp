@@ -1,0 +1,249 @@
+"""Understands plain requests with rules, so the assistant works without any AI.
+
+`parse(text)` returns an Intent or None. It reads one request at a time, in English. It never
+guesses a figure: "1.250" can be 1250 or 1.25, so it raises AmbiguousNumber and the person picks.
+"""
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Intent:
+    kind: str
+    args: dict[str, Any] = field(default_factory=dict)
+
+
+class AmbiguousNumber(ValueError):
+    def __init__(self, token: str) -> None:
+        super().__init__(token)
+        self.token = token
+        digits = re.sub(r"\D", "", token)
+        self.readings = (digits, f"{float(re.sub(r'[.,]', '.', token)):g}")
+
+
+class CommandError(ValueError):
+    """Understood, but not possible as written. The message is shown to the person."""
+
+
+_NUM = r"\d(?:[\d.,'\u00a0]*\d)?(?:\s?k\b)?"
+_CURRENCY = {"€": "EUR", "$": "USD", "£": "GBP", "euro": "EUR", "euros": "EUR", "eur": "EUR",
+             "dollar": "USD", "dollars": "USD", "usd": "USD", "pounds": "GBP", "gbp": "GBP",
+             "chf": "CHF", "sek": "SEK", "dkk": "DKK", "nok": "NOK", "hkd": "HKD", "jpy": "JPY"}
+_CUR = r"(?:[€$£]|\b(?:" + "|".join(k for k in _CURRENCY if k.isalpha()) + r")\b)"
+_MONTHS = {m: i for i, m in enumerate(
+    "jan feb mar apr may jun jul aug sep oct nov dec".split(), start=1)}
+_MONTH = r"(?P<{}>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+
+
+def to_number(token: str) -> float:
+    """Reads 1250 / 1,250.50 / 1.250,50 / 10k. Raises AmbiguousNumber for 1.250 and 1,250."""
+    token = token.strip()
+    factor = 1000 if token[-1:].lower() == "k" else 1
+    raw = re.sub(r"[\s\u00a0'kK]", "", token)
+    if re.fullmatch(r"[1-9]\d{0,2}[.,]\d{3}", raw) and factor == 1:
+        raise AmbiguousNumber(raw)
+    if re.fullmatch(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})+", raw):  # 1.250.000
+        raw = re.sub(r"[.,]", "", raw)
+    else:
+        last = max(raw.rfind("."), raw.rfind(","))
+        if last >= 0:
+            raw = re.sub(r"[.,]", "", raw[:last]) + "." + raw[last + 1:]
+    return float(raw) * factor
+
+
+# --- Dates -----------------------------------------------------------------------------------
+
+_DATE_PATTERNS = [
+    r"(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})",
+    r"(?P<d>\d{1,2})[/.](?P<m>\d{1,2})[/.](?P<y>\d{4})",
+    r"(?P<d>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?" + _MONTH.format("mon") + r",?\s+(?P<y>\d{4})",
+    _MONTH.format("mon") + r"\s+(?P<d>\d{1,2})(?:st|nd|rd|th)?,?\s+(?P<y>\d{4})",
+    _MONTH.format("mon") + r"\s+(?P<y>\d{4})",
+    r"(?P<word>today|yesterday)",
+]
+
+
+def _take_date(text: str, today: date) -> tuple[str, str | None, bool]:
+    """(text without the date, ISO date, whether the day was assumed)."""
+    for pattern in _DATE_PATTERNS:
+        m = re.search(r"(?:,?\s*\b(?:on|in|since)\s+)?(?<![\w.,/-])" + pattern + r"(?![\w/-])",
+                      text, re.IGNORECASE)
+        if m is None:
+            continue
+        g = m.groupdict()
+        assumed = False
+        if g.get("word"):
+            found = today - timedelta(days=g["word"].lower() == "yesterday")
+        else:
+            month = _MONTHS[g["mon"].lower()] if g.get("mon") else int(g["m"])
+            assumed = not g.get("d")
+            try:
+                found = date(int(g["y"]), month, int(g.get("d") or 1))
+            except ValueError as exc:
+                raise CommandError(f"{m.group().strip()} is not a date. Write it as 2024-03-31.") from exc
+        if found > today:
+            raise CommandError("The purchase date is in the future.")
+        return (text[:m.start()] + " " + text[m.end():]).strip(), found.isoformat(), assumed
+    return text, None, False
+
+
+def _take_price(text: str) -> tuple[str, float | None, str | None]:
+    m = re.search(rf"\s*(?:\bat\b|@)\s*(?P<a>{_CUR})?\s*(?P<n>{_NUM})\s*(?P<b>{_CUR})?"
+                  r"(?:\s*(?:each|a share|per share|per unit))?", text, re.IGNORECASE)
+    if m is None:
+        return text, None, None
+    cur = m["a"] or m["b"]
+    return ((text[:m.start()] + " " + text[m.end():]).strip(), to_number(m["n"]),
+            _CURRENCY[cur.lower()] if cur else None)
+
+
+# --- Requests --------------------------------------------------------------------------------
+
+_SHARES = r"(?:shares?|units?|pieces?|pcs)?\s*(?:of\s+|in\s+)?(?:my\s+)?"
+_PORTIONS = {"half": 0.5, "a half": 0.5, "a third": 1 / 3, "a quarter": 0.25, "all": 1.0,
+             "everything": 1.0}
+_RISKS = ("conservative", "balanced", "growth", "aggressive")
+_CAP_WORDS = {"stock": "single_stock", "company": "single_stock", "share": "single_stock",
+              "sector fund": "sector_fund", "sector": "sector", "region": "region"}
+_PAGES = {"portfolio": "portfolio", "holdings": "portfolio", "watchlist": "watchlist",
+          "markets": "markets", "news": "news", "profile": "profile", "alerts": "system",
+          "dashboard": "dashboard", "plan": "dashboard"}
+
+
+def _m(pattern: str, text: str) -> re.Match | None:
+    return re.fullmatch(pattern, text, re.IGNORECASE)
+
+
+def _split_names(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", text) if p.strip()]
+
+
+def parse(text: str, today: date | None = None) -> Intent | None:
+    today = today or date.today()
+    t = re.sub(r"\s+", " ", text).strip().rstrip(".!?").strip()
+    t = re.sub(r"^(?:please|can you|could you|i want to|i would like to|i'd like to)\s+", "", t,
+               flags=re.IGNORECASE)
+    t = re.sub(r",?\s+please$", "", t, flags=re.IGNORECASE)
+    if not t:
+        return None
+    for reader in (_general, _profile, _cap, _watch, _correct, _trade):
+        intent = reader(t, today)
+        if intent is not None:
+            return intent
+    return None
+
+
+def _general(t: str, today: date) -> Intent | None:
+    if _m(r"undo(?: that| it| this| the last(?: change| one)?)?", t):
+        return Intent("undo")
+    if _m(r"(?:start|run|redo)?\s*(?:the |my )?(?:guided )?(?:set ?up|start over|get started)(?: again)?"
+          r"|set (?:me|this|it|my profile) up|set up (?:my )?(?:profile|investapp)", t):
+        return Intent("setup")
+    if _m(r"(?:help|what can you do)", t):
+        return Intent("help")
+    if _m(r"how am i doing|how is my portfolio(?: doing)?|what do i own", t):
+        return Intent("show", {"page": "portfolio"})
+    m = _m(r"(?:show|open|go to)(?: me)?(?: my| the)? (\w+)", t)
+    if m and m[1].lower() in _PAGES:
+        return Intent("show", {"page": _PAGES[m[1].lower()]})
+    return None
+
+
+def _profile(t: str, today: date) -> Intent | None:
+    m = _m(r"(?:take |i want )?(less|lower|reduce|more|higher|increase)(?: my)? risk", t)
+    if m:
+        return Intent("risk_step", {"step": 1 if m[1].lower() in ("more", "higher", "increase") else -1})
+    m = _m(rf"(?:(?:set|change) )?(?:my )?risk(?: tolerance| level)?(?: to| is)? ({'|'.join(_RISKS)})", t)
+    if m:
+        return Intent("profile", {"risk_tolerance": m[1].lower()})
+    m = (_m(rf"(?:(?:set|change) )?(?:my )?monthly (?:budget|amount|savings|plan)(?: to| is|:)? {_CUR}?\s*({_NUM})\s*{_CUR}?", t)
+         or _m(rf"(?:i )?(?:can |will )?(?:invest|save|put in) {_CUR}?\s*({_NUM})\s*{_CUR}? (?:a|per|every|each) month", t))
+    if m:
+        return Intent("profile", {"monthly_budget": to_number(m[1])})
+    m = (_m(rf"(?:i have |i've got )?{_CUR}?\s*({_NUM})\s*{_CUR}? to invest(?: now)?", t)
+         or _m(rf"(?:(?:set|change) )?(?:my )?lump sum(?: to| is|:)? {_CUR}?\s*({_NUM})\s*{_CUR}?", t))
+    if m:
+        return Intent("profile", {"lump_sum_amount": to_number(m[1])})
+    m = _m(r"(?:(?:set|change) )?(?:my )?(?:horizon(?: to| is)? )?(short|medium|long)(?:[- ]term)?(?: horizon)?", t)
+    if m and "horizon" in t.lower():
+        return Intent("profile", {"investment_horizon": m[1].lower()})
+    m = _m(r"(?:no(?: more)?|exclude|avoid|leave out) ([a-z][a-z -]{2,30}?)(?: stocks| companies| shares)?", t)
+    if m:
+        return Intent("exclude", {"tag": m[1].strip().lower()})
+    m = _m(r"(?:allow|include) ([a-z][a-z -]{2,30}?)(?: stocks| companies| shares)?(?: again)?", t)
+    if m:
+        return Intent("allow", {"tag": m[1].strip().lower()})
+    m = _m(r"(?:prefer|focus on|i like) ([a-z][a-z -]{2,30}?)(?: stocks| companies| shares)?", t)
+    if m:
+        return Intent("prefer", {"tag": m[1].strip().lower()})
+    return None
+
+
+def _cap(t: str, today: date) -> Intent | None:
+    m = _m(rf"(?:set )?(?:a )?(?:max(?:imum)?|no more than|at most|never more than|limit)(?: of)? "
+           rf"({_NUM})\s?% (?:per|in|in any|in a|in one|for one|for each)(?: one| single)? "
+           r"(sector fund|stock|company|share|sector|region)", t)
+    if m:
+        return Intent("cap", {"key": _CAP_WORDS[m[2].lower()], "value": to_number(m[1]) / 100})
+    return None
+
+
+def _watch(t: str, today: date) -> Intent | None:
+    m = _m(r"(?:stop (?:watching|following)|unwatch|unfollow) (.+)", t) \
+        or _m(r"(?:remove|delete|take) (.+?) (?:from|off) (?:my |the )?watchlist", t)
+    if m:
+        return Intent("unwatch", {"assets": _split_names(m[1])})
+    m = _m(r"(?:watch|follow|keep an eye on) (.+)", t) \
+        or _m(r"(?:add|put) (.+?) (?:to|on) (?:my |the )?watchlist", t)
+    if m:
+        return Intent("watch", {"assets": _split_names(m[1])})
+    return None
+
+
+def _correct(t: str, today: date) -> Intent | None:
+    head = r"(?:change|set|correct|fix|update) (?:the |my )?"
+    m = _m(head + rf"(?:number of shares|quantity|shares)(?: of| for| in)? (.+?) to ({_NUM})", t)
+    if m:
+        return Intent("correct", {"asset": m[1], "quantity": to_number(m[2])})
+    m = _m(head + rf"(?:purchase |buying |entry )?price(?: of| for)? (.+?) to {_CUR}?\s*({_NUM})\s*{_CUR}?", t)
+    if m:
+        return Intent("correct", {"asset": m[1], "price": to_number(m[2])})
+    m = _m(head + r"(?:purchase |buying )?date(?: of| for)? (.+?) to (.+)", t)
+    if m:
+        rest, found, _ = _take_date(m[2], today)
+        if found is None or rest:
+            raise CommandError("I could not read that date. Write it as 2024-03-31.")
+        return Intent("correct", {"asset": m[1], "date": found})
+    return None
+
+
+def _trade(t: str, today: date) -> Intent | None:
+    m = _m(r"(?:remove|delete) (.+?)(?: from (?:my )?(?:portfolio|holdings))?", t)
+    if m:
+        return Intent("remove", {"asset": m[1]})
+    selling = re.match(r"(?:i(?:'ve| have)? )?(?:just )?(?:sold|sell)\b", t, re.IGNORECASE)
+    owning = re.match(r"(?:i(?:'ve| have)? )?(?:just )?(add|buy|bought|purchased|own|hold|have|got)\b",
+                      t, re.IGNORECASE) or re.match(r"i (have)\b", t, re.IGNORECASE)
+    if not selling and not owning:
+        return None
+    rest, found_date, assumed = _take_date(t, today)
+    rest, price, currency = _take_price(rest)
+    rest = re.sub(r",?\s*\b(?:bought|purchased)$", "", rest.strip(" ,"), flags=re.IGNORECASE).strip(" ,")
+    if selling:
+        body = rest[selling.end():].strip()
+        for word, share in _PORTIONS.items():
+            m = _m(rf"{word}(?: of)? {_SHARES}(.+)", body)
+            if m:
+                return Intent("sell", {"asset": m[1], "portion": share})
+        m = _m(rf"({_NUM}) {_SHARES}(.+)", body)
+        return Intent("sell", {"asset": m[2], "quantity": to_number(m[1])}) if m else None
+    verb = owning[1].lower()
+    m = _m(rf"(?:another |more )?({_NUM}) (?:more )?{_SHARES}(.+)", rest[owning.end():].strip())
+    if m is None:
+        return None
+    # "I own 40" states a total; "I bought 40" adds to what is there.
+    kind = "own" if verb in ("own", "hold", "have", "got") else "buy"
+    return Intent(kind, {"asset": m[2], "quantity": to_number(m[1]), "price": price,
+                         "currency": currency, "date": found_date, "day_assumed": assumed})

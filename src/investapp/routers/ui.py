@@ -275,8 +275,11 @@ def save_profile_from_form(
 
 @router.post("/dashboard/monitoring")
 def run_monitoring_from_ui() -> RedirectResponse:
-    result = _monitoring_workflow.run_monitoring_cycle()
-    query = urlencode({"message": result.message})
+    if _repository.get_profile() is None:
+        message = "Set up your profile first: the ranking is made for you."
+    else:
+        message = _monitoring_workflow.run_monitoring_cycle().message
+    query = urlencode({"message": message})
     return RedirectResponse(url=f"/?{query}", status_code=303)
 
 

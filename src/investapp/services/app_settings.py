@@ -36,6 +36,8 @@ _KEY_MAP: dict[str, tuple[str, str]] = {
     # Weekly analysis: pinned segments (JSON list of Segment dicts) and shortlist size per segment.
     "ai_pinned_segments":     ("INVESTAPP_AI_PINNED_SEGMENTS",      "[]"),
     "ai_segment_shortlist_size": ("INVESTAPP_AI_SEGMENT_SHORTLIST_SIZE", "20"),
+    # Assistant: "ask" shows every list of changes first, "full" applies what can be undone at once.
+    "assistant_mode":         ("INVESTAPP_ASSISTANT_MODE",          "ask"),
     # Outer cap bounds (fractions of the portfolio): user-only, the AI can never cross them.
     # Defaults mirror caps.OUTER_DEFAULT.
     "cap_outer_single_stock": ("INVESTAPP_CAP_OUTER_SINGLE_STOCK",  "0.10"),
