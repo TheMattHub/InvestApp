@@ -128,7 +128,7 @@ There is no offline mode: without a connection the app does not open.
    it; install Tailscale on the phone and sign in to the same account.
 2. Clone the repository on the host, copy `.env.example` to `.env`, set the login and the keys,
    run `docker compose up -d --build`.
-3. Move the data (README, "Restore a full database copy"). Enter keys in `.env`: copies do not
+3. Move the data (docs/guide.md, "Restore a full database copy"). Enter keys in `.env`: copies do not
    contain them.
 4. Enable HTTPS in the Tailscale admin console, then run `tailscale serve --bg 8080` on the host.
 5. Open the `https://…ts.net` address on the phone, sign in, add to the home screen.

@@ -47,6 +47,8 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Done: a connection (MCP) for other AI assistants, off by default, never returning amounts. It works for assistants that can send a key, such as Claude Code. Web and phone assistants that need a sign-in page (OAuth) and an HTTPS address wait for hosting.
 6. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 
+7. **Being found.** Done: README for newcomers, guide, screenshots. Next: a new release (the only one, v1.0.0, lacks everything since September), then sharing it once the owner has used it at home.
+
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).
 
 ## Tier 1 — Search and monitor (shipped)

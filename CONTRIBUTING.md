@@ -13,7 +13,7 @@ pip install -e ".[dev]"
 
 Copy `.env.example` to `.env` if you need to override infrastructure settings
 (port, database path, Basic Auth) — everything else can be configured from the
-in-app Config page.
+in-app Settings page.
 
 ## Before opening a PR
 
