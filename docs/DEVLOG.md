@@ -3,6 +3,7 @@
 ## Current status
 
 - Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 508 tests. B2 wave-end review fixed (b132bbd).
+- Phase C, item 6 (scorecard) built on `claude/project-thread-ejbnza`; 534 tests. Item 5 (TradingAgents deep dive) not started.
 - Next: merge into `main` locally; clean-up before any public push; U3 (always-on host, login, PWA) needs the user's host choice; Phase C plan.
 
 ## Bug register
@@ -113,3 +114,12 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Fix round done (b132bbd, tests 504): R2-1..R2-6 fixed; removed `HistoryProvider` test hook. New minor R2-7.
 - Minor items fixed ("fix: minor open items", tests 508): D4-1 exchange-date daily bars for all callers (flag removed; old rows keep UTC dates, no migration); R2-7 `raise_errors` for `rate_on`; D3-1 `catalog_tag_spelling` (json_each) replaces the 2000-row scan; U2-3 tab bar up to 960 px, icon rail removed. Browser: no sideways scroll at 360/800/1920.
 - Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).
+
+### 2026-12-22 (Phase C: scorecard)
+- Confirmed first: `ai_decisions` had the settlement columns, but nothing wrote them.
+- Built `analysis/scorecard.py`, the `settle_ai_views` job (01:30 and at start-up), `GET /api/ai/scorecard` and the System page card. New column `settlement_note`.
+- Ruling: horizons (252, 126) are trading days, so 365 and 182 calendar days. Cost if wrong: views settle about 45% later than intended.
+- Ruling: both ends are refetched as adjusted closes instead of using the logged prices. A split would otherwise read as a loss, and price-only returns would penalise dividend payers against accumulating benchmark ETFs. The logged prices stay as evidence.
+- Ruling: Hold-range views are settled but take no side, so they stay out of the hit rate.
+- Known limits: blends are logged weekly, so their scores overlap (the card shows the asset count). Delisted assets lose their price history and end up "not scorable".
+- Not yet run against live Yahoo data; adjusted closes are tested on a fixed payload.

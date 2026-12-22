@@ -6,7 +6,7 @@ used on its own.
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built; Phase C scorecard built |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
@@ -43,7 +43,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 ### Phase C — Depth and accountability (plan written after Phase B ships)
 
 - **5. TradingAgents deep dive:** optional pinned extra; on demand with a cost confirmation; full report stored.
-- **6. Scorecard:** AI views settled at their horizon against regional benchmarks; hit rate and excess return per source.
+- **6. Scorecard (done):** AI views settled nightly at their horizon against regional benchmarks; hit rate and excess return per source on the System page. The earliest results come six months after the first growth-at-a-fair-price view, the others after a year.
 
 Later in tier 2: fund analysis from UCITS KID documents; SEC EDGAR fallback if Yahoo shows gaps; optional paid data key.
 
