@@ -9,7 +9,7 @@ from investapp.services import portfolio as portfolio_service
 from investapp.services.ai_budget import AiBudget
 from investapp.services.ai_client import AiClient
 from investapp.services.app_settings import AppSettingsService
-from investapp.services.assistant import chat, checkup, reminders
+from investapp.services.assistant import chat, checkup, reminders, screenshot
 from investapp.services.assistant.changes import (
     FX_AT_ONCE,
     MODE_ASK,
@@ -96,6 +96,10 @@ class ImportRequest(BaseModel):
     answers: Answers = Field(default_factory=Answers)
 
 
+class ScreenshotRequest(BaseModel):
+    words: list[screenshot.Word] = Field(max_length=screenshot.MAX_WORDS)
+
+
 class ModeRequest(BaseModel):
     mode: str = Field(pattern=f"^({MODE_ASK}|{MODE_FULL})$")
 
@@ -170,6 +174,12 @@ def setup(answers: SetupAnswers, tasks: BackgroundTasks,
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _after(reply.change_set, tasks)
     return reply
+
+
+@router.post("/screenshot")
+def read_screenshot(request: ScreenshotRequest) -> screenshot.Reading:
+    """Rows for the person to check, from the words the browser read. The picture stays there."""
+    return screenshot.read(request.words)
 
 
 @router.post("/import")
