@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="{{ app_name }}" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <script src="/static/chart-4.4.0.umd.js" defer></script>
@@ -3574,8 +3574,11 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
   <script>
     // An installed app can outlive its session: go to the sign-in page instead of failing silently.
     const _nativeFetch = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await _nativeFetch(...args);
+    window.fetch = async (input, init = {}) => {
+      // Tells a login proxy such as Cloudflare Access to answer 401, not redirect to another site.
+      const headers = new Headers(init.headers);
+      headers.set('X-Requested-With', 'XMLHttpRequest');
+      const response = await _nativeFetch(input, { ...init, headers });
       if (response.status === 401) location.href = '/login';
       return response;
     };

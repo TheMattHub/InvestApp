@@ -62,6 +62,8 @@ def test_pages_link_the_install_files_and_load_nothing_external(repo, monkeypatc
     head = html[: html.index("</head>")]
     assert 'rel="manifest"' in head and 'rel="apple-touch-icon"' in head
     assert "viewport-fit=cover" in head
+    # Without the cookie a login proxy in front of the app would block the manifest.
+    assert re.search(r'<link rel="manifest"[^>]+crossorigin="use-credentials"', head)
     for url in re.findall(r'<(?:script|link)[^>]+(?:src|href)="([^"]+)"', head):
         assert url.startswith("/static/"), url
         assert client.get(url).status_code == 200, url

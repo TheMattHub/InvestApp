@@ -269,7 +269,7 @@ _LOGIN_HTML = """<!DOCTYPE html>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="{{name}}" />
-  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <title>Sign in · {{name}}</title>

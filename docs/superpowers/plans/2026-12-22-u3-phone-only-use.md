@@ -8,8 +8,13 @@ user's decision. Nothing has been deployed and no account created.
 
 ## Recommendation
 
-Rent a small cloud server and reach it through Tailscale, with no public port. If a spare
-computer at home can stay on, use that instead: same setup, no rent, and the data stays at home.
+Rent a small cloud server and reach it through Tailscale, with no public port, **on condition that
+Yahoo answers it**. Test that in the first hour, before moving any data (steps below). If Yahoo
+refuses the server, delete it and use a computer at home.
+
+A computer at home that reliably stays on would be the first choice: no rent, data at home, and a
+home address. The user's spare computer does not stay on reliably today (2026-12-22), so it is the
+fallback, not the plan.
 
 - Buying a new home box costs about €330 today, because memory prices rose sharply in 2026. At
   about €104 a year for the server against €30 for electricity, the box pays off after about
@@ -38,21 +43,28 @@ Prices checked on 2026-12-22. Server prices include 22% Italian VAT.
 The user already owns a domain with a website on it. That changes how the phone reaches the app, not
 where the app runs:
 
-- **The website's hosting cannot run InvestApp** if it is serverless, as it appears to be (to
-  confirm). The app is one process that stays on, runs scheduled jobs and writes to a database file.
+- **The website's hosting cannot run InvestApp** if it is serverless, as it appears to be (not
+  confirmed). The app is one process that stays on, runs scheduled jobs and writes to a database file.
   Cloudflare's container service, for example, starts with a fresh disk after every sleep
   ([docs](https://developers.cloudflare.com/containers/faq/)).
 - **Option B** no longer needs a domain bought: about €104 a year, €310 over three years.
 - **Option D, a subdomain through Cloudflare Tunnel + Access**, works in front of either host. The
   host opens no port, and Cloudflare asks for its own sign-in before anyone sees InvestApp's. The
   phone needs no extra app. It is free for up to 50 users
-  ([plan](https://www.cloudflare.com/plans/sase-zero-trust.md)), but the domain's DNS must be on
-  Cloudflare ([docs](https://developers.cloudflare.com/tunnel/get-started/)). Drawbacks: two
+  ([plan](https://www.cloudflare.com/plans/sase-zero-trust.md)), and the domain's DNS must be on
+  Cloudflare, which it already is ([docs](https://developers.cloudflare.com/tunnel/get-started/)). Drawbacks: two
   sign-ins, traffic is decrypted at Cloudflare, and the subdomain is publicly known.
 
+The home-screen app behind Access:
+
+- Access sessions last up to one month, then its sign-in appears again
+  ([docs](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/index.md)).
+- InvestApp now sends the cookie with its manifest request and marks its background requests, so an
+  expired Access session leads to the sign-in instead of an app that silently stops loading.
+- Not tried on a phone or behind a real Access login. Test both before choosing D for good.
+
 Tailscale stays the first choice because fewer parties see the data. If keeping the Tailscale app
-connected is a nuisance, D can replace it later on the same host, without moving data. With D, check
-that Access lets `/static/*` through without a sign-in, or the home-screen icon may not load.
+connected is a nuisance, D can replace it later on the same host, without moving data.
 
 How the figures are built:
 
@@ -71,9 +83,10 @@ How the figures are built:
 
 ## Risks to check in the trial week
 
-- **Yahoo limits:** Yahoo sometimes answers "too many requests". Whether a cloud address is
-  treated worse than a home one is not documented. Watch quote coverage on the Dashboard for a week.
-  If it drops, option A is the fallback and the same files move over.
+- **Yahoo limits (the main risk):** on 2026-12-22, live quotes and company data failed with "Too Many
+  Requests" from one cloud environment, while price history worked. That is one address, not
+  proof about every provider, and no home connection or rented server was compared. Without live quotes
+  the app has no current prices, which is why the test comes first.
 - **Machine name:** Tailscale's HTTPS publishes the machine name in a public certificate list
   ([docs](https://tailscale.com/docs/how-to/set-up-https-certificates)). Pick a neutral name.
 - **Copies:** nightly copies sit on the same disk as the database. Copy one elsewhere now and
@@ -94,6 +107,19 @@ There is no offline mode: without a connection the app does not open.
 
 ## Steps after the host is chosen (A or C)
 
+0. **Test Yahoo first (C only).** Create the server (**user**), do step 2 with only the login set, then
+   run this a few times over a day:
+
+   ```
+   docker compose exec investapp python -c "
+   from investapp.catalog import load_universe
+   from investapp.services.providers import YahooBatchedQuoteProvider
+   symbols = [a.symbol for a in load_universe()][:500]
+   print(len(YahooBatchedQuoteProvider().fetch_quotes(symbols)), 'quotes for', len(symbols), 'symbols')"
+   ```
+
+   Go on if nearly all symbols get a quote each time. If it prints 0 or a small part, delete the server
+   (cost so far: cents). Run the same check on the home computer before relying on it.
 1. **User:** create the server account (C) or prepare the box (A); install Docker and Tailscale on
    it; install Tailscale on the phone and sign in to the same account.
 2. Clone the repository on the host, copy `.env.example` to `.env`, set the login and the keys,
