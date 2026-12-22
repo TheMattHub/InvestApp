@@ -1,7 +1,7 @@
 {% from "_macros.html" import ic %}
 <section id="page-trading" class="page">
   <div class="page-header">
-    <div><h1>Trading</h1><p>What the assistant may trade by itself, for now only in your <a href="#practice">practice portfolios</a>. No broker is connected.</p></div>
+    <div><h1>Automatic trading</h1><p>What the assistant may trade by itself, for now only in your <a href="#practice">practice portfolios</a>. No broker is connected.</p></div>
     <div class="page-actions"><button id="trade-pause-btn" class="btn btn-ghost" onclick="tradeTogglePause()" disabled>{{ ic('pause') }}<span>Pause all trading</span></button></div>
   </div>
 
@@ -17,6 +17,7 @@
     <div class="grid-2" style="margin-bottom:20px;">
       <form data-stays class="card" id="trade-form" onsubmit="return tradeSave(event)">
         <h2>How much it may do by itself</h2>
+        <p class="text-sm text-muted" style="margin-bottom:12px;">The budget and limits here are only for the assistant's trades with pretend money. How much of your real holdings one asset, sector or region should take up is set in <a href="#portfolio" onclick="if (window.openPortfolioTab) openPortfolioTab('limits')">Position limits on the Portfolio page</a>.</p>
         <div id="trade-levels" class="trade-levels" role="radiogroup" aria-label="Level"></div>
         <div id="trade-limits">
           <div class="section-title" style="margin-top:20px;">Budget and limits for each portfolio, in <span id="trade-currency"></span></div>

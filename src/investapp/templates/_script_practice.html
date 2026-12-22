@@ -19,8 +19,12 @@
     if (!_practicePoll) _practiceAiTick(true);
   }
   function _practiceNow() { return _practice.portfolios.find(p => p.account_id === _practiceId); }
-  function _practicePct(x) { return x == null ? '–' : `<span class="${x < 0 ? 'down' : 'up'}">${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(2)}%</span>`; }
-  function _practiceMoney(x) { return x == null ? '–' : `${x < 0 ? '−' : '+'}${_fmt(Math.abs(x))}`; }
+  // What rounds to nothing is a plain zero: no sign, no colour, no verdict.
+  function _practiceSign(x) { return Math.abs(x) < 0.005 ? 0 : Math.sign(x); }
+  function _practiceSigned(x, text) { return _practiceSign(x) ? (x < 0 ? '−' : '+') + text(Math.abs(x)) : '0'; }
+  function _practiceTone(x) { return { '-1': 'down', 1: 'up' }[_practiceSign(x)] || ''; }
+  function _practicePct(x) { return x == null ? '–' : `<span class="${_practiceTone(x)}">${_practiceSigned(x, v => v.toFixed(2))}%</span>`; }
+  function _practiceMoney(x) { return x == null ? '–' : _practiceSigned(x, _fmt); }
   function _practiceShares(x) { return Number(x).toLocaleString(undefined, { maximumFractionDigits: 4 }); }
 
   // ── Showing ──
@@ -29,7 +33,7 @@
     _tradeHasPassword = d.has_password;
     const list = d.portfolios;
     document.getElementById('practice-notice').innerHTML = d.log_ok ? '' :
-      `<div class="notice">${_ic('triangle-alert')}<span>Practice is stopped because the trading log failed its check: ${_esc(d.problem)}. See the Trading page.</span></div>`;
+      `<div class="notice">${_ic('triangle-alert')}<span>Practice is stopped because the trading log failed its check: ${_esc(d.problem)}. See Automatic trading.</span></div>`;
     document.getElementById('practice-empty').style.display = d.log_ok && !list.length ? '' : 'none';
     document.getElementById('practice-body').style.display = list.length ? '' : 'none';
     if (!list.length) return;
@@ -54,7 +58,7 @@
     document.getElementById('practice-goal').textContent = p.goal;
     document.getElementById('practice-run-by').value = p.run_by;
     const kpi = (label, value, sub) => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
-    const lead = p.result_pct == null || p.index_pct == null ? '' : `${Math.abs(p.result_pct - p.index_pct).toFixed(2)} points ${p.result_pct < p.index_pct ? 'behind' : 'ahead'}`;
+    const lead = p.result_pct == null || p.index_pct == null || !_practiceSign(p.result_pct - p.index_pct) ? '' : `${Math.abs(p.result_pct - p.index_pct).toFixed(2)} points ${p.result_pct < p.index_pct ? 'behind' : 'ahead'}`;
     document.getElementById('practice-kpis').innerHTML = [
       kpi('Pretend value', p.value == null ? '–' : `${_whole(p.value)} <small>${cur}</small>`, p.missing.length ? 'No price for ' + _esc(p.missing.join(', ')) : `started at ${_whole(p.start_value)}`),
       kpi('Result', _practicePct(p.result_pct), 'since ' + _day(p.created_at)),
@@ -66,11 +70,11 @@
     document.getElementById('practice-ai').style.display = p.run_by === 'me' ? 'none' : '';
     _practiceUnits();
 
-    document.getElementById('practice-positions').innerHTML = p.positions.map(x =>
-      `<div class="mini-row"><div><strong class="text-sm">${_esc(x.symbol)}</strong> <span class="text-sm text-muted">${_esc(x.name)}</span><div class="text-xs text-subtle">${_practiceShares(x.quantity)} shares</div></div>
-        <div class="practice-side"><span class="text-sm">${x.value == null ? 'no price' : _fmt(x.value) + ' ' + cur}</span><span class="text-xs">${_practicePct(x.gain_pct)}</span></div>
-        ${p.run_by === 'ai' ? '' : `<button class="btn btn-ghost btn-xs" onclick="practiceSell(${_esc(JSON.stringify(x.symbol))})">Sell</button>`}</div>`).join('')
-      || '<p class="text-sm text-muted">Only cash so far.</p>';
+    document.getElementById('practice-positions').innerHTML = _tradeRows(p.positions.map(x => ({
+      title: x.symbol, sub: _esc(x.name),
+      side: `${x.value == null ? 'no price' : _fmt(x.value) + ' ' + cur}<span class="text-xs">${_practicePct(x.gain_pct)}</span>`,
+      more: `<p>${_practiceShares(x.quantity)} shares</p>${p.run_by === 'ai' ? '' : `<button class="btn btn-ghost btn-sm" onclick="practiceSell(${_esc(JSON.stringify(x.symbol))})">Sell</button>`}`,
+    })), 'Only cash so far.');
 
     const rows = [];
     if (p.copied) rows.push(['Holdings it started with', '', p.effect.start]);
@@ -78,13 +82,17 @@
     if (p.run_by !== 'me' || p.count.approved) rows.push(['AI trades you approved', p.count.approved, p.effect.approved]);
     if (p.run_by !== 'me' || p.count.assistant) rows.push(['AI trades by itself', p.count.assistant, p.effect.assistant]);
     document.getElementById('practice-effect').innerHTML = rows.map(([label, n, value]) =>
-      `<div class="mini-row"><span class="text-sm">${label}${n === '' ? '' : ` <span class="text-subtle">(${n})</span>`}</span><span class="text-sm ${value < 0 ? 'down' : value > 0 ? 'up' : ''}">${_practiceMoney(value)} ${cur}</span></div>`).join('')
+      `<div class="mini-row"><span class="text-sm">${label}${n === '' ? '' : ` <span class="text-subtle">(${n})</span>`}</span><span class="text-sm ${_practiceTone(value)}">${_practiceMoney(value)} ${cur}</span></div>`).join('')
       + '<p class="text-xs text-subtle" style="margin-top:12px;">Compared with not having made those trades, fees included. Together they are the whole result.</p>';
 
-    document.getElementById('practice-trades').innerHTML = p.trades.map(t => {
+    document.getElementById('practice-trades').innerHTML = _tradeRows(p.trades.map(t => {
       const [color, who] = _PRACTICE_BY[t.by];
-      return `<div class="mini-row"><div><span class="text-sm">${t.side === 'buy' ? 'Bought' : 'Sold'} ${_practiceShares(t.quantity)} <strong>${_esc(t.symbol)}</strong> for ${_fmt(t.value)} ${cur}</span><div class="text-xs text-subtle">${_day(t.at)} · fee ${_fmt(t.fee)}${t.note ? ' · “' + _esc(t.note) + '”' : ''}</div></div><span class="pill pill-${color}">${who}</span></div>`;
-    }).join('') || '<p class="text-sm text-muted">No trades yet.</p>';
+      return {
+        title: t.symbol, sub: `${t.side === 'buy' ? 'Bought' : 'Sold'} ${_practiceShares(t.quantity)}, ${_day(t.at)}`,
+        side: `${_fmt(t.value)} ${cur}<br><span class="pill pill-${color}">${who}</span>`,
+        more: `<p>Fee ${_fmt(t.fee)} ${cur}</p>${t.note ? `<p>“${_esc(t.note)}”</p>` : ''}`,
+      };
+    }), 'No trades yet.');
   }
 
   function _practiceDraw() {
@@ -109,7 +117,7 @@
       options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
         plugins: { legend: { position: 'top', align: 'start', labels: { color: muted, font, boxWidth: 18, boxHeight: 2 } },
           tooltip: { backgroundColor: _token('--text'), titleColor: _token('--bg'), bodyColor: _token('--bg'), padding: 10,
-            callbacks: { label: i => `${i.dataset.label}: ${i.parsed.y < 0 ? '−' : '+'}${Math.abs(i.parsed.y).toFixed(2)}%` } } },
+            callbacks: { label: i => `${i.dataset.label}: ${_practiceSigned(i.parsed.y, v => v.toFixed(2))}%` } } },
         scales: { x: { grid: { display: false }, ticks: { color: muted, font, maxRotation: 0, autoSkipPadding: 40 } },
           y: { position: 'right', border: { display: false }, grid: { color: _token('--border') }, ticks: { color: muted, font, maxTicksLimit: 5, callback: v => Number(v.toFixed(2)) + '%' } } } },
     });
@@ -291,9 +299,9 @@
     const waits = j.result.trades.some(t => t.status === 'waiting');
     _practiceAiSay(`<p class="text-sm">${_esc(j.result.comment)}</p>` + (j.result.trades.map(t => {
       const [color, text] = pill[t.status] || ['default', t.status];
-      return `<div class="mini-row"><div><span class="text-sm">${t.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(t.symbol)}</strong> with ${Number(t.percent).toLocaleString()}% of the ${t.side === 'buy' ? 'cash' : 'position'}</span><div class="text-xs text-subtle">${_esc(t.reason)}${t.status === 'filled' || t.status === 'waiting' ? '' : ' · ' + _esc(t.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
+      return `<div class="mini-row"><div><span class="text-sm">${t.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(t.symbol)}</strong> with ${Number(t.percent).toLocaleString()}% of the ${t.side === 'buy' ? 'cash' : 'position'}</span><div class="text-xs text-subtle">${_esc(t.reason)}${t.status === 'filled' || t.status === 'waiting' ? '' : '. ' + _esc(t.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
     }).join('') || '<p class="text-sm text-muted">It proposes no trades.</p>')
-      + (waits ? '<p class="text-sm" style="margin-top:10px;"><a href="#trading">Approve or decline on the Trading page</a></p>' : ''));
+      + (waits ? '<p class="text-sm" style="margin-top:10px;"><a href="#trading">Approve or decline in Automatic trading</a></p>' : ''));
     if (!quiet) {
       const r = await fetch('/api/trading/practice');
       if (r.ok && id === _practiceId) _practiceRender(await r.json());

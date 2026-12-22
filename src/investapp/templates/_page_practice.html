@@ -2,7 +2,7 @@
 <section id="page-practice" class="page">
   <div class="page-header">
     <div><h1>Practice</h1><p>Try strategies with pretend money at real prices, by yourself, with the AI, or together.</p></div>
-    <div class="page-actions"><button class="btn btn-primary" onclick="practiceOpenNew()">{{ ic('plus') }}New portfolio</button></div>
+    <div class="page-actions"><button class="btn btn-primary" onclick="practiceOpenNew()">{{ ic('plus') }}New practice portfolio</button></div>
   </div>
   <div class="practice-strip">{{ ic('flask-conical') }}<strong>Pretend money</strong><span>Nothing here changes your real holdings.</span></div>
   <div id="practice-notice" role="status"></div>
@@ -45,7 +45,7 @@
         </form>
         <div class="card" id="practice-ai">
           <h2>Trades from the AI</h2>
-          <p class="text-sm text-muted">It looks at this portfolio, its goal, your profile and the ranking, and proposes up to five trades. Your level and limits on the <a href="#trading">Trading page</a> decide which run by themselves and which wait for you.</p>
+          <p class="text-sm text-muted">It looks at this portfolio, its goal, your profile and the ranking, and proposes up to five trades. Your level and limits in <a href="#trading">Automatic trading</a> decide which run by themselves and which wait for you.</p>
           <div id="practice-ai-body" aria-live="polite" style="margin-top:14px;"></div>
           <div class="btn-row" style="margin-top:14px;"><button id="practice-ai-btn" class="btn btn-ghost" onclick="practiceAiEstimate()">{{ ic('sparkles') }}Ask the AI for trades</button></div>
         </div>

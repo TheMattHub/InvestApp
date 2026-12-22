@@ -399,7 +399,7 @@ class TradingEngine:
                 "pocket_quantity": min(review["pocket_quantity"], fill.quantity)})
             review.update(filled_value=round(fill.value, 2), filled_fee=fill.fee)
             conn.execute("UPDATE trading_orders SET review_json = ? WHERE order_id = ?", (json.dumps(review), order_id))
-            self._close(conn, order_id, "filled", "Done, with simulated money.")
+            self._close(conn, order_id, "filled", "Done, with pretend money.")
 
     def _failed(self, order_id: str, why: str) -> None:
         with ledger.exclusive() as conn:

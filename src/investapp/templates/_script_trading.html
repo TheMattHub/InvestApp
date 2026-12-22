@@ -1,5 +1,5 @@
 <script>
-  // ── Trading page ─────────────────────────
+  // ── Automatic trading page ─────────────────────────
   // Every change goes to /api/trading, which checks it again; this script only shows and asks.
   let _trade = null;       // last state from the server
   let _tradeRetry = null;  // the request waiting for the trading password
@@ -50,6 +50,16 @@
     tradeClosePassword();
     render(data);
     return true;
+  }
+
+  // The app's one-line rows, each opening for detail. `title` is escaped here; the rest is ready HTML.
+  function _tradeRows(rows, empty) {
+    return rows.length ? '<div class="arows">' + rows.map(r =>
+      `<div class="arow"><div class="arow-main is-compact" onclick="toggleRow(this, event)">
+        <div class="arow-id"><span class="arow-sym">${_esc(r.title)}</span><span class="arow-name">${r.sub}</span></div>
+        <div class="arow-num">${r.side}</div>
+        <button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for ${_esc(r.title)}">${_ic('chevron-down')}</button></div>
+        <div class="arow-more is-flush">${r.more}</div></div>`).join('') + '</div>' : `<p class="text-sm text-muted">${empty}</p>`;
   }
 
   // ── Password ──
@@ -178,7 +188,7 @@
     document.getElementById('trade-waiting').innerHTML = state.waiting.map(o => {
       const v = o.review;
       return `<div class="trade-ask">
-        <div><strong>${o.side === 'buy' ? 'Buy' : 'Sell'} ${_esc(v.name || v.symbol)}</strong> <span class="text-sm text-muted">${_esc(v.symbol)}${v.isin ? ' · ' + _esc(v.isin) : ''} · in ${_esc(o.portfolio_name)}, pretend money</span>
+        <div><strong>${o.side === 'buy' ? 'Buy' : 'Sell'} ${_esc(v.name || v.symbol)}</strong> <span class="text-sm text-muted">${_esc(v.symbol)}${v.isin ? ', ' + _esc(v.isin) : ''}, in ${_esc(o.portfolio_name)}, pretend money</span>
         <dl class="facts">
           <div><dt>Shares</dt><dd>${Number(v.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })}</dd></div>
           <div><dt>Price</dt><dd>${_fmt(v.price)} ${_esc(v.price_currency)}</dd></div>
@@ -205,14 +215,18 @@
       `<label class="chip-label"><input type="checkbox"${c.locks.some(l => l.kind === 'type' && l.key === kind) ? ' checked' : ''} onchange="tradeToggleKind('${kind}', this)" />${label}</label>`).join('');
     document.getElementById('trade-lock-cash').value = c.locked_cash;
     document.getElementById('trade-accounts').innerHTML = accounts.map(a =>
-      `<div class="mini-row"><div><strong class="text-sm">${_esc(a.name)}</strong> <span class="pill pill-amber">Practice</span><div class="text-xs text-subtle">${c.level < 4 ? 'every trade waits for you' : `${_whole(a.budget_left)} ${cur} of the budget left, ${_whole(a.tied_up)} invested`}</div></div><span class="text-sm">${a.result == null ? 'no price' : `automatic result ${a.result < 0 ? '−' : ''}${_fmt(Math.abs(a.result))} ${cur}`}</span></div>`).join('')
+      `<div class="mini-row"><div><strong class="text-sm">${_esc(a.name)}</strong> <span class="pill pill-amber">Practice</span><div class="text-xs text-subtle">${c.level < 4 ? 'every trade waits for you' : `${_whole(a.budget_left)} ${cur} of the budget left, ${_whole(a.tied_up)} invested`}</div></div><span class="text-sm">${a.result == null ? 'no price' : `automatic result ${_practiceMoney(a.result)} ${cur}`}</span></div>`).join('')
       || '<p class="text-sm text-muted">Nowhere yet.</p>';
 
     const pill = { filled: ['green', 'Done'], refused: ['red', 'Refused'], failed: ['red', 'Failed'], sending: ['amber', 'On its way'], declined: ['default', 'Declined'], expired: ['default', 'Expired'], cancelled: ['default', 'Cancelled'] };
-    document.getElementById('trade-orders').innerHTML = state.orders.map(o => {
-      const [color, text] = pill[o.status];
-      return `<div class="mini-row"><div><span class="text-sm">${o.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(o.symbol)}</strong>${o.review.value ? ` for ${_fmt(o.review.filled_value || o.review.value)} ${cur}` : ''}</span><div class="text-xs text-subtle">${_esc(o.portfolio_name)} · ${_day(o.created_at)}${o.automatic ? ' · automatic' : ''}${o.status === 'filled' ? '' : ' · ' + _esc(o.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
-    }).join('') || '<p class="text-sm text-muted">No requests yet.</p>';
+    document.getElementById('trade-orders').innerHTML = _tradeRows(state.orders.map(o => {
+      const [color, text] = pill[o.status], value = o.review.filled_value || o.review.value;
+      return {
+        title: o.symbol, sub: `${o.side === 'buy' ? 'Buy' : 'Sell'}, ${_day(o.created_at)}${o.automatic ? ', automatic' : ''}`,
+        side: `${value ? `${_fmt(value)} ${cur}<br>` : ''}<span class="pill pill-${color}">${text}</span>`,
+        more: `${o.portfolio_name ? `<p>In ${_esc(o.portfolio_name)}</p>` : ''}<p>${_esc(o.message)}</p><p>The assistant's reason, not checked: “${_esc(o.reason)}”</p>`,
+      };
+    }), 'No requests yet.');
 
     document.getElementById('trade-log').innerHTML = state.log.map(e =>
       `<div class="mini-row"><div class="text-sm">${_tradeLogText(e)}</div><span class="text-xs text-subtle" style="white-space:nowrap;">${_day(e.created_at)} ${new Date(e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('');
@@ -223,14 +237,14 @@
     const who = { user: 'You', guard: 'InvestApp', assistant: 'The assistant', 'command line': 'The command line' }[e.actor] || '';
     const outcomes = { refuse: 'refused', ask: 'waits for you', send: 'passed every rule' };
     switch (e.kind) {
-      case 'controls': return d.paused ? `${who} paused trading. ${_esc(d.pause_reason)}` : `${who} changed the settings. Level ${d.level}, budget ${_whole(d.budget)}, locks ${d.locks.length}`;
+      case 'controls': return d.paused ? `${who} paused trading. ${_esc(d.pause_reason)}` : `${who} changed the settings. ${_TRADE_LEVELS[d.level - 1][0]}, ${d.budget ? `a budget of ${_whole(d.budget)} ${_esc(d.currency)}` : 'no budget'}, ${d.locks.length ? `${d.locks.length} ${d.locks.length === 1 ? 'lock' : 'locks'}` : 'nothing locked'}`;
       case 'password': return d.first ? 'You set the trading password' : 'You changed the trading password';
       case 'decision': return e.actor === 'user' ? `You asked for: ${what}` : `${what}: ${outcomes[d.outcome]}`;
       case 'approved': return 'You approved a trade';
       case 'declined': return 'You declined a trade';
       case 'filled': return `${what}: done for ${_fmt(d.value)}, fee ${_fmt(d.fee)}`;
       case 'failed': return `A trade failed. ${_esc(d.why)}`;
-      case 'day': return `Loss count for the day starts at ${_fmt(d.result)}`;
+      case 'day': return 'A new day started for the loss caps';
       default: return _esc(e.kind);
     }
   }

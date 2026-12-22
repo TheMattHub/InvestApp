@@ -68,9 +68,9 @@ class PracticeAdvisor:
         if overview is None:
             return "The AI may not trade in this portfolio."
         if status["paused"]:
-            return "Trading is paused. Resume it on the Trading page first."
+            return "Trading is paused. Resume it in Automatic trading first."
         if status["level"] < 2:
-            return "The AI may only give advice. Choose a higher level on the Trading page first."
+            return "The AI may only give advice. Choose a higher level in Automatic trading first."
         if not self._client.is_configured():
             return "AI is not configured: choose a provider in Settings and fill in its details."
         if overview["copy_of_real_holdings"] and not self._may_share_weights():

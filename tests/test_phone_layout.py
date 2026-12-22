@@ -89,3 +89,14 @@ def test_profile_grid_uses_class_not_inline_columns(page_html: str) -> None:
 
 def test_tabular_digits_on_numbers(page_html: str) -> None:
     assert "font-variant-numeric: tabular-nums" in page_html
+
+
+def test_practice_and_automatic_trading_sit_with_the_everyday_pages(page_html: str) -> None:
+    """Beside the Assistant, not under Manage, and never worded so as to be taken for real money."""
+    everyday = re.search(r'<div class="sidebar-nav">(.*?)<div class="nav-group">', page_html, re.S).group(1)
+    assert re.findall(r'data-target="(\w+)"', everyday)[-3:] == ["assistant", "practice", "trading"]
+    for name in ("practice", "trading"):
+        page = re.search(rf'<section id="page-{name}".*?</section>', page_html, re.S).group(0)
+        assert "pretend money" in page.lower()
+        assert not re.search(r"virtual|simulated", page, re.I)
+    assert "<h1>Automatic trading</h1>" in page_html

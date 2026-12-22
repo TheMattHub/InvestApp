@@ -1,7 +1,7 @@
 {# The page shell. Each page, the styles, the script, the icons and the dialogs are partials next to this file. #}
 {% from "_macros.html" import ic %}
-{% set invest_pages = [('dashboard', 'Dashboard', 'layout-dashboard'), ('portfolio', 'Portfolio', 'briefcase-business'), ('markets', 'Markets', 'chart-candlestick'), ('watchlist', 'Watchlist', 'star'), ('news', 'News', 'newspaper'), ('assistant', 'Assistant', 'sparkles')] %}
-{% set manage_pages = [('profile', 'Your profile', 'user-round'), ('practice', 'Practice', 'flask-conical'), ('trading', 'Trading', 'shield-check'), ('notifications', 'Notifications', 'bell'), ('system', 'System', 'activity'), ('data', 'Backup', 'database-backup'), ('config', 'Settings', 'settings')] %}
+{% set invest_pages = [('dashboard', 'Dashboard', 'layout-dashboard'), ('portfolio', 'Portfolio', 'briefcase-business'), ('markets', 'Markets', 'chart-candlestick'), ('watchlist', 'Watchlist', 'star'), ('news', 'News', 'newspaper'), ('assistant', 'Assistant', 'sparkles'), ('practice', 'Practice', 'flask-conical'), ('trading', 'Automatic trading', 'shield-check')] %}
+{% set manage_pages = [('profile', 'Your profile', 'user-round'), ('notifications', 'Notifications', 'bell'), ('system', 'System', 'activity'), ('data', 'Backup', 'database-backup'), ('config', 'Settings', 'settings')] %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -83,7 +83,7 @@
   </nav>
   <div id="more-backdrop" class="more-backdrop" onclick="closeMoreSheet()"></div>
   <div id="more-sheet" class="more-sheet" role="dialog" aria-modal="true" aria-label="More pages">
-    {% for id, label, icon in [invest_pages[5], manage_pages[0], invest_pages[4]] + manage_pages[1:] %}<button class="more-row" data-tab="{{ id }}">{{ ic(icon) }}{{ label }}</button>
+    {% for id, label, icon in [invest_pages[5], manage_pages[0], invest_pages[4]] + invest_pages[6:] + manage_pages[1:] %}<button class="more-row" data-tab="{{ id }}">{{ ic(icon) }}{{ label }}</button>
     {% endfor %}{% if login_enabled %}<form method="post" action="/logout"><button class="more-row" type="submit">{{ ic('log-out') }}Sign out</button></form>{% endif %}
     <p class="more-legal">© 2026 Matteo Brunetti. <a href="{{ source_url }}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>, no warranty. <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Source code</a></p>
   </div>

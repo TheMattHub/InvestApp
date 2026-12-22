@@ -222,7 +222,7 @@ MESSAGES = {
     "which_portfolio": "There are several portfolios. Say which one.",
     "no_such_portfolio": "The user has not given the assistant this portfolio.",
     "log_broken": "The trading log failed its check, so trading is stopped.",
-    "live_not_allowed": "Only simulated trading is allowed.",
+    "live_not_allowed": "Only pretend money may be traded.",
     "no_orders": "This account can only be read, not traded.",
     "order_unclear": "An earlier order has no clear result yet, so no new order can go out.",
     "check_failed": "The order could not be checked, so it was refused.",
