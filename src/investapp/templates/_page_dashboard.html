@@ -2,12 +2,15 @@
 <section id="page-dashboard" class="page">
   <div class="page-header">
     <div>
-      <h1><span id="greeting-time">Good morning</span>, {{ profile.display_name }}</h1>
-      <p>{% if latest_snapshot %}Markets checked <span data-timestamp="{{ latest_snapshot.created_at }}">{{ latest_snapshot.created_at }}</span>, {{ provider_screened_count }} of {{ provider_universe_size }} assets ranked for you{% else %}Welcome. Check the markets to get your first ranking.{% endif %}</p>
+      <h1>{% if profile_updated_at %}<span id="greeting-time">Good morning</span>, {{ profile.display_name }}{% else %}Welcome to {{ app_name }}{% endif %}</h1>
+      <p>{% if latest_snapshot %}Markets checked <span data-timestamp="{{ latest_snapshot.created_at }}">{{ latest_snapshot.created_at }}</span>, {{ provider_screened_count }} of {{ provider_universe_size }} assets ranked for you{% elif profile_updated_at %}Check the markets to get your first ranking.{% else %}A few questions are enough to rank the markets for you.{% endif %}</p>
     </div>
-    <form method="post" action="/dashboard/monitoring">
-      <button type="submit" class="btn btn-ghost icon-on-phone" aria-label="Check markets now" data-busy="Checking markets…">{{ ic('refresh-cw') }}Check markets now</button>
-    </form>
+    {% if profile_updated_at %}<div class="page-actions" style="flex-wrap:nowrap;">
+      <button type="button" class="btn btn-ghost icon-on-phone" aria-label="Ask the assistant" onclick="showPage('assistant')">{{ ic('sparkles') }}Ask the assistant</button>
+      <form method="post" action="/dashboard/monitoring">
+        <button type="submit" class="btn btn-ghost icon-on-phone" aria-label="Check markets now" data-busy="Checking markets…">{{ ic('refresh-cw') }}Check markets now</button>
+      </form>
+    </div>{% else %}<button type="button" class="btn btn-primary" onclick="startAssistantSetup()">Set up {{ app_name }}</button>{% endif %}
   </div>
 
   {% if status_message %}<div class="notice is-ok" role="status">{{ ic('check') }}<span>{{ status_message }}</span></div>{% endif %}
@@ -30,7 +33,7 @@
         <div class="arow-legend" aria-hidden="true"><span></span><span></span><span style="text-align:right">Price</span><span style="text-align:right">Match</span><span style="width:70px"></span></div>
         <div class="arows">{% for entry in monitoring_board.overall[:6] %}{{ asset_row(entry) }}{% endfor %}</div>
       {% else %}
-        {{ empty('chart-line', 'No picks yet', 'Save your profile or check the markets to get a ranking made for you.') }}
+        {{ empty('chart-line', 'No picks yet', 'Set up your profile, then check the markets to get a ranking made for you.') }}
       {% endif %}
     </div>
 
@@ -41,11 +44,13 @@
         {% else %}<p class="text-sm text-muted">Nothing needs your attention.</p>{% endif %}
       </div>
 
+      {% if profile_updated_at %}
       <div class="card">
         <div class="card-head"><h2>Your plan</h2><a href="#profile">Edit profile{{ ic('chevron-right') }}</a></div>
         <p class="text-sm text-muted" style="margin:-6px 0 16px;">{{ fit_summary.investor_style }}, risk capacity {{ fit_summary.suitability_assessment.risk_capacity_score }} of 100</p>
         {{ allocation_plan(fit_summary) }}
       </div>
+      {% endif %}
     </div>
   </div>
 </section>

@@ -1,7 +1,8 @@
+from datetime import UTC, date, datetime, timedelta
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class TradingStyle(str, Enum):
@@ -569,6 +570,89 @@ class WatchlistAddRequest(BaseModel):
     regions: list[str] = Field(default_factory=list)
     sectors: list[str] = Field(default_factory=list)
     themes: list[str] = Field(default_factory=list)
+
+
+class TransactionInput(BaseModel):
+    """One buy, sell, dividend or fee. An opening buy may lack its date or price."""
+
+    symbol: str = Field(min_length=1)
+    kind: Literal["buy", "sell", "dividend", "fee"]
+    traded_at: str | None = None  # ISO date, or timestamp (kept in UTC)
+    quantity: float = Field(default=0.0, ge=0, allow_inf_nan=False)  # buy and sell; may be fractional
+    price: float | None = Field(default=None, ge=0, allow_inf_nan=False)  # per unit
+    fee: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)  # dividend and fee: cash
+    currency: str | None = None
+    note: str = ""
+    source: str = "manual"
+    import_ref: str | None = None  # e.g. the broker's trade id; a repeat is skipped
+    # What the asset is; needed only on the first buy, and only for assets outside the catalog.
+    name: str = ""
+    asset_id: str = ""
+    is_external: bool = False
+    asset_type: str = ""
+    regions: list[str] = Field(default_factory=list)
+    sectors: list[str] = Field(default_factory=list)
+    themes: list[str] = Field(default_factory=list)
+
+    @field_validator("symbol", "note", "name", "asset_id", "source")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+    @field_validator("currency", "import_ref")
+    @classmethod
+    def _blank_is_none(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+    @field_validator("traded_at")
+    @classmethod
+    def _iso(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if len(v) == 10:
+            day = date.fromisoformat(v)
+            # One day of slack: the user's evening can be tomorrow in UTC terms.
+            if day > datetime.now(UTC).date() + timedelta(days=1):
+                raise ValueError("The date is in the future.")
+            return day.isoformat()
+        moment = datetime.fromisoformat(v)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        if moment > datetime.now(UTC) + timedelta(days=1):
+            raise ValueError("The date is in the future.")
+        return moment.astimezone(UTC).isoformat()
+
+    @model_validator(mode="after")
+    def _complete(self) -> "TransactionInput":
+        if self.kind in ("buy", "sell"):
+            if self.quantity <= 0:
+                raise ValueError("Enter how many units.")
+        elif self.amount is None:
+            raise ValueError("Enter the amount.")
+        return self
+
+
+class Transaction(TransactionInput):
+    tx_id: int
+    profile_id: str
+    created_at: str
+    # Base currency per 1 unit of the trade's currency on the trade date, for the pair fx_pair.
+    fx_rate: float | None = None
+    fx_date: str | None = None
+    fx_pair: str | None = None
+
+
+class TransactionChange(BaseModel):
+    """What one call changed. Undo it with TransactionService.undo(change)."""
+
+    created_ids: list[int] = Field(default_factory=list)
+    before: list[Transaction] = Field(default_factory=list)  # changed or deleted entries, as they were
+    after: list[Transaction] = Field(default_factory=list)  # new or changed entries, as they are
+    skipped: list[int] = Field(default_factory=list)  # positions in `add` whose import_ref is known
+    symbols: list[str] = Field(default_factory=list)
+    new_entries: list[str] = Field(default_factory=list)  # not on the watchlist before this call
 
 
 # ---------------------------------------------------------------------------

@@ -38,7 +38,7 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
   ETFs, bonds, funds, and indices by type, sector, region, index membership, distribution
   policy (accumulating/distributing), and match score against your profile.
 - **Watchlist & portfolio tracking.** Add real holdings with live price, cost basis, and
-  unrealized P&L; or build **virtual portfolios** and run historical **what-if
+  unrealized P&L; record buys, sells and dividends and correct them later; or build **virtual portfolios** and run historical **what-if
   simulations** against real price history.
 - **Investment strategy guidance**, not just a ranked list — lump-sum vs. PAC
   (cost-averaging) vs. hybrid vs. wait, based on trend position, volatility, and your
@@ -58,6 +58,29 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
   cost basis uses the exchange rate of the purchase date, so P&L includes currency moves.
 - **Optional AI analysis** (bring your own Anthropic key, or a local model). See
   [AI analysis](#ai-analysis-optional) below.
+
+---
+
+## The assistant
+
+A new install opens with a few questions and builds your profile from the answers. After that, type
+what you want on the **Assistant** page: "I own 10 VWCE at 110", "watch Enel", "less risk",
+"max 4% per stock". It shows a list of what would change; you confirm it, and can undo it later. It
+runs on your computer by fixed rules, needs no AI account, and cannot place trades.
+
+**Import what you own** reads a pasted list or the CSV file from your broker, with column titles in
+English, Italian, German, French or Spanish. It asks when a number, a date or a product could mean two
+things, names the lines it left out, and changes nothing until you confirm.
+
+It also **keeps your records in order**. "Worth a look" lists missing purchase prices, limits you are
+above and answers that contradict each other. Type "remind me every month to invest" for a reminder. Both can
+reach you by email or Telegram; the check-up message names assets but no amounts.
+
+If you set up an AI under **Settings**, you can also ask it questions about strategies, products and
+the markets. Amounts and dates you type are replaced by labels before a cloud AI sees them, web
+sources are listed with their dates, and each answer shows what it cost. In browsers with speech
+recognition you can speak instead of typing: you check the text before sending it, and a spoken
+request always shows the exact asset for you to confirm. Answers are opinions, not financial advice.
 
 ---
 

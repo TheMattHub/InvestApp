@@ -158,6 +158,11 @@
         <span>Share portfolio weights (percentages only) with cloud AI
           <span class="text-xs text-muted" style="display:block;">Amounts, quantities and cash are never sent; this adds only each holding's percentage of the portfolio.</span></span>
       </label>
+      <label class="text-sm check-row" data-ai-for="anthropic">
+        <input id="cfg-assistant-web-search" type="checkbox" />
+        <span>Let the Assistant search the web
+          <span class="text-xs text-muted" style="display:block;">For questions about current events. Each search costs about 1 US cent, within the monthly budget. Amounts and dates you type stay hidden.</span></span>
+      </label>
       <div class="row gap-10" data-ai-for="anthropic local">
         <button id="cfg-ai-test-btn" type="button" class="btn btn-ghost">Test connection</button>
         <span class="text-xs text-muted">Save first. One test call costs well under $0.01 on a cloud model, nothing locally.</span>

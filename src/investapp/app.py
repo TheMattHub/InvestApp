@@ -14,6 +14,7 @@ from investapp.auth import AuthMiddleware, check_auth_config
 from investapp.config import get_settings
 from investapp.routers.ai import router as ai_router
 from investapp.routers.alerts import router as alerts_router
+from investapp.routers.assistant import router as assistant_router
 from investapp.routers.config import router as config_router
 from investapp.routers.data import router as data_router
 from investapp.routers.health import router as health_router
@@ -24,6 +25,7 @@ from investapp.routers.profile import router as profile_router
 from investapp.routers.recommendations import router as recommendations_router
 from investapp.routers.system import router as system_router
 from investapp.routers.trading import router as trading_router
+from investapp.routers.transactions import router as transactions_router
 from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
@@ -32,6 +34,7 @@ from investapp.services import company_exposure, portfolio_assessment
 from investapp.services import portfolio as portfolio_service
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.analysis import scorecard
+from investapp.services.assistant import reminders as assistant_reminders
 from investapp.services.db_backup import create_backup
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
@@ -263,6 +266,16 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         coalesce=True,
         replace_existing=True,
     )
+    scheduler.add_job(
+        lambda: assistant_reminders.run_hourly(),
+        trigger="interval",
+        hours=1,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=2),
+        id="assistant_reminders",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     if settings.db_backup_keep > 0:
         scheduler.add_job(
             lambda: create_backup(settings.db_backup_keep),
@@ -375,12 +388,14 @@ def create_app() -> FastAPI:
     app.include_router(system_router)
     app.include_router(watchlist_router)
     app.include_router(portfolio_router)
+    app.include_router(transactions_router)
     app.include_router(virtual_portfolios_router)
     app.include_router(data_router)
     app.include_router(universe_router)
     app.include_router(prices_router)
     app.include_router(ai_router)
     app.include_router(trading_router)
+    app.include_router(assistant_router)
 
     return app
 

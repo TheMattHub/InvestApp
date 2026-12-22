@@ -9,8 +9,10 @@ summed estimate under one reservation and records the batch in `ai_batches`; `co
 settles real usage once the batch has ended. The reservation lives in this process only, so
 `restore_batch_reservations` re-creates it for open batches after a restart."""
 import importlib.util
+import json
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
@@ -29,6 +31,28 @@ _LOCAL_TIMEOUT_S = 120.0
 # The API ends every batch within 24 h; past this age an open batch is given up and its
 # reservation released.
 BATCH_MAX_AGE = timedelta(hours=26)
+_WEB_SEARCH_USD = 0.01  # per search, on top of tokens
+_SEARCH_TOKENS = 8000  # rough size of one search's results, for the estimate
+
+
+@dataclass
+class ChatCall:
+    id: str
+    name: str
+    args: dict
+
+
+@dataclass
+class ChatTurn:
+    """One reply in a conversation. `message` goes back into the history unchanged."""
+    message: dict
+    text: str
+    stop: str  # done | tools | paused | cut_off
+    cost_usd: float
+    context_tokens: int
+    calls: list[ChatCall] = field(default_factory=list)
+    sources: list[dict] = field(default_factory=list)
+    searched: bool = False
 
 
 class AiNotConfigured(Exception):
@@ -171,6 +195,66 @@ class AiClient:
         if result.stop_reason == "refusal":
             raise AiRefusal(f"{result.model} refused the request")
         return result
+
+    # --- Conversations -----------------------------------------------------------------------
+
+    def converse(self, req: AiRequest, system: str, messages: list[dict], tools: list[dict], *,
+                 context_tokens: int = 0, max_searches: int = 0) -> ChatTurn:
+        """One step of a conversation with functions. `messages` is the whole history in the
+        provider's own format. `req` carries the settings and, as its text, what no earlier step has
+        sent and the privacy check must see. The caller runs the functions and appends `tool_results`."""
+        if not self.is_configured():
+            raise AiNotConfigured("AI is not configured: choose a provider and fill in its settings")
+        local = self._provider() == "local"
+        self.check_privacy(req)
+        tokens = (_default_input_estimate(req) + context_tokens + len(json.dumps(tools)) // 3
+                  + max_searches * _SEARCH_TOKENS)
+        estimate = 0.0 if local else self.estimate_cost(req, tokens) + max_searches * _WEB_SEARCH_USD
+        reservation = self._budget.reserve(req.tier, estimate)
+        try:
+            raw = (self._send_local_chat if local else self._send_anthropic_chat)(req, system, messages, tools)
+        except BaseException:
+            self._budget.release(reservation)
+            raise
+        try:
+            if local:
+                result, usage = self._parse_local(raw, req)
+                turn = _local_turn(raw, result)
+            else:
+                result, usage = self._parse_anthropic(raw, req.tier, req.job_type, self.model_for(req))
+                turn = _anthropic_turn(raw, result, usage)
+        except BaseException:
+            self._budget.settle(reservation, self._estimated_usage(
+                req, "local" if local else "anthropic", tokens, estimate))
+            raise
+        self._budget.settle(reservation, usage)
+        if result.stop_reason == "refusal":
+            raise AiRefusal(f"{result.model} refused the request")
+        if result.stop_reason == "schema_enforcement_failed":
+            raise ValueError("the reply did not match the functions' format")
+        return turn
+
+    def tool_results(self, results: list[tuple[ChatCall, str]]) -> list[dict]:
+        """The messages that answer a step's calls, in the provider's format."""
+        if self._provider() == "local":
+            return [{"role": "tool", "tool_call_id": c.id, "content": text} for c, text in results]
+        return [{"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": c.id, "content": text} for c, text in results]}]
+
+    def _send_anthropic_chat(self, req: AiRequest, system: str, messages: list[dict], tools: list[dict]) -> Any:
+        params = self._anthropic_params(req) | {"system": system, "messages": messages}
+        return self._anthropic().beta.messages.create(
+            **params, tools=tools, cache_control={"type": "ephemeral"},
+            betas=[_FALLBACK_BETA], fallbacks="default")
+
+    def _send_local_chat(self, req: AiRequest, system: str, messages: list[dict], tools: list[dict]) -> dict:
+        return self._post_local({
+            "messages": [{"role": "system", "content": system}, *messages],
+            "max_tokens": req.max_output_tokens,
+            "tools": [{"type": "function", "function": {
+                "name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+                for t in tools],
+        })
 
     def _estimated_usage(self, req: AiRequest, provider: str, input_tokens: int, cost: float) -> AiUsage:
         model = self._settings.get("ai_local_model") if provider == "local" else self.model_for(req)
@@ -326,6 +410,8 @@ class AiClient:
             # Usage was incurred on a model we cannot price: keep the served label so the ledger
             # is honest, and charge the highest known price so the cap errs on the safe side.
             cost = worst_case_cost_usd(in_tok, out_tok, cache_read, cache_write, batch=batch)
+        searches = getattr(getattr(raw, "server_tool_use", None), "web_search_requests", 0) or 0
+        cost += searches * _WEB_SEARCH_USD
         text = "".join(
             getattr(b, "text", "") for b in (response.content or []) if getattr(b, "type", "text") == "text"
         )
@@ -341,15 +427,17 @@ class AiClient:
         return result, usage
 
     def _send_local(self, req: AiRequest) -> dict:
-        base = self._settings.get("ai_local_base_url").rstrip("/")
-        body = {
-            "model": self._settings.get("ai_local_model"),
+        return self._post_local({
             "messages": [
                 {"role": "system", "content": req.system},
                 {"role": "user", "content": req.prompt},
             ],
             "max_tokens": req.max_output_tokens,
-        }
+        })
+
+    def _post_local(self, body: dict) -> dict:
+        base = self._settings.get("ai_local_base_url").rstrip("/")
+        body = {"model": self._settings.get("ai_local_model"), **body}
         with httpx.Client(transport=self._transport, timeout=_LOCAL_TIMEOUT_S) as http:
             resp = http.post(f"{base}/chat/completions", json=body)
             resp.raise_for_status()
@@ -371,3 +459,52 @@ class AiClient:
             input_tokens=in_tok, output_tokens=out_tok, cost_usd=0.0,
         )
         return result, usage
+
+
+def _anthropic_turn(raw: Any, result: AiResult, usage: AiUsage) -> ChatTurn:
+    content = list(raw.content or [])
+    # After a mid-reply switch of model, the API wants the first model's unfinished work left out.
+    switch = max((i for i, b in enumerate(content) if b.type == "fallback"), default=-1)
+    if switch >= 0:
+        answered = {getattr(b, "tool_use_id", None) for b in content}
+        content = [b for i, b in enumerate(content) if i >= switch or not (
+            b.type in ("thinking", "redacted_thinking", "tool_use")
+            or (b.type == "server_tool_use" and b.id not in answered))]
+    sources: dict[str, dict] = {}
+    pages: dict[str, str] = {}
+    searched = False
+    for block in content:
+        if block.type == "web_search_tool_result":
+            searched = True
+            if isinstance(block.content, list):  # an error is a single object
+                pages |= {r.url: getattr(r, "page_age", None) or "" for r in block.content}
+        for cited in getattr(block, "citations", None) or []:
+            url = getattr(cited, "url", None) or ""
+            if url.startswith("https://"):
+                sources.setdefault(url, {"url": url, "title": cited.title or url, "date": ""})
+    for url, source in sources.items():
+        source["date"] = pages.get(url, "")
+    wants_tools = result.stop_reason == "tool_use"
+    return ChatTurn(
+        message={"role": "assistant", "content": content}, text=result.text, cost_usd=result.cost_usd,
+        stop={"tool_use": "tools", "pause_turn": "paused", "max_tokens": "cut_off"}.get(result.stop_reason, "done"),
+        context_tokens=(usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens + usage.output_tokens),
+        calls=[ChatCall(b.id, b.name, dict(b.input)) for b in content if b.type == "tool_use"] if wants_tools else [],
+        sources=list(sources.values()), searched=searched)
+
+
+def _local_turn(raw: dict, result: AiResult) -> ChatTurn:
+    message = raw["choices"][0]["message"]
+    calls = []
+    for c in message.get("tool_calls") or []:
+        try:
+            args = json.loads(c["function"].get("arguments") or "{}")
+        except ValueError:
+            args = {}
+        calls.append(ChatCall(c["id"], c["function"]["name"], args if isinstance(args, dict) else {}))
+    kept = {"role": "assistant", "content": message.get("content") or ""}
+    if calls:
+        kept["tool_calls"] = message["tool_calls"]
+    return ChatTurn(message=kept, text=result.text, cost_usd=0.0, calls=calls,
+                    stop="tools" if calls else "cut_off" if result.stop_reason == "length" else "done",
+                    context_tokens=result.input_tokens + result.output_tokens)

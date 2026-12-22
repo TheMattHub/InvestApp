@@ -1,0 +1,49 @@
+{% from "_macros.html" import ic %}
+<section id="page-assistant" class="page">
+  <div class="page-header">
+    <div><h1>Assistant</h1><p>Ask a question, or say what you own or want. Every change is listed and can be undone.</p></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card as-card">
+      <div id="as-log" class="as-log" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <div id="as-setup" class="as-setup" hidden></div>
+      <form id="as-form" data-stays class="as-form">
+        <label class="sr-only" for="as-input">Your request</label>
+        <input id="as-input" type="text" maxlength="2000" autocomplete="off" placeholder="For example: I own 10 VWCE at 110" />
+        <button class="btn btn-ghost as-mic" type="button" id="as-mic" aria-label="Speak" aria-pressed="false" onclick="toggleListening()" hidden>{{ ic('mic') }}</button>
+        <button class="btn btn-ghost" type="submit" aria-label="Send">{{ ic('send') }}<span class="hide-phone-label">Send</span></button>
+      </form>
+      <p id="as-voice" class="text-sm text-muted as-voice" role="status" hidden></p>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <h2>When you ask for a change</h2>
+        <div class="seg" id="as-mode" role="group" aria-label="When you ask for a change">
+          <button type="button" data-mode="ask" onclick="setAssistantMode('ask')">Ask first</button>
+          <button type="button" data-mode="full" onclick="setAssistantMode('full')">Do it at once</button>
+        </div>
+        <p id="as-mode-text" class="text-sm text-muted" style="margin-top:10px;"></p>
+      </div>
+      <div class="card">
+        <h2>Worth a look</h2>
+        <div id="as-findings" class="plain-list"><p class="text-sm text-muted">Checking…</p></div>
+        <label class="text-sm check-row" style="margin-top:14px;"><input id="as-weekly" type="checkbox" onchange="setWeeklyCheckup(this)" />
+          <span>Write to me once a week when something is new<span class="text-xs text-muted" style="display:block;">By email or Telegram, as set under Notifications. Without amounts.</span></span></label>
+      </div>
+      <div class="card">
+        <h2>Reminders</h2>
+        <div id="as-reminders" class="plain-list"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Recent changes</h2></div>
+        <div id="as-recent" class="plain-list"></div>
+      </div>
+      <p id="as-ai" class="text-sm text-muted"></p>
+      <button type="button" class="btn btn-ghost" onclick="newConversation()">{{ ic('plus') }}New conversation</button>
+      <button type="button" class="btn btn-ghost" onclick="startImport()">{{ ic('upload') }}Import what you own</button>
+      <button type="button" class="btn btn-ghost" onclick="startAssistantSetup()">{{ ic('sliders-horizontal') }}Go through the setup questions</button>
+    </div>
+  </div>
+</section>
