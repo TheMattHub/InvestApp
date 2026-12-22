@@ -84,6 +84,10 @@ sources are listed with their dates, and each answer shows what it cost. In brow
 recognition you can speak instead of typing: you check the text before sending it, and a spoken
 request always shows the exact asset for you to confirm. Answers are opinions, not financial advice.
 
+**Connect another assistant.** If you already use an AI assistant that supports MCP, such as Claude Code,
+create a key under **Settings** and it can look things up in InvestApp and leave requests for you. It never
+gets amounts, and nothing changes until you review the request and say yes. This is off by default.
+
 ---
 
 ## Quick start (5 minutes)

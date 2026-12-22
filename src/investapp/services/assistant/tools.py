@@ -67,7 +67,7 @@ TOOLS = [
                "money in the portfolio's currency", reason="One short sentence"),
 ]
 
-_CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
+CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
             "remove", "sell", "own", "buy", "remind", "pause_trading"}
 MAX_TRADES = 5  # in one message
 
@@ -90,8 +90,9 @@ class ToolBox:
     """Runs the calls of one message. `replies` collects what the person has to see or decide."""
 
     def __init__(self, repo: AppRepository, vault: Vault, share_weights: bool, outside_text: bool,
-                 spoken: bool = False) -> None:
+                 spoken: bool = False, amounts: bool = True) -> None:
         self._repo = repo
+        self._amounts = amounts  # False leaves them out altogether, labels included
         self._vault = vault
         self._share = share_weights
         self.outside_text = outside_text  # headlines or web pages were read in this conversation
@@ -149,13 +150,16 @@ class ToolBox:
             "profile": profile_view(stored[0]) if stored else "not set up",
             "limits": {k: f"{v * 100:g}%" for k, v in caps.current_caps(self._repo, AppSettingsService(self._repo)).items()},
         }
-        if stored:
+        if stored and self._amounts:
             p = stored[0]
             out["to_invest_now"] = self._amount(p.lump_sum_amount)
             out["to_invest_monthly"] = self._amount(p.monthly_budget)
         if summary.holdings:
-            out["portfolio_value"] = self._amount(summary.total_current_value)
-            out["holdings"] = {h.symbol: self._amount(h.current_value) for h in summary.holdings}
+            if self._amounts:
+                out["portfolio_value"] = self._amount(summary.total_current_value)
+                out["holdings"] = {h.symbol: self._amount(h.current_value) for h in summary.holdings}
+            else:
+                out["holdings"] = [h.symbol for h in summary.holdings]
             if self._share:
                 weights = weights_view(summary, service.get_allocation_breakdown("default", self._repo))
                 out["weights"] = {k: {n: f"{v}%" for n, v in part.items()} for k, part in weights.items()}
@@ -199,7 +203,7 @@ class ToolBox:
         except ValueError as exc:
             return f"not done: {self._vault.mask(str(exc))}"
         else:
-            if intent is None or intent.kind not in _CHANGES:
+            if intent is None or intent.kind not in CHANGES:
                 return "error: not one of the forms above, or not possible from here"
         # Text from the web could talk the AI into a change, so after reading any the person confirms.
         reply = AssistantService(self._repo, from_ai=True, always_ask=self.outside_text,

@@ -503,6 +503,12 @@ _SCHEMA_STATEMENTS: list[str] = [
         changes_json TEXT NOT NULL,
         record_json TEXT
     )""",
+    # What a connected assistant asked for, as it was written, until the person looks at it.
+    """CREATE TABLE IF NOT EXISTS assistant_requests (
+        request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        text TEXT NOT NULL UNIQUE
+    )""",
     # "day" is the wanted day of the month for monthly, quarterly and yearly repeats.
     """CREATE TABLE IF NOT EXISTS assistant_reminders (
         reminder_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1729,6 +1735,26 @@ class AppRepository:
         with get_connection() as conn:
             conn.execute("UPDATE assistant_changes SET status = ?, updated_at = ? WHERE set_id = ?",
                          (status, _utc_now(), set_id))
+
+    def add_assistant_request(self, text: str, most: int) -> bool:
+        """False when `most` are waiting already. The same text waits only once."""
+        with get_connection() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO assistant_requests (created_at, text)
+                   SELECT ?, ? WHERE (SELECT COUNT(*) FROM assistant_requests) < ?""", (_utc_now(), text, most))
+            return conn.execute("SELECT 1 FROM assistant_requests WHERE text = ?", (text,)).fetchone() is not None
+
+    def list_assistant_requests(self) -> list[dict[str, Any]]:
+        with get_connection() as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM assistant_requests ORDER BY request_id").fetchall()]
+
+    def take_assistant_request(self, request_id: int) -> str | None:
+        """Its text, once: it no longer waits after this."""
+        with get_connection() as conn:
+            row = conn.execute("DELETE FROM assistant_requests WHERE request_id = ? RETURNING text",
+                               (request_id,)).fetchone()
+        return row["text"] if row else None
 
     def add_reminder(self, text: str, due: str, repeat: str | None, day: int) -> int:
         with get_connection() as conn:

@@ -36,6 +36,7 @@ _SLEEVES = {"global_equities": "shares", "bonds": "bonds", "cash_or_short_durati
 class Choice(BaseModel):
     label: str
     send: str  # the full request to send when picked
+    confirms: bool = False  # picking it is the yes, so it is not asked about again
 
 
 class Source(BaseModel):
@@ -224,7 +225,7 @@ class AssistantService:
         what, row = what[0].upper() + what[1:], {"due": due, "repeat": repeat}
         if self._always_ask:
             return Reply(text=f"Shall I remind you on {reminders.describe(row)}: {what}?",
-                         choices=[Choice(label="Set this reminder", send=text)])
+                         choices=[Choice(label="Set this reminder", send=text, confirms=True)])
         if len(self._repo.list_reminders()) >= reminders.MAX_REMINDERS:
             raise InvalidChange(f"You have {reminders.MAX_REMINDERS} reminders already. Remove one first.")
         self._repo.add_reminder(what, due, repeat, day)

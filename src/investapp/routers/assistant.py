@@ -84,6 +84,7 @@ def _after(found: ChangeSet | None, tasks: BackgroundTasks) -> None:
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     spoken: bool = False
+    ask: bool = False  # review first at every level: it goes back to a connected assistant's request
     conversation: str = Field(default="default", pattern=r"^[\w-]{1,64}$")
 
 
@@ -129,6 +130,8 @@ def upkeep(repo: AppRepository = Depends(get_repository)) -> dict:
         "findings": checkup.check(repo),
         "reminders": [{"id": r["reminder_id"], "text": r["text"], "when": reminders.describe(r)}
                       for r in repo.list_reminders()],
+        "requests": [{"id": r["request_id"], "text": r["text"], "created_at": r["created_at"]}
+                     for r in repo.list_assistant_requests()],
         "weekly": AppSettingsService(repo).get("assistant_weekly_checkup") != "0",
     }
 
@@ -146,12 +149,31 @@ def remove_reminder(reminder_id: int, repo: AppRepository = Depends(get_reposito
     return {"ok": True}
 
 
+@router.post("/requests/{request_id}/review")
+def review_request(request_id: int, repo: AppRepository = Depends(get_repository)) -> Reply:
+    """What a connected assistant asked for, read like a typed request. Always proposed, never applied."""
+    return AssistantService(repo, from_ai=True, always_ask=True).handle(_take(repo, request_id))
+
+
+@router.delete("/requests/{request_id}")
+def dismiss_request(request_id: int, repo: AppRepository = Depends(get_repository)) -> dict:
+    _take(repo, request_id)
+    return {"ok": True}
+
+
+def _take(repo: AppRepository, request_id: int) -> str:
+    text = repo.take_assistant_request(request_id)
+    if text is None:
+        raise HTTPException(status_code=404, detail="This request was already handled.")
+    return text
+
+
 @router.post("/message")
 def message(request: Message, tasks: BackgroundTasks,
             repo: AppRepository = Depends(get_repository)) -> Reply:
     talker = _chat(repo)
     talk = (lambda text: talker.say(text, request.conversation, request.spoken)) if talker.available() else None
-    reply = AssistantService(repo, talk, spoken=request.spoken).handle(request.text)
+    reply = AssistantService(repo, talk, always_ask=request.ask, spoken=request.spoken).handle(request.text)
     for part in (reply, *reply.also):
         _after(part.change_set, tasks)
     return reply
