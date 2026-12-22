@@ -2693,14 +2693,16 @@
     _asAnswers = null;
     if (text !== undefined) _imText = text;
     _imAnswers = {};
-    _imBox('Import what you own', `<p class="text-sm text-muted">Paste a list, one asset per line, or choose a CSV file or screenshots from your broker. No AI sees it, and nothing changes until you confirm.</p>
+    _imBox('Import what you own', `<p class="text-sm text-muted">Choose the way that suits you. No AI sees it, and nothing changes until you confirm.</p>
       <div class="field-stack">
-        <div class="form-group"><label class="form-label" for="im-text">Your list</label>
+        <div class="form-group"><label class="form-label" for="im-text">Paste a list</label>
+          <p class="text-xs text-muted">One asset per line.</p>
           <textarea id="im-text" rows="8" spellcheck="false" placeholder="10 VWCE at 110&#10;200 Enel at 6.5"></textarea></div>
-        <div class="form-group"><label class="form-label" for="im-file">Or a CSV file</label>
+        <div class="form-group"><label class="form-label" for="im-file">Choose a file</label>
+          <p class="text-xs text-muted">The CSV file from your broker.</p>
           <input id="im-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onchange="_readImportFile(this.files[0])" /></div>
-        <div class="form-group"><label class="form-label" for="im-shots">Or screenshots</label>
-          <p class="text-xs text-muted">The pictures are read on this device and are not uploaded.</p>
+        <div class="form-group"><label class="form-label" for="im-shots">Choose screenshots</label>
+          <p class="text-xs text-muted">Of your broker’s page or app. The pictures are read on this device and are not uploaded.</p>
           <input id="im-shots" type="file" accept="image/*" multiple onchange="_readShots(this.files)" /></div>
       </div>`,
       `<button class="btn btn-ghost" type="button" onclick="_endImport()">Cancel</button>
