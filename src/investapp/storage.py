@@ -397,6 +397,7 @@ _SCHEMA_STATEMENTS: list[str] = [
         updated_at TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('refused', 'waiting', 'sending', 'filled',
             'failed', 'declined', 'expired', 'cancelled')),
+        placed_by TEXT NOT NULL CHECK (placed_by IN ('assistant', 'user')),
         automatic INTEGER NOT NULL DEFAULT 0,
         symbol TEXT NOT NULL,
         side TEXT NOT NULL,
@@ -431,6 +432,34 @@ _SCHEMA_STATEMENTS: list[str] = [
         price REAL NOT NULL,
         value REAL NOT NULL,
         fee REAL NOT NULL
+    )""",
+    # Practice portfolios: one simulated account each. Prices and values are in its currency.
+    """CREATE TABLE IF NOT EXISTS practice_portfolios (
+        account_id TEXT PRIMARY KEY REFERENCES sim_accounts(account_id),
+        created_at TEXT NOT NULL,
+        closed_at TEXT,
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        by_hand INTEGER NOT NULL,
+        copied INTEGER NOT NULL,
+        start_cash REAL NOT NULL,
+        start_value REAL NOT NULL,
+        start_index REAL
+    )""",
+    """CREATE TABLE IF NOT EXISTS practice_starts (
+        account_id TEXT NOT NULL REFERENCES practice_portfolios(account_id),
+        symbol TEXT NOT NULL,
+        quantity REAL NOT NULL,
+        price REAL NOT NULL,
+        PRIMARY KEY (account_id, symbol)
+    )""",
+    """CREATE TABLE IF NOT EXISTS practice_values (
+        account_id TEXT NOT NULL REFERENCES practice_portfolios(account_id),
+        day TEXT NOT NULL,
+        value REAL NOT NULL,
+        index_price REAL,
+        PRIMARY KEY (account_id, day)
     )""",
 ]
 

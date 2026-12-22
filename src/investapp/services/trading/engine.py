@@ -1,7 +1,7 @@
 """The life of an order: request, checkpoint, approval, broker, log. Also the loss check and recovery.
 
-`request` and `check_now` may run on their own. `approve`, `decline` and `open_simulation` are for the
-signed-in user, through the Trading page's router.
+`request` and `check_now` may run on their own. `approve`, `decline` and `trade_by_hand` are for the
+signed-in user, through the trading router.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from investapp.services.portfolio import PortfolioService, _catalog_by_symbol, _catalog_index
+from investapp.services.portfolio import _catalog_by_symbol
 from investapp.services.trading import controls as user_controls
 from investapp.services.trading import ledger
 from investapp.services.trading.broker import (
@@ -38,10 +38,11 @@ from investapp.services.trading.checkpoint import (
     Price,
     build_book,
     check,
+    check_by_hand,
     loss_reached,
 )
 from investapp.services.trading.prices import Market
-from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection
+from investapp.storage import AppRepository, get_connection
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ class _Snapshot:
     """What was looked up outside the database transaction."""
 
     seq: int
+    account_id: str = ""  # empty when the AI may not trade there
     asset: Asset | None = None
     account: Account | None = None
     quotes: dict[str, Price] = field(default_factory=dict)
@@ -92,14 +94,13 @@ class TradingEngine:
 
     # ── Reading ───────────────────────────────────────────────────────
 
-    def _read(self) -> tuple[list[dict[str, Any]], Controls, Book]:
+    def _read(self, account_id: str) -> tuple[list[dict[str, Any]], Controls, Book]:
         with get_connection() as conn:
             events = ledger.read(conn)
-        controls = user_controls.current(events)
-        return events, controls, build_book(events, controls.account_id, _now())
+        return events, user_controls.current(events), build_book(events, account_id, _now())
 
     def controls(self) -> Controls:
-        return self._read()[1]
+        return self._read("")[1]
 
     def _asset(self, symbol: str) -> Asset | None:
         row = self._repo.get_catalog_entry(symbol)
@@ -111,19 +112,20 @@ class TradingEngine:
         return Asset(
             symbol=row["symbol"], name=row["name"], isin=row["isin"] or "",
             types=frozenset(t.strip().lower() for t in types if t.strip()), currency=currency,
-            listed=bool(row["active"]) and row["data_quality"] == "verified",
+            listed=bool(row["active"]) and row["data_quality"] == "verified", dead=row["data_quality"] == "dead",
         )
 
-    def _gather(self, symbol: str | None) -> _Snapshot:
-        events, controls, book = self._read()
-        snap = _Snapshot(seq=len(events))
-        if not controls.account_id:
+    def _gather(self, account_id: str, symbol: str | None) -> _Snapshot:
+        events, _, book = self._read(account_id)
+        snap = _Snapshot(seq=len(events), account_id=account_id)
+        if not account_id:
             return snap
+        currency = self._broker.currency(account_id)
         snap.asset = self._asset(symbol) if symbol else None
-        snap.account = self._broker.account(controls.account_id)
+        snap.account = self._broker.account(account_id)
         wanted = set(book.pockets) | ({snap.asset.symbol} if snap.asset else set())
         snap.quotes = self._market.quotes(wanted)
-        snap.rates = self._market.rates(controls.currency, {q.currency for q in snap.quotes.values()})
+        snap.rates = self._market.rates(currency, {q.currency for q in snap.quotes.values()})
         if snap.asset:
             snap.last_close = self._market.last_close(snap.asset.symbol, _now().date())
         return snap
@@ -137,19 +139,20 @@ class TradingEngine:
     # ── Deciding, inside an exclusive transaction ─────────────────────
 
     def _decide(self, conn: sqlite3.Connection, snap: _Snapshot, side: str, size_kind: str, size: float,
-                approved: bool, order_id: str = "") -> tuple[Decision, Controls, Book]:
+                approved: bool, order_id: str = "", by_hand: bool = False) -> Decision:
         events = ledger.read(conn)
         controls = user_controls.current(events)
         now = _now()
-        book = build_book(events, controls.account_id, now)
+        book = build_book(events, snap.account_id, now)
         result = self._result(book, snap)
-        if controls.account_id and result is not None and book.day_start is None:
-            ledger.append(conn, "day", "guard", {"account_id": controls.account_id, "result": result})
+        if not by_hand and snap.account_id in controls.accounts and result is not None and book.day_start is None:
+            ledger.append(conn, "day", "guard", {"account_id": snap.account_id, "result": result})
             book.day_start = result
         price = snap.quotes.get(snap.asset.symbol) if snap.asset else None
         account = snap.account or Account(0.0)
         rows = conn.execute(
-            "SELECT * FROM trading_orders WHERE status IN ('waiting', 'sending') AND order_id != ?", (order_id,)
+            "SELECT * FROM trading_orders WHERE status IN ('waiting', 'sending') AND account_id = ? AND order_id != ?",
+            (snap.account_id, order_id),
         ).fetchall()
         open_orders = []
         for row in rows:
@@ -157,8 +160,8 @@ class TradingEngine:
             open_orders.append(OpenOrder(
                 row["symbol"], row["side"], row["status"], bool(row["automatic"]), r["quantity"], r["value"],
                 r["fee"], r["pocket_quantity"], datetime.fromisoformat(row["updated_at"])))
-        decision = check(Inputs(
-            now=now, controls=controls, book=book, broker_is_live=self._broker.is_live,
+        decision = (check_by_hand if by_hand else check)(Inputs(
+            now=now, account_id=snap.account_id, controls=controls, book=book, broker_is_live=self._broker.is_live,
             fractional=self._broker.fractional, side=side, size_kind=size_kind, size=size, asset=snap.asset,
             price=price, last_close=snap.last_close, rate=snap.rates.get(price.currency) if price else None,
             cash=account.cash, held=account.positions.get(snap.asset.symbol, 0.0) if snap.asset else 0.0,
@@ -167,13 +170,12 @@ class TradingEngine:
         ))
         if decision.code == "loss_cap":
             self._pause_for_loss(conn, controls)
-        return decision, controls, book
+        return decision
 
     def _pause_for_loss(self, conn: sqlite3.Connection, controls: Controls) -> None:
         user_controls.pause(conn, controls, "guard", "A loss cap was reached.")
 
-    @staticmethod
-    def _review(snap: _Snapshot, controls: Controls, d: Decision, side: str, symbol: str,
+    def _review(self, snap: _Snapshot, d: Decision, side: str, symbol: str,
                 size: dict[str, float]) -> dict[str, Any]:
         price = snap.quotes.get(snap.asset.symbol) if snap.asset else None
         unit = price.price * snap.rates.get(price.currency, 0.0) if price else 0.0
@@ -183,12 +185,15 @@ class TradingEngine:
             "quantity": d.quantity, "value": round(d.value, 2), "fee": d.fee, "pocket_quantity": d.pocket_quantity,
             "price": price.price if price else None, "price_currency": price.currency if price else "",
             "priced_at": price.quoted_at.isoformat() if price else "",
-            "unit_value": unit, "currency": controls.currency, "asks": [MESSAGES[c] for c in d.asks],
+            "unit_value": unit, "currency": self._broker.currency(snap.account_id) if snap.account_id else "",
+            "asks": [MESSAGES[c] for c in d.asks],
         }
 
     # ── Requests ──────────────────────────────────────────────────────
 
-    def request(self, request_id: str, symbol: str, side: str, reason: str, size: dict[str, float]) -> dict[str, Any]:
+    def request(self, request_id: str, symbol: str, side: str, reason: str, size: dict[str, float],
+                portfolio: str | None = None) -> dict[str, Any]:
+        """The assistant asks for a trade. Without `portfolio`, its only one is meant."""
         request_id, symbol = _clean(request_id, 80), _clean(symbol, 40)
         side, reason = _clean(side, 8).lower(), _clean(reason, 400)
         if not request_id or not symbol or side not in ("buy", "sell") or len(size) != 1:
@@ -198,7 +203,7 @@ class TradingEngine:
             return _refusal("bad_request")  # also catches NaN
         size = {kind: float(amount)}
         try:
-            return self._request(request_id, symbol, side, reason, size)
+            return self._request(request_id, symbol, side, reason, size, portfolio)
         except ledger.LedgerBroken:
             logger.error("The trading log failed its check; trading is stopped")
             return _refusal("log_broken")
@@ -207,43 +212,79 @@ class TradingEngine:
             return _refusal("check_failed")
 
     def _request(self, request_id: str, symbol: str, side: str, reason: str,
-                 size: dict[str, float]) -> dict[str, Any]:
+                 size: dict[str, float], portfolio: str | None) -> dict[str, Any]:
         kind, amount = next(iter(size.items()))
         for _ in range(3):
-            snap = self._gather(symbol)
+            accounts = self.controls().accounts
+            if portfolio is not None and portfolio not in accounts:
+                return _refusal("no_such_portfolio")
+            if portfolio is None and len(accounts) > 1:
+                return _refusal("which_portfolio")
+            snap = self._gather(portfolio or (accounts[0] if accounts else ""), symbol)
             with ledger.exclusive() as conn:
-                row = conn.execute("SELECT * FROM trading_orders WHERE request_id = ?", (request_id,)).fetchone()
-                if row:
-                    same = json.loads(row["review_json"])
-                    if (same["symbol"], same["side"], same["size"]) != (symbol, side, size):
-                        return _refusal("request_id_reused")
-                    return _view(row)
+                if known := _same_request(conn, request_id, snap.account_id, symbol, side, size):
+                    return known
                 if self._changed_since(conn, snap.seq):
                     continue  # a fill or a new setting made the look-up old
                 hour_ago = (_now() - timedelta(hours=1)).replace(microsecond=0).isoformat()
-                recent = conn.execute("SELECT COUNT(*) AS n FROM trading_orders WHERE created_at > ?", (hour_ago,))
+                recent = conn.execute("SELECT COUNT(*) AS n FROM trading_orders "
+                                      "WHERE created_at > ? AND placed_by = 'assistant'", (hour_ago,))
                 if recent.fetchone()["n"] >= _MAX_REQUESTS_PER_HOUR:
                     return _refusal("too_many_requests")
-                decision, controls, _ = self._decide(conn, snap, side, kind, amount, approved=False)
-                order_id = uuid.uuid4().hex
-                review = self._review(snap, controls, decision, side, symbol, size)
-                status = {"refuse": "refused", "ask": "waiting", "send": "sending"}[decision.outcome]
-                stamp = ledger.now_iso()
-                conn.execute(
-                    "INSERT INTO trading_orders (order_id, request_id, fingerprint, account_id, created_at, "
-                    "updated_at, status, automatic, symbol, side, reason, code, message, review_json) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (order_id, request_id, _fingerprint(order_id, review), controls.account_id, stamp, stamp, status,
-                     int(status == "sending"), symbol, side, reason, decision.code, decision.message,
-                     json.dumps(review)))
-                ledger.append(conn, "decision", "assistant", {
-                    "account_id": controls.account_id, "order_id": order_id, "symbol": symbol, "side": side,
-                    "quantity": decision.quantity, "value": review["value"], "outcome": decision.outcome,
-                    "code": decision.code, "reason": reason})
-            if status == "sending":
+                decision = self._decide(conn, snap, side, kind, amount, approved=False)
+                review = self._review(snap, decision, side, symbol, size)
+                order_id = self._store(conn, snap, "assistant", request_id, reason, decision, review)
+            if decision.outcome == "send":
                 self._send(order_id)
             return self.order(order_id)
         return _refusal("check_failed")
+
+    @staticmethod
+    def _store(conn: sqlite3.Connection, snap: _Snapshot, placed_by: str, request_id: str, reason: str,
+               decision: Decision, review: dict[str, Any]) -> str:
+        order_id, stamp = uuid.uuid4().hex, ledger.now_iso()
+        status = {"refuse": "refused", "ask": "waiting", "send": "sending"}[decision.outcome]
+        conn.execute(
+            "INSERT INTO trading_orders (order_id, request_id, fingerprint, account_id, created_at, "
+            "updated_at, status, placed_by, automatic, symbol, side, reason, code, message, review_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (order_id, request_id, _fingerprint(order_id, review), snap.account_id, stamp, stamp, status, placed_by,
+             int(status == "sending" and placed_by == "assistant"), review["symbol"], review["side"], reason,
+             decision.code, decision.message, json.dumps(review)))
+        ledger.append(conn, "decision", placed_by, {
+            "account_id": snap.account_id, "order_id": order_id, "symbol": review["symbol"], "side": review["side"],
+            "quantity": decision.quantity, "value": review["value"], "outcome": decision.outcome,
+            "code": decision.code, "reason": reason})
+        return order_id
+
+    # ── The user's own trades, with pretend money only ────────────────
+
+    def trade_by_hand(self, account_id: str, request_id: str, symbol: str, side: str, size: dict[str, float],
+                      note: str = "", seen_unit: float | None = None) -> dict[str, Any]:
+        """Without `seen_unit` this only returns the review. With it, the price of one share from that
+        review, the trade is made, unless the price has moved since. The caller has checked that the
+        user may trade in this account by hand."""
+        request_id, symbol, note = _clean(request_id, 80), _clean(symbol, 40), _clean(note, 400)
+        kind, amount = next(iter(size.items()))
+        for _ in range(3):
+            snap = self._gather(account_id, symbol)
+            with ledger.exclusive() as conn:
+                if known := _same_request(conn, request_id, account_id, symbol, side, size):
+                    return known
+                if self._changed_since(conn, snap.seq):
+                    continue
+                decision = self._decide(conn, snap, side, kind, amount, approved=False, by_hand=True)
+                if decision.outcome == "refuse":
+                    raise ApprovalError(MESSAGES[decision.code])
+                review = self._review(snap, decision, side, symbol, size)
+                if seen_unit is None:
+                    return {"review": review}
+                if not seen_unit or abs(review["unit_value"] / seen_unit - 1) > _MOVED:
+                    raise ApprovalError("The price moved. Check the trade again.")
+                order_id = self._store(conn, snap, "user", request_id, note, decision, review)
+            self._send(order_id)
+            return self.order(order_id)
+        raise ApprovalError("Something else changed at the same moment. Try again.")
 
     @staticmethod
     def _changed_since(conn: sqlite3.Connection, seq: int) -> bool:
@@ -256,7 +297,7 @@ class TradingEngine:
     def approve(self, order_id: str, fingerprint: str) -> dict[str, Any]:
         for _ in range(3):
             row = self._waiting(order_id)
-            snap = self._gather(row["symbol"])
+            snap = self._gather(row["account_id"], row["symbol"])
             problem = None
             with ledger.exclusive() as conn:
                 row = self._waiting(order_id, conn)
@@ -267,12 +308,12 @@ class TradingEngine:
                 if _expired(row):
                     raise ApprovalError("This request has expired.")
                 review = json.loads(row["review_json"])
-                decision, controls, _ = self._decide(
+                decision = self._decide(
                     conn, snap, row["side"], "quantity", review["quantity"], approved=True, order_id=order_id)
                 if decision.outcome != "send":
                     problem = MESSAGES[decision.code]
                 else:
-                    new = self._review(snap, controls, decision, row["side"], row["symbol"], review["size"])
+                    new = self._review(snap, decision, row["side"], row["symbol"], review["size"])
                     moved = abs(new["unit_value"] / review["unit_value"] - 1) if review["unit_value"] else 1.0
                     if moved > _MOVED:
                         problem = "The price moved. Check the new amount and approve again."
@@ -284,7 +325,7 @@ class TradingEngine:
                          "waiting" if problem else "sending", order_id))
                     if not problem:
                         ledger.append(conn, "approved", "user", {
-                            "account_id": controls.account_id, "order_id": order_id,
+                            "account_id": snap.account_id, "order_id": order_id,
                             "quantity": new["quantity"], "value": new["value"]})
             if problem:  # raised outside, so that a pause or a new price is kept
                 raise ApprovalError(problem)
@@ -321,7 +362,7 @@ class TradingEngine:
             row = _order_row(order_id, conn)
             if row["status"] != "sending":
                 return
-            if user_controls.current(ledger.read(conn)).paused:  # paused in the last instant
+            if row["placed_by"] == "assistant" and user_controls.current(ledger.read(conn)).paused:  # in the last instant
                 self._close(conn, order_id, "cancelled", MESSAGES["paused"])
                 return
         review = json.loads(row["review_json"])
@@ -349,7 +390,7 @@ class TradingEngine:
             ledger.append(conn, "filled", "broker", {
                 "account_id": row["account_id"], "order_id": order_id, "symbol": row["symbol"], "side": row["side"],
                 "quantity": fill.quantity, "price": fill.price, "value": fill.value, "fee": fill.fee,
-                "automatic": bool(row["automatic"]),
+                "automatic": bool(row["automatic"]), "by": _made_by(row),
                 "pocket_quantity": min(review["pocket_quantity"], fill.quantity)})
             review.update(filled_value=round(fill.value, 2), filled_fee=fill.fee)
             conn.execute("UPDATE trading_orders SET review_json = ? WHERE order_id = ?", (json.dumps(review), order_id))
@@ -393,10 +434,14 @@ class TradingEngine:
                 with ledger.exclusive() as conn:
                     if _order_row(row["order_id"], conn)["status"] == "waiting":
                         self._close(conn, row["order_id"], "expired", "Nobody answered within a day.")
-        _, controls, book = self._read()
-        if not controls.account_id or controls.paused or not (book.pockets or book.realised):
+        for account_id in self.controls().accounts:
+            self._check_losses(account_id)
+
+    def _check_losses(self, account_id: str) -> None:
+        _, controls, book = self._read(account_id)
+        if controls.paused or not (book.pockets or book.realised):
             return
-        snap = self._gather(None)
+        snap = self._gather(account_id, None)
         with ledger.exclusive() as conn:
             if self._changed_since(conn, snap.seq):
                 return  # the next run looks again
@@ -404,7 +449,7 @@ class TradingEngine:
             if result is None:
                 return
             if book.day_start is None:
-                ledger.append(conn, "day", "guard", {"account_id": controls.account_id, "result": result})
+                ledger.append(conn, "day", "guard", {"account_id": account_id, "result": result})
             if loss_reached(controls, book, result):
                 self._pause_for_loss(conn, controls)
 
@@ -428,45 +473,9 @@ class TradingEngine:
             if lock not in controls.locks:
                 user_controls.store(conn, controls.model_copy(update={"locks": [*controls.locks, lock]}), "user")
 
-    def result_now(self) -> float | None:
-        _, controls, book = self._read()
-        if not controls.account_id:
-            return 0.0
-        return self._result(book, self._gather(None))
-
-    # ── The simulated account ─────────────────────────────────────────
-
-    def open_simulation(self, cash: float, copy_holdings: bool, password: str | None) -> None:
-        """Start a new simulated account. The old one stays in the log but is no longer used."""
-        _, old, _ = self._read()
-        if old.account_id:
-            user_controls.verify(password)  # a new account also clears the loss count
-        if not 0 <= cash < SIZE_LIMIT:
-            raise user_controls.ControlError("Enter the cash to start with.")
-        profile = self._repo.get_profile(DEFAULT_PROFILE_ID)
-        currency = (profile[0].base_currency if profile else "EUR").strip().upper() or "EUR"
-        positions: dict[str, float] = {}
-        if copy_holdings:
-            for h in PortfolioService().get_enriched_holdings(DEFAULT_PROFILE_ID, self._repo):
-                asset = _catalog_index().get(h.asset_id) or _catalog_by_symbol().get(h.symbol.upper())
-                symbol = asset.symbol if asset else h.symbol
-                positions[symbol] = positions.get(symbol, 0.0) + h.quantity
-        account_id = "sim-" + uuid.uuid4().hex[:12]
-        SimulatedBroker().open_account(account_id, currency, cash, positions)
-        with ledger.exclusive() as conn:
-            controls = user_controls.current(ledger.read(conn))
-            if controls.account_id != old.account_id:
-                raise user_controls.ControlError("An account was set up just now. Reload the page.")
-            if conn.execute("SELECT 1 FROM trading_orders WHERE status = 'sending'").fetchone():
-                raise user_controls.ControlError("An order is on its way. Try again in a minute.")
-            changes: dict[str, Any] = {"account_id": account_id, "currency": currency, "loss_from": 0.0}
-            if controls.currency and controls.currency != currency:
-                # Limits typed in another currency would mean something else now.
-                changes |= {k: 0 for k in user_controls._LIMITS} | {"level": min(controls.level, 3), "locked_cash": 0}
-            conn.execute("UPDATE trading_orders SET status = 'cancelled', updated_at = ?, "
-                         "message = 'Cancelled because a new account was set up.' WHERE status = 'waiting'",
-                         (ledger.now_iso(),))
-            user_controls.store(conn, controls.model_copy(update=changes), "user")
+    def results_now(self) -> dict[str, float | None]:
+        """The automation's result in each of its accounts; None where a price is missing."""
+        return {a: self._result(self._read(a)[2], self._gather(a, None)) for a in self.controls().accounts}
 
     # ── Views ─────────────────────────────────────────────────────────
 
@@ -480,35 +489,54 @@ class TradingEngine:
         """Everything the Trading page shows. Uses stored prices, so it never waits for the network."""
         base = {"has_password": user_controls.has_password()}
         try:
-            events, controls, book = self._read()
+            events, controls, _ = self._read("")
         except (ledger.LedgerBroken, ValueError) as exc:
             return {**base, "log_ok": False, "problem": str(exc)}
         out: dict[str, Any] = {
-            **base, "log_ok": True, "controls": controls.model_dump(), "account": None,
+            **base, "log_ok": True, "controls": controls.model_dump(), "accounts": [],
             "log": [{k: e[k] for k in ("created_at", "kind", "actor", "data")} for e in events[-60:][::-1]],
         }
         with get_connection() as conn:
-            rows = conn.execute("SELECT * FROM trading_orders ORDER BY created_at DESC, rowid DESC LIMIT 60").fetchall()
+            rows = conn.execute("SELECT * FROM trading_orders WHERE status = 'waiting' "
+                                "ORDER BY created_at DESC, rowid DESC").fetchall()
+            rows += conn.execute("SELECT * FROM trading_orders WHERE status != 'waiting' AND placed_by = 'assistant' "
+                                 "ORDER BY created_at DESC, rowid DESC LIMIT 20").fetchall()
         views = [{**_view(r), "review": json.loads(r["review_json"]), "reason": r["reason"],
                   "fingerprint": r["fingerprint"], "automatic": bool(r["automatic"])} for r in rows]
         out["waiting"] = [v for v, r in zip(views, rows, strict=True) if v["status"] == "waiting" and not _expired(r)]
-        out["orders"] = [v for v in views if v["status"] != "waiting"][:20]
-        if controls.account_id:
-            account = self._broker.account(controls.account_id)
-            stored = self._market.stored(set(account.positions) | set(book.pockets))
-            rates = self._market.rates(controls.currency, {c for _, c in stored.values()})
-            unit = {s: p * rates[c] for s, (p, c) in stored.items() if c in rates}
-            out["account"] = {
-                "cash": account.cash,
-                "positions": [
-                    {"symbol": s, "quantity": q, "value": q * unit[s] if s in unit else None,
-                     "automatic_quantity": book.pockets[s].quantity if s in book.pockets else 0}
-                    for s, q in sorted(account.positions.items())],
-                "result": book.result(unit), "tied_up": book.tied_up,
+        out["orders"] = [v for v in views if v["status"] != "waiting"]
+        for account_id in controls.accounts:
+            book = build_book(events, account_id, _now())
+            unit = self.unit_values(controls.currency, set(book.pockets))
+            out["accounts"].append({
+                "account_id": account_id, "result": book.result(unit), "tied_up": book.tied_up,
                 "budget_left": max(0.0, book.budget_left(controls.budget)),
                 "day_trades": book.day_trades, "day_value": book.day_value,
-            }
+            })
         return out
+
+    def unit_values(self, currency: str, symbols: set[str]) -> dict[str, float]:
+        """What one share is worth at the last stored price. For display."""
+        stored = self._market.stored(symbols)
+        rates = self._market.rates(currency, {c for _, c in stored.values()})
+        return {s: p * rates[c] for s, (p, c) in stored.items() if c in rates}
+
+
+def _same_request(conn: sqlite3.Connection, request_id: str, account_id: str, symbol: str, side: str,
+                  size: dict[str, float]) -> dict[str, Any] | None:
+    """The first answer when this request id was used before, so that a repeat never trades twice."""
+    row = conn.execute("SELECT * FROM trading_orders WHERE request_id = ?", (request_id,)).fetchone()
+    if row is None:
+        return None
+    review = json.loads(row["review_json"])
+    if (row["account_id"], review["symbol"], review["side"], review["size"]) != (account_id, symbol, side, size):
+        return _refusal("request_id_reused")
+    return _view(row)
+
+
+def _made_by(row: dict[str, Any]) -> str:
+    """user: by hand; assistant: by itself; approved: asked by the assistant, approved by the user."""
+    return "user" if row["placed_by"] == "user" else "assistant" if row["automatic"] else "approved"
 
 
 def _order_row(order_id: str, conn: sqlite3.Connection | None = None) -> dict[str, Any] | None:
@@ -530,7 +558,7 @@ def _refusal(code: str) -> dict[str, Any]:
 def _view(row: dict[str, Any]) -> dict[str, Any]:
     """No amounts: the assistant gets this as it is."""
     return {"order_id": row["order_id"], "status": row["status"], "code": row["code"], "message": row["message"],
-            "symbol": row["symbol"], "side": row["side"], "created_at": row["created_at"]}
+            "symbol": row["symbol"], "side": row["side"], "created_at": row["created_at"], "portfolio": row["account_id"]}
 
 
 def run_trading_check() -> None:

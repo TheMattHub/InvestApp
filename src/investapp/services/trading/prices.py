@@ -18,7 +18,8 @@ class Market:
         self._repo = repo
 
     def quotes(self, symbols: set[str]) -> dict[str, Price]:
-        """Live prices in major units (pounds, not pence). A symbol without a dated price is left out."""
+        """Live prices in major units (pounds, not pence). A symbol without a dated price is left out.
+        Each is also stored, so that the pages can value what was just bought."""
         if not symbols or get_settings().market_provider == "demo":
             return {}
         out: dict[str, Price] = {}
@@ -27,6 +28,8 @@ class Market:
             if price and quote.quoted_at:
                 out[symbol] = Price(price, normalize_currency(currency) or "",
                                     datetime.fromtimestamp(quote.quoted_at, UTC))
+                self._repo.save_price_snapshot(
+                    symbol, quote.latest_price, quote.price_currency, quote.price_change_percent, quote.source)
         return out
 
     def last_close(self, symbol: str, today: date) -> float | None:

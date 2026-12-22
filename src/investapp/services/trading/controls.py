@@ -9,6 +9,7 @@ import hmac
 import math
 import secrets
 import sqlite3
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import ValidationError
@@ -46,11 +47,15 @@ def current(events: list[dict[str, Any]]) -> Controls:
 def store(conn: sqlite3.Connection, controls: Controls, actor: str) -> None:
     ledger.append(conn, "controls", actor, controls.model_dump())
     if controls.paused or controls.level < 2:
-        conn.execute(
-            "UPDATE trading_orders SET status = 'cancelled', updated_at = ?, "
-            "message = 'Cancelled because trading was stopped.' WHERE status = 'waiting'",
-            (ledger.now_iso(),),
-        )
+        cancel_waiting(conn, "Cancelled because trading was stopped.")
+
+
+def cancel_waiting(conn: sqlite3.Connection, why: str, account_id: str | None = None) -> None:
+    conn.execute(
+        "UPDATE trading_orders SET status = 'cancelled', updated_at = ?, message = ? "
+        "WHERE status = 'waiting' AND account_id = COALESCE(?, account_id)",
+        (ledger.now_iso(), why, account_id),
+    )
 
 
 # ── Password ──────────────────────────────────────────────────────────
@@ -115,6 +120,8 @@ def loosened(old: Controls, new: Controls) -> list[str]:
     fields = [k for k in _LIMITS if allowed(new, k) > allowed(old, k)]
     if new.level > old.level and new.level >= 4:
         fields.append("level")
+    if new.level >= 4 and set(new.accounts) - set(old.accounts):
+        fields.append("accounts")
     if old.paused and not new.paused:
         fields.append("paused")
     if new.locked_cash < old.locked_cash:
@@ -138,17 +145,18 @@ def _validate(c: Controls) -> None:
         "max_total_loss": "a total loss cap",
     }
     missing = [text for key, text in needed.items() if getattr(c, key) <= 0]
-    if not c.account_id:
-        raise ControlError("Set up a simulated account before choosing an automatic level.")
+    if not c.currency:
+        raise ControlError("Give the assistant a practice portfolio before choosing an automatic level.")
     if missing:
         raise ControlError("An automatic level needs " + ", ".join(missing) + ".")
     if c.max_total_loss > c.budget:
         raise ControlError("The total loss cap cannot be larger than the budget.")
 
 
-def change(changes: dict[str, Any], password: str | None, result: float | None = None) -> Controls:
-    """Apply the user's changes. `result` is the automation's result now: ending a pause restarts
-    both loss counts from it, or the same loss would pause trading again at once."""
+def change(changes: dict[str, Any], password: str | None,
+           results: dict[str, float | None] | None = None) -> Controls:
+    """Apply the user's changes. `results` holds the automation's result now in each account: ending
+    a pause restarts both loss counts from it, or the same loss would pause trading again at once."""
     if unknown := set(changes) - _EDITABLE:
         raise ControlError(f"Unknown setting: {', '.join(sorted(unknown))}")
 
@@ -158,14 +166,36 @@ def change(changes: dict[str, Any], password: str | None, result: float | None =
         except ValidationError as exc:
             raise ControlError("One of the values is not valid.") from exc
         if old.paused and not new.paused:
-            if result is None:
+            if any((results or {}).get(a) is None for a in new.accounts):
                 raise ControlError("The current result is unknown because a price is missing. Try again later.")
-            new.loss_from, new.pause_reason = result, ""
+            new.pause_reason = ""
         elif new.paused and not old.paused:
             new.pause_reason = "Paused by you."
         _validate(new)
         return new
 
+    return _apply(build, password, results or {})
+
+
+def set_access(account_id: str, currency: str, allowed: bool, password: str | None) -> Controls:
+    """Let the AI trade in an account, or stop it there."""
+    def build(old: Controls) -> Controls:
+        accounts = [a for a in old.accounts if a != account_id]
+        if not allowed:
+            return old.model_copy(update={"accounts": accounts})
+        if accounts and old.currency != currency:
+            raise ControlError(f"The assistant's portfolios must all be in {old.currency}.")
+        update: dict[str, Any] = {"accounts": [*accounts, account_id], "currency": currency}
+        if old.currency and old.currency != currency:
+            # Limits typed in another currency would mean something else now.
+            update |= {k: 0 for k in _LIMITS} | {"level": min(old.level, 3), "locked_cash": 0}
+        return old.model_copy(update=update)
+
+    return _apply(build, password, {})
+
+
+def _apply(build: Callable[[Controls], Controls], password: str | None,
+           results: dict[str, float | None]) -> Controls:
     with get_connection() as conn:
         old = current(ledger.read(conn))
     verified = bool(loosened(old, build(old)))
@@ -178,8 +208,12 @@ def change(changes: dict[str, Any], password: str | None, result: float | None =
             raise PasswordNeeded("The settings changed meanwhile. Reload the page.")
         if new != old:
             store(conn, new, "user")
+            for account_id in set(old.accounts) - set(new.accounts):
+                cancel_waiting(conn, "The assistant may no longer trade in this portfolio.", account_id)
             if old.paused and not new.paused:
-                ledger.append(conn, "day", "user", {"account_id": new.account_id, "result": result})
+                for account_id in new.accounts:
+                    ledger.append(conn, "day", "user", {
+                        "account_id": account_id, "result": results[account_id], "restart": True})
     return new
 
 

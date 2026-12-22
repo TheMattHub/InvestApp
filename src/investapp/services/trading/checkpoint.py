@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Side = Literal["buy", "sell"]
-SIZE_KINDS = ("amount", "quantity", "percent_of_position", "percent_of_budget")
+SIZE_KINDS = ("amount", "quantity", "percent_of_position", "percent_of_budget", "percent_of_cash")
 LOCKABLE_TYPES = ("stock", "etf", "bond", "fund")
 _TRADABLE_TYPES = {"stock", "etf"}  # needs a listing; a mutual fund has none
 
@@ -45,13 +45,13 @@ class Lock(BaseModel):
 
 
 class Controls(BaseModel):
-    """What the user allows. Money is in `currency`."""
+    """What the user allows the AI. Money is in `currency`. The limits hold for each account separately."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     level: int = Field(default=2, ge=1, le=5)
     paused: bool = False
     pause_reason: str = ""
-    account_id: str = ""
+    accounts: list[str] = Field(default_factory=list)  # where the AI may trade
     currency: str = ""
     budget: float = Field(default=0, ge=0)
     small_trade: float = Field(default=0, ge=0)  # level 4
@@ -63,7 +63,6 @@ class Controls(BaseModel):
     max_total_loss: float = Field(default=0, ge=0)
     locked_cash: float = Field(default=0, ge=0)
     locks: list[Lock] = Field(default_factory=list)
-    loss_from: float = 0  # result at which the total loss count starts
 
 
 @dataclass(frozen=True)
@@ -74,6 +73,7 @@ class Asset:
     types: frozenset[str]
     currency: str
     listed: bool  # in the active list and confirmed by a real quote
+    dead: bool = False  # found to have no quotes
 
 
 @dataclass(frozen=True)
@@ -93,7 +93,7 @@ class Pocket:
 
 @dataclass
 class Book:
-    """What automation has done so far, replayed from the log."""
+    """What automation has done so far in one account, replayed from the log."""
 
     pockets: dict[str, Pocket] = field(default_factory=dict)
     realised: float = 0.0
@@ -101,6 +101,7 @@ class Book:
     day_value: float = 0.0
     last: dict[tuple[str, str], datetime] = field(default_factory=dict)
     day_start: float | None = None  # result at the start of today's loss count
+    loss_from: float = 0.0  # result at which the total loss count starts
 
     @property
     def tied_up(self) -> float:
@@ -125,8 +126,11 @@ def build_book(events: list[dict[str, Any]], account_id: str, now: datetime) -> 
         data = event["data"]
         if data.get("account_id") != account_id:
             continue
-        if event["kind"] == "day" and event["created_at"][:10] == today:
-            book.day_start = data["result"]
+        if event["kind"] == "day":
+            if event["created_at"][:10] == today:
+                book.day_start = data["result"]
+            if data.get("restart"):
+                book.loss_from = data["result"]
         if event["kind"] != "filled":
             continue
         symbol, side = data["symbol"], data["side"]
@@ -168,6 +172,7 @@ class OpenOrder:
 @dataclass
 class Inputs:
     now: datetime
+    account_id: str  # empty when the AI has no account to trade in
     controls: Controls
     book: Book
     broker_is_live: bool
@@ -212,7 +217,9 @@ MESSAGES = {
     "advice_only": "The user allows advice only, so no trade can be requested.",
     "paused": "Trading is paused. Only the user can resume it.",
     "loss_cap": "A loss cap was reached, so trading is now paused. Only the user can resume it.",
-    "not_set_up": "The user has not set up a trading account yet.",
+    "not_set_up": "The user has not given the assistant a portfolio to trade in yet.",
+    "which_portfolio": "There are several portfolios. Say which one.",
+    "no_such_portfolio": "The user has not given the assistant this portfolio.",
     "log_broken": "The trading log failed its check, so trading is stopped.",
     "live_not_allowed": "Only simulated trading is allowed.",
     "no_orders": "This account can only be read, not traded.",
@@ -271,7 +278,7 @@ def is_locked(asset: Asset, locks: list[Lock]) -> bool:
 def loss_reached(controls: Controls, book: Book, result: float | None) -> bool:
     if result is None:
         return False
-    total = controls.loss_from - result
+    total = book.loss_from - result
     today = (book.day_start if book.day_start is not None else result) - result
     return (
         (controls.max_total_loss > 0 and total >= controls.max_total_loss - _EPS)
@@ -281,6 +288,73 @@ def loss_reached(controls: Controls, book: Book, result: float | None) -> bool:
 
 def _refuse(code: str) -> Decision:
     return Decision("refuse", code)
+
+
+def _valid_request(i: Inputs) -> bool:
+    return (
+        i.side in ("buy", "sell") and i.size_kind in SIZE_KINDS and math.isfinite(i.size) and i.size > 0
+        and not (i.size_kind.startswith("percent") and i.size > 100)
+    )
+
+
+def _price(i: Inputs) -> tuple[str, list[str]]:
+    """(why the price cannot be used, or empty; what is doubtful about it)."""
+    asks: list[str] = []
+    if i.price is None or not math.isfinite(i.price.price) or i.price.price <= 0:
+        return "no_price", asks
+    if i.asset.currency and i.price.currency != i.asset.currency:
+        return "odd_price", asks  # a pence/pound or dollar/euro mix-up is a large error
+    age = i.now - i.price.quoted_at
+    if age < -timedelta(minutes=5) or age > MAX_REVIEW_QUOTE_AGE:
+        return "old_price", asks
+    if age > MAX_QUOTE_AGE:
+        asks.append("market_closed")
+    if i.last_close is None or i.last_close <= 0:
+        asks.append("no_reference")
+    else:
+        gap = abs(i.price.price / i.last_close - 1)
+        if gap > MAX_PRICE_GAP:
+            return "odd_price", asks
+        if gap > ASK_PRICE_GAP:
+            asks.append("price_jump")
+    if i.rate is None or not math.isfinite(i.rate) or i.rate <= 0:
+        return "no_rate", asks
+    return "", asks
+
+
+def _busy_shares(sending: list[OpenOrder], symbol: str) -> float:
+    return sum(o.quantity for o in sending if o.side == "sell" and o.symbol == symbol)
+
+
+def _size(i: Inputs, cash: float, sending: list[OpenOrder]) -> tuple[str, float, float, float]:
+    """(why the size is not possible, or empty; quantity, value, fee). `cash` is what may be spent;
+    orders that are on their way come off it, and off the shares."""
+    busy_cash = sum(o.value * (1 + LIMIT_MARGIN) + o.fee for o in sending if o.side == "buy")
+    free_cash = max(0.0, cash - busy_cash)
+    unit = i.price.price * i.rate
+    if i.size_kind == "quantity":
+        quantity = i.size
+    elif i.size_kind == "percent_of_position":
+        quantity = i.held * i.size / 100
+    elif i.size_kind == "percent_of_budget":
+        quantity = i.controls.budget * i.size / 100 / unit
+    elif i.size_kind == "percent_of_cash":
+        gross = free_cash * i.size / 100
+        quantity = max(0.0, gross - i.fee_for(gross)) / (1 + LIMIT_MARGIN) / unit  # "all of it" must fit
+    else:
+        quantity = i.size / unit
+    step = 10_000 if i.fractional else 1
+    quantity = math.floor(quantity * step + _EPS) / step
+    value = quantity * unit
+    if quantity <= 0 or value < 1:
+        return "too_small", 0.0, 0.0, 0.0
+    fee = i.fee_for(value)
+    if i.side == "sell":
+        if quantity > i.held - _busy_shares(sending, i.asset.symbol) + _EPS:
+            return "not_enough_shares", 0.0, 0.0, 0.0
+    elif value * (1 + LIMIT_MARGIN) + fee > free_cash + _EPS:
+        return "not_enough_cash", 0.0, 0.0, 0.0
+    return "", quantity, value, fee
 
 
 def check(i: Inputs) -> Decision:
@@ -293,7 +367,7 @@ def check(i: Inputs) -> Decision:
         return _refuse("paused")
     if c.level < 2:
         return _refuse("advice_only")
-    if not c.account_id or not c.currency:
+    if i.account_id not in c.accounts or not c.currency:
         return _refuse("not_set_up")
     if loss_reached(c, i.book, i.result):
         return _refuse("loss_cap")
@@ -302,11 +376,7 @@ def check(i: Inputs) -> Decision:
         return _refuse("order_unclear")
 
     # The asset
-    if i.side not in ("buy", "sell") or i.size_kind not in SIZE_KINDS:
-        return _refuse("bad_request")
-    if not math.isfinite(i.size) or i.size <= 0:
-        return _refuse("bad_request")
-    if i.size_kind.startswith("percent") and i.size > 100:
+    if not _valid_request(i):
         return _refuse("bad_request")
     asset = i.asset
     if asset is None or not asset.listed:
@@ -318,57 +388,17 @@ def check(i: Inputs) -> Decision:
     if is_locked(asset, c.locks):
         return _refuse("locked")
 
-    # The price
-    asks: list[str] = []
-    if i.price is None or not math.isfinite(i.price.price) or i.price.price <= 0:
-        return _refuse("no_price")
-    if asset.currency and i.price.currency != asset.currency:
-        return _refuse("odd_price")  # a pence/pound or dollar/euro mix-up is a large error
-    age = i.now - i.price.quoted_at
-    if age < -timedelta(minutes=5) or age > MAX_REVIEW_QUOTE_AGE:
+    # The price and the size
+    code, asks = _price(i)
+    if code:
+        return _refuse(code)
+    if i.approved and "market_closed" in asks:
         return _refuse("old_price")
-    if age > MAX_QUOTE_AGE:
-        if i.approved:
-            return _refuse("old_price")
-        asks.append("market_closed")
-    if i.last_close is None or i.last_close <= 0:
-        asks.append("no_reference")
-    else:
-        gap = abs(i.price.price / i.last_close - 1)
-        if gap > MAX_PRICE_GAP:
-            return _refuse("odd_price")
-        if gap > ASK_PRICE_GAP:
-            asks.append("price_jump")
-    if i.rate is None or not math.isfinite(i.rate) or i.rate <= 0:
-        return _refuse("no_rate")
+    code, quantity, value, fee = _size(i, i.cash - c.locked_cash, sending)
+    if code:
+        return _refuse(code)
 
-    # The size
-    unit = i.price.price * i.rate
-    if i.size_kind == "quantity":
-        quantity = i.size
-    elif i.size_kind == "percent_of_position":
-        quantity = i.held * i.size / 100
-    elif i.size_kind == "percent_of_budget":
-        quantity = c.budget * i.size / 100 / unit
-    else:
-        quantity = i.size / unit
-    step = 10_000 if i.fractional else 1
-    quantity = math.floor(quantity * step + _EPS) / step
-    value = quantity * unit
-    if quantity <= 0 or value < 1:
-        return _refuse("too_small")
-    fee = i.fee_for(value)
-
-    # What the account can cover, after orders that are on their way
-    busy_shares = sum(o.quantity for o in sending if o.side == "sell" and o.symbol == asset.symbol)
-    if i.side == "sell":
-        if quantity > i.held - busy_shares + _EPS:
-            return _refuse("not_enough_shares")
-    else:
-        busy_cash = sum(o.value * (1 + LIMIT_MARGIN) + o.fee for o in sending if o.side == "buy")
-        if value * (1 + LIMIT_MARGIN) + fee > i.cash - c.locked_cash - busy_cash + _EPS:
-            return _refuse("not_enough_cash")
-
+    busy_shares = _busy_shares(sending, asset.symbol)
     pocket = i.book.pockets.get(asset.symbol, Pocket())
     busy_pocket = sum(o.pocket_quantity for o in sending if o.side == "sell" and o.symbol == asset.symbol)
     pocket_free = max(0.0, pocket.quantity - busy_pocket)
@@ -427,3 +457,29 @@ def check(i: Inputs) -> Decision:
     if len(waiting) >= MAX_WAITING:
         return _refuse("too_many_waiting")
     return decision("ask", asks[0])
+
+
+def check_by_hand(i: Inputs) -> Decision:
+    """The user's own trade with pretend money. Level, limits, locks and the pause bind the AI only;
+    what must still be right is the asset, the price, the cash and the shares. A doubtful price does
+    not stop it, but is listed in `asks` for the user to see before confirming."""
+    if i.broker_is_live:
+        return _refuse("live_not_allowed")
+    sending = [o for o in i.open_orders if o.status == "sending"]
+    if any(i.now - o.updated_at > UNCLEAR_AFTER for o in sending):
+        return _refuse("order_unclear")
+    if not _valid_request(i) or i.size_kind == "percent_of_budget":
+        return _refuse("bad_request")
+    if i.asset is None or i.asset.dead:
+        return _refuse("unknown_asset")
+    code, asks = _price(i)
+    if code:
+        return _refuse(code)
+    code, quantity, value, fee = _size(i, i.cash, sending)
+    if code:
+        return _refuse(code)
+    moved = 0.0
+    if i.side == "sell":  # the user's own shares go first, then those automation bought
+        pocket = i.book.pockets.get(i.asset.symbol, Pocket())
+        moved = max(0.0, quantity - max(0.0, i.held - pocket.quantity))
+    return Decision("send", "ok", asks, quantity, value, fee, min(moved, quantity))

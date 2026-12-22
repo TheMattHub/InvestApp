@@ -6,6 +6,7 @@ raises BrokerRejected only when the order certainly did not go through, and `fin
 what happened.
 """
 
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
@@ -54,6 +55,7 @@ class Broker(Protocol):
     allows_automation: bool  # some brokers offer an order API but forbid trading without a person
 
     def fee(self, value: float) -> float: ...
+    def currency(self, account_id: str) -> str: ...
     def account(self, account_id: str) -> Account: ...
     def place(self, order: BrokerOrder) -> Fill: ...
     def find(self, order_id: str) -> Fill | None: ...
@@ -69,12 +71,20 @@ class SimulatedBroker:
     def fee(self, value: float) -> float:
         return round(max(self._MIN_FEE, value * self._FEE_RATE), 2)
 
-    def open_account(self, account_id: str, currency: str, cash: float, positions: dict[str, float]) -> None:
-        with exclusive() as conn:
-            conn.execute("INSERT INTO sim_accounts (account_id, created_at, currency, cash) VALUES (?, ?, ?, ?)",
-                         (account_id, now_iso(), currency, cash))
-            conn.executemany("INSERT INTO sim_positions (account_id, symbol, quantity) VALUES (?, ?, ?)",
-                             [(account_id, s, q) for s, q in positions.items() if q > 0])
+    @staticmethod
+    def open_account(conn: sqlite3.Connection, account_id: str, currency: str, cash: float,
+                     positions: dict[str, float]) -> None:
+        conn.execute("INSERT INTO sim_accounts (account_id, created_at, currency, cash) VALUES (?, ?, ?, ?)",
+                     (account_id, now_iso(), currency, cash))
+        conn.executemany("INSERT INTO sim_positions (account_id, symbol, quantity) VALUES (?, ?, ?)",
+                         [(account_id, s, q) for s, q in positions.items() if q > 0])
+
+    def currency(self, account_id: str) -> str:
+        with get_connection() as conn:
+            row = conn.execute("SELECT currency FROM sim_accounts WHERE account_id = ?", (account_id,)).fetchone()
+        if row is None:
+            raise LookupError("no such simulated account")
+        return row["currency"]
 
     def account(self, account_id: str) -> Account:
         with get_connection() as conn:
