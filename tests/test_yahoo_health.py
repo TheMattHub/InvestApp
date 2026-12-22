@@ -57,6 +57,23 @@ def test_chart_quote_change_is_for_one_day(meta, expected):
     assert provider.fetch_quotes(["AAPL"])["AAPL"].price_change_percent == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("closes, price, expected", [
+    ([495.8, 520.6, 669.5, None, 523.3], 523.3, None),  # one bad bar, back the next day
+    ([100.0, 101.0, 80.0, 78.0], 78.0, -2.5),  # a real fall that stays
+    ([100.0, 101.0, 80.0], 80.0, -20.79),  # a real fall today
+    ([100.0, 104.0, 100.0], 100.0, -3.85),  # an ordinary swing
+])
+def test_one_bad_close_does_not_become_a_daily_move(closes, price, expected):
+    chart = httpx.Response(200, json={"chart": {"result": [{
+        "meta": {"regularMarketPrice": price, "currency": "GBp"},
+        "indicators": {"quote": [{"close": closes}]},
+    }]}})
+    provider = YahooQuoteProvider(transport=httpx.MockTransport(lambda request: chart))
+    quote = provider.fetch_quotes(["EQQQ.L"])["EQQQ.L"]
+    assert quote.latest_price == price
+    assert quote.price_change_percent == (None if expected is None else pytest.approx(expected, abs=0.01))
+
+
 def test_refused_login_falls_back_to_chart_prices_and_is_reported():
     yahoo = _Yahoo(crumb=429)
     quotes, unanswered = _batched(yahoo).fetch_quotes_checked(["AAPL", "MSFT", "NOPE"])

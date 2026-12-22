@@ -15,6 +15,9 @@ from investapp.services.portfolio import PortfolioService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 
+_real_get_context = MacroService.get_context  # conftest replaces it in every test
+
+
 @pytest.fixture()
 def client(monkeypatch, tmp_path):
     monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "history.db"))
@@ -48,6 +51,25 @@ def test_value_history_sums_holdings_and_carries_a_missing_day_forward(client) -
     assert [(p.date, p.value) for p in h.points] == [
         ("2026-01-05", 120), ("2026-01-06", 122), ("2026-01-07", 114)]
     assert h.missing_symbols == []
+
+
+def test_value_history_skips_a_one_day_data_error_but_keeps_real_moves(client) -> None:
+    assert _add(client, "AAA", 1, entry_price=10) == 201
+    assert _add(client, "BBB", 1, entry_price=10) == 201
+    h = _history({"AAA": {"2026-01-05": 100, "2026-01-06": 129, "2026-01-07": 101},
+                  "BBB": {"2026-01-05": 50, "2026-01-06": 40, "2026-01-07": 41}})
+    assert [p.value for p in h.points] == [150, 140, 142]
+
+
+def test_macro_outage_keeps_the_last_known_figures(monkeypatch) -> None:
+    service = MacroService()
+    monkeypatch.setattr(MacroService, "_cache", None)
+    monkeypatch.setattr(service._ecb, "fetch", list)
+    monkeypatch.setattr(service._fred, "fetch", lambda: ["rate"])
+    assert _real_get_context(service) == ["rate"]
+    MacroService._cache.fetched_at = 0  # stale
+    monkeypatch.setattr(service._fred, "fetch", list)
+    assert _real_get_context(service) == ["rate"]
 
 
 def test_value_history_leaves_out_and_names_holdings_with_too_little_history(client) -> None:

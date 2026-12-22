@@ -113,6 +113,19 @@ def _to_yahoo_symbol(symbol: str) -> str:
     return upper
 
 
+_BAD_CLOSE_JUMP = 0.15
+
+
+def is_bad_close(closes: list[float], price: float) -> bool:
+    """True when the last of ``closes`` looks like a data error rather than a real move: it jumps
+    at least 15% from the close before it, and ``price`` is back where that one was (within a
+    quarter of the jump). Yahoo has such bars, mostly for thinly traded ETFs."""
+    if len(closes) < 2 or not closes[-2]:
+        return False
+    jump = abs(closes[-1] / closes[-2] - 1)
+    return jump >= _BAD_CLOSE_JUMP and abs(price / closes[-2] - 1) <= jump / 4
+
+
 # ---------------------------------------------------------------------------
 # Demo  (no network, deterministic — for tests and offline use)
 # ---------------------------------------------------------------------------
@@ -214,7 +227,7 @@ class YahooQuoteProvider:
                 # The last bar is the current session, so the one before it is the previous close.
                 # meta's chartPreviousClose is the close before the whole requested range.
                 closes = [c for c in result["indicators"]["quote"][0].get("close", []) if c is not None]
-                if len(closes) >= 2 and closes[-2]:
+                if len(closes) >= 2 and closes[-2] and not is_bad_close(closes[:-1], price):
                     change_pct = (price - closes[-2]) / closes[-2] * 100
             return QuoteSnapshot(
                 symbol=symbol,

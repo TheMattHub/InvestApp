@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 649 tests. Every page has the redesigned look (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 655 tests. Every page has the redesigned look (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -71,7 +71,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - UX-1 fixed: every page load waited for live quotes of the whole universe and for FRED and ECB (12 to 15 s with a cold
   cache). It now reads stored prices and the last known macro figures: 1.6 s cold, 0.3 s after.
 - UX-2 fixed: buying an asset that was on the watchlist answered "already in your portfolio" (409).
-- UX-3 (open): one bad Yahoo bar (such as a one-day spike) shows up as a false move in "Biggest moves today".
+- UX-3 fixed: one bad Yahoo bar (EQQQ.L closed 29% up on 18 Dec, back the next day) showed as a false -22% in
+  "Biggest moves today". The chart fallback now gives no daily move when the previous close is such a one-day spike
+  (`is_bad_close`), and the portfolio's value over time skips it. The bar still shows as a spike in the asset's own
+  price chart.
 - Checked in Chromium at 360, 390, 430, 820, 1024, 1440 and 1920 px, light and dark, every page and dialog, with invented
   data. AI reports were checked with made-up replies, news with made-up headlines. Not checked: Safari, a real phone.
 

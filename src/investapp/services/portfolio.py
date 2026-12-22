@@ -19,6 +19,7 @@ from investapp.models import (
     PortfolioValuePoint,
 )
 from investapp.services.fx import FxService, cooling_down, normalize_currency
+from investapp.services.providers import is_bad_close
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 logger = logging.getLogger(__name__)
@@ -355,6 +356,10 @@ class PortfolioService:
         for c, history in zip(held, histories, strict=True):
             closes = {h.recorded_at[:10]: _normalize_money(h.price, h.price_currency)[0]
                       for h in history if h.price is not None}
+            days = sorted(closes)
+            for before, day, after in zip(days, days[1:], days[2:]):
+                if before in closes and is_bad_close([closes[before], closes[day]], closes[after]):
+                    del closes[day]  # the close before it is carried forward
             if len(closes) < 2:
                 missing.append(c.holding.symbol)
             else:

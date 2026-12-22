@@ -212,5 +212,7 @@ class MacroService:
             pass
 
         with MacroService._cache_lock:
+            if not results and MacroService._cache is not None:
+                results = list(MacroService._cache.items)  # an outage must not blank known figures
             MacroService._cache = _CachedMacro(items=list(results))
         return results
