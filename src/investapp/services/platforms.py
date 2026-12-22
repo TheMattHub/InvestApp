@@ -45,6 +45,11 @@ sk,slovenia,slovenija,si,spain,españa,es,sweden,sverige,se,iceland,ísland,is,l
 norway,norge,no,united kingdom,great britain,england,scotland,wales,northern ireland,uk,gb
 """.replace("\n", "").split(","))
 
+# Brokers that take private clients only from the EU, EEA or UK, so they follow the rule for
+# everyone. The other platforms also serve clients elsewhere, who may buy US ETFs.
+_EU_UK_ONLY_PLATFORMS = frozenset(
+    {"trade_republic", "scalable_capital", "fineco", "directa", "euromobiliare", "moneyfarm"})
+
 NOT_SOLD_LABEL = (
     "Usually not sold to private investors in the EU and UK: US funds have no EU information "
     "sheet (KID). Look for a UCITS ETF on the same index."
@@ -60,14 +65,19 @@ def is_us_etf(symbol: str, isin: str | None, categories: list[str]) -> bool:
     return "." not in symbol or symbol.upper().endswith(".US")
 
 
-def not_sold_in(country: str, symbol: str, isin: str | None, categories: list[str]) -> bool:
-    """True when brokers may not sell this to a private investor living in ``country`` (PRIIPs
-    rules). An unknown country gets no restriction."""
-    return country.strip().casefold() in _PRIIPS_COUNTRIES and is_us_etf(symbol, isin, categories)
+def not_sold_to(
+    profile: UserProfile, symbol: str, isin: str | None, categories: list[str]
+) -> bool:
+    """True when this person's brokers may not sell them this asset (PRIIPs rules): they live in
+    the EU, EEA or UK, or every platform they use serves only those countries."""
+    platforms = set(profile.trading_platforms)
+    covered = profile.country.strip().casefold() in _PRIIPS_COUNTRIES or (
+        bool(platforms) and platforms <= _EU_UK_ONLY_PLATFORMS)
+    return covered and is_us_etf(symbol, isin, categories)
 
 
 def candidate_not_sold(profile: UserProfile, c: AssetCandidate) -> bool:
-    return not_sold_in(profile.country, c.symbol, c.isin, c.asset_categories or [c.asset_type])
+    return not_sold_to(profile, c.symbol, c.isin, c.asset_categories or [c.asset_type])
 
 
 class TradingPlatformService:

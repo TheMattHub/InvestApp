@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from investapp.app import create_app
 from investapp.config import get_settings
 from investapp.services.monitoring_board import MonitoringBoardService
-from investapp.services.platforms import is_us_etf, not_sold_in
+from investapp.services.platforms import is_us_etf, not_sold_to
 from investapp.services.profile import ProfileService
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.universe_loader import load_universe
@@ -35,7 +35,23 @@ def _rank(country: str, watch: str | None = None) -> dict:
     ("Italy", True), (" italia ", True), ("DE", True), ("United Kingdom", True), ("Österreich", True),
     ("Switzerland", False), ("United States", False), ("", False), ("Atlantis", False)])
 def test_country_decides(country, blocked) -> None:
-    assert not_sold_in(country, "SPY.US", None, ["etf"]) is blocked
+    assert _not_sold(country, []) is blocked
+
+
+@pytest.mark.parametrize("country, platforms, blocked", [
+    ("Switzerland", ["trade_republic"], True),
+    ("Switzerland", ["trade_republic", "fineco"], True),
+    ("Switzerland", ["trade_republic", "interactive_brokers"], False),  # one of them can sell it
+    ("United States", ["interactive_brokers"], False),
+    ("Italy", ["interactive_brokers"], True)])  # it follows the rule for EU residents
+def test_platforms_decide_outside_the_eu(country, platforms, blocked) -> None:
+    assert _not_sold(country, platforms) is blocked
+
+
+def _not_sold(country: str, platforms: list[str]) -> bool:
+    profile = ProfileService().default_profile().model_copy(
+        update={"country": country, "trading_platforms": platforms})
+    return not_sold_to(profile, "SPY.US", None, ["etf"])
 
 
 def test_which_assets_are_us_etfs() -> None:

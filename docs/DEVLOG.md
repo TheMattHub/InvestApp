@@ -61,6 +61,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-22 (licence)
+- The owner chose the AGPL-3.0 in place of the MIT License. Versions published before this, including v1.0.0, stay available under MIT.
+- `AGPL-3.0-only` rather than "or later": later versions of the licence apply only if the owner adopts them.
+- `CLA.md` is new: outside contributors let the owner license their work commercially too. There were none so far: every commit is by the owner, or by Claude working for the owner.
+- Every dependency and adapted part (MIT, BSD, ISC, Apache-2.0, PSF, MPL and the fonts' OFL) can be used in an AGPL app. `THIRD_PARTY_NOTICES.md` now ships with the package and the Docker image.
+- The app links to its source code from the sidebar, the More sheet and the sign-in page.
+- Neither the licence change nor the agreement has been reviewed by a lawyer.
+
 ### 2026-12-22 (redesign)
 - The owner asked for a professional, modern, uncluttered look with a theme. Direction: an engraved share
   certificate (spruce, brass, guilloche lines, a serif for headline figures); the owner saw the first screenshots and liked it.
@@ -198,6 +206,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - A new holding stood at cost with a 0% return until the next refresh. Saving it now fetches its price. When that fails, the Dashboard and Portfolio say there is no price instead of showing 0%.
 
 ### 2026-12-22 (ETFs not sold in the EU)
-- For the Italian starter profile, 7 of the 10 assets scoring 100 were US ETFs, which brokers may not sell to private investors in the EU without an EU information sheet (PRIIPs). They are now left out of the ranking when the profile's country is in the EU, EEA or UK, and marked in search.
-- Ruling: decided by country name, US listing or ISIN, not per broker. Cost if wrong: an investor classed as professional, who may buy them, has to find them through search.
+- For the Italian starter profile, 7 of the 10 assets scoring 100 were US ETFs, which brokers may not sell to private investors in the EU without an EU information sheet (PRIIPs). They are now left out of the ranking when the profile's country is in the EU, EEA or UK, or when every trading platform chosen serves only those countries (owner's request), and marked in search.
+- Ruling: no broker is treated as selling them to EU residents; the other platforms also serve clients elsewhere, so they decide nothing by themselves. US ETFs are told by listing or ISIN. Cost if wrong: an investor classed as professional, who may buy them, has to find them through search.
 - A watched or held asset that the profile's filters leave out now keeps its own sectors, regions and risk in the ranking, instead of being treated as a global balanced ETF.

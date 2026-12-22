@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from investapp.catalog import by_symbol, canonical_symbol, load_catalog
-from investapp.config import get_settings
+from investapp.config import SOURCE_URL, get_settings
 from investapp.models import (
     ExperienceLevel,
     IncomeStability,
@@ -134,6 +134,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
     return {
         "request": request,
         "app_name": settings.app_name,
+        "source_url": SOURCE_URL,
         "login_enabled": bool(settings.auth_username and settings.auth_password),
         "profile": profile,
         "profile_updated_at": updated_at,

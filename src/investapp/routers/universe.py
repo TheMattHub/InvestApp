@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
-from investapp.services.platforms import not_sold_in
+from investapp.services.platforms import not_sold_to
 from investapp.storage import AppRepository
 
 router = APIRouter(prefix="/api/universe", tags=["universe"])
@@ -70,8 +70,8 @@ def search_universe(
     )
     saved = repo.get_profile()
     for r in results:
-        r["not_sold"] = saved is not None and not_sold_in(
-            saved[0].country, r["symbol"], r["isin"], r["asset_categories"] or [r["asset_type"]])
+        r["not_sold"] = saved is not None and not_sold_to(
+            saved[0], r["symbol"], r["isin"], r["asset_categories"] or [r["asset_type"]])
     return JSONResponse({"total": len(results), "results": results})
 
 
