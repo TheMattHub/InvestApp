@@ -24,7 +24,8 @@ def client(monkeypatch, tmp_path):
 
 def _rank(country: str, watch: str | None = None) -> dict:
     repo = AppRepository()
-    repo.save_profile(ProfileService().default_profile().model_copy(update={"country": country}))
+    repo.save_profile(ProfileService().default_profile().model_copy(update={
+        "country": country, "preferred_regions": ["United States", "Europe"], "preferred_sectors": ["technology"]}))
     if watch:
         repo.add_to_watchlist("default", watch, "Watched")
     MonitoringWorkflow().run_monitoring_cycle()

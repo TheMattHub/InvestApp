@@ -336,12 +336,13 @@ def _trade(t: str, today: date) -> Intent | None:
     rest = re.sub(r",?\s*\b(?:bought|purchased)$", "", rest.strip(" ,"), flags=re.IGNORECASE).strip(" ,")
     if selling:
         body = rest[selling.end():].strip()
+        terms = {"price": price, "currency": currency, "date": found_date, "day_assumed": assumed}
         for word, share in _PORTIONS.items():
             m = _m(rf"{word}(?: of)? {_SHARES}(.+)", body)
             if m:
-                return Intent("sell", {"asset": m[1], "portion": share})
+                return Intent("sell", {"asset": m[1], "portion": share, **terms})
         m = _m(rf"({_NUM}) {_SHARES}(.+)", body)
-        return Intent("sell", {"asset": m[2], "quantity": to_number(m[1])}) if m else None
+        return Intent("sell", {"asset": m[2], "quantity": to_number(m[1]), **terms}) if m else None
     verb = owning[1].lower()
     m = _m(rf"(?:another |more )?({_NUM}) (?:more )?{_SHARES}(.+)", rest[owning.end():].strip())
     if m is None:

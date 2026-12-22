@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from investapp.catalog import load_catalog
 from investapp.models import AssetCandidate
 from investapp.services.app_settings import AppSettingsService
-from investapp.services.assistant import checkup, commands, reminders
+from investapp.services.assistant import checkup, commands, holding_changes, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
 from investapp.services.assistant.changes import (
     Change,
@@ -19,7 +19,6 @@ from investapp.services.assistant.changes import (
     InvalidChange,
     asset_change,
     cap_change,
-    new_holding,
     new_row,
     profile_changes,
 )
@@ -333,7 +332,9 @@ class AssistantService:
     def _do_remove(self, text: str, asset: str) -> Reply:
         found = self._asset(text, asset, held=True)
         row = self._repo.get_asset_row(found.symbol)
-        return self.offer(f"Remove {found.symbol}", [asset_change(found.symbol, found.name, row, None)])
+        note = f"This also deletes its recorded buys and sells. If you sold it, write “sold all my {found.symbol}”." \
+            if row["holding"] else ""
+        return self.offer(f"Remove {found.symbol}", [holding_changes.remove(found, row)], note=note)
 
     def _do_own(self, text: str, **args: Any) -> Reply:
         return self._put(text, adds=False, **args)
@@ -343,80 +344,48 @@ class AssistantService:
 
     def _put(self, text: str, adds: bool, asset: str, quantity: float, price: float | None,
              currency: str | None, date: str | None, day_assumed: bool) -> Reply:
-        """Add a holding, or change one. Every quantity change goes through the functions below;
-        a record of buys and sells can take their place."""
+        """"I bought 10" records a buy; "I own 10" records the first one or corrects it."""
         if quantity <= 0:
             raise InvalidChange("The number of shares has to be above zero.")
         found = self._asset(text, asset)
         before = self._repo.get_asset_row(found.symbol)
-        held = before["holding"] if before else None
-        cur = currency or (before or {}).get("price_currency") or found.price_currency
-        if held and price is not None and currency and currency != before["price_currency"]:
-            raise InvalidChange(f"{found.symbol} is recorded in {before['price_currency']}. "
-                                f"Give the price in {before['price_currency']}.")
+        held = bool(before and before["holding"])
         notes = []
-        if held is None:
-            holding = new_holding(found, quantity, date)
-            row = {**(before or new_row(found)), "entry_price": price, "price_currency": cur,
-                   "holding": holding}
+        if held and not adds:
+            change = holding_changes.correct(found, before, quantity, price, currency, date)
+        else:
+            change = holding_changes.buy(found, before, quantity, price, currency, date)
             if price is None:
                 notes.append("Without a purchase price, your return can't be shown.")
-        else:
-            row = bought_more(before, quantity, price) if adds else with_holding(
-                before, quantity=quantity, purchase_date=date or held["purchase_date"])
-            if not adds and price is not None:
-                row["entry_price"] = price
-            if adds and price is None and before["entry_price"] is not None:
-                notes.append("No price given, so the average purchase price stays the same.")
-        if date and day_assumed and (held is None or not adds):
+            if date is None and holding_changes.needs_a_date(found.symbol):
+                notes.append("You gave no date, so I used today.")
+        if date and day_assumed:
             notes.append("You gave no day, so I used the 1st of the month.")
         title = f"{'Buy more' if held and adds else 'Correct' if held else 'Add'} {found.symbol}"
-        changed = before is None or not same_row(before, row)
-        return self.offer(title, [asset_change(found.symbol, found.name, before, row)] if changed else [],
-                           note=" ".join(notes))
+        return self.offer(title, [change] if change else [], note=" ".join(notes) if change else "")
 
-    def _do_sell(self, text: str, asset: str, quantity: float | None = None,
-                 portion: float | None = None) -> Reply:
+    def _do_sell(self, text: str, asset: str, quantity: float | None = None, portion: float | None = None,
+                 price: float | None = None, currency: str | None = None, date: str | None = None,
+                 day_assumed: bool = False) -> Reply:
         found, before = self._holding(text, asset)
         have = before["holding"]["quantity"]
-        sold = quantity if quantity is not None else have * portion
-        if sold <= 0 or sold > have + 1e-9:
-            raise InvalidChange(f"You have {have:g} shares of {found.symbol}, so you can't sell {sold:g}.")
-        left = round(have - sold, 8)
-        row = with_holding(before, quantity=left) if left > 0 else None
-        return self.offer(f"Sell {found.symbol}", [asset_change(found.symbol, found.name, before, row)],
-                           note="This only updates your records. No order is placed.")
+        sold = quantity if quantity is not None else have if portion == 1 else round(have * portion, 8)
+        if sold <= 0:
+            raise InvalidChange("The number of shares has to be above zero.")
+        change = holding_changes.sell(found, before, sold, price, currency, date)
+        notes = ["This only updates your records. No order is placed."]
+        if date is None:
+            notes.append("You gave no date, so I used today.")
+        elif day_assumed:
+            notes.append("You gave no day, so I used the 1st of the month.")
+        if price is None:
+            notes.append("Without the sale price, the gain can't be shown.")
+        return self.offer(f"Sell {found.symbol}", [change], note=" ".join(notes))
 
     def _do_correct(self, text: str, asset: str, quantity: float | None = None,
                     price: float | None = None, date: str | None = None) -> Reply:
         found, before = self._holding(text, asset)
         if quantity is not None and quantity <= 0:
             raise InvalidChange(f"To take it out, write “remove {found.symbol}”.")
-        held = before["holding"]
-        row = with_holding(before, quantity=quantity or held["quantity"],
-                            purchase_date=date or held["purchase_date"])
-        if price is not None:
-            row["entry_price"] = price
-        return self.offer(f"Correct {found.symbol}", [] if same_row(before, row) else [
-            asset_change(found.symbol, found.name, before, row)])
-
-
-def same_row(a: dict, b: dict) -> bool:
-    return a["entry_price"] == b["entry_price"] and a["price_currency"] == b["price_currency"] and all(
-        (a["holding"] or {}).get(k) == b["holding"][k] for k in ("quantity", "purchase_date"))
-
-
-def with_holding(row: dict, **values: Any) -> dict:
-    holding = {**row["holding"], **values}
-    if holding["purchase_date"] != row["holding"]["purchase_date"]:
-        holding |= {"entry_fx_rate": None, "entry_fx_date": None, "entry_fx_pair": None}
-    return {**row, "holding": holding}
-
-
-def bought_more(row: dict, quantity: float, price: float | None) -> dict:
-    """Adds shares; the purchase price becomes the average. The first purchase date is kept."""
-    have, paid = row["holding"]["quantity"], row["entry_price"]
-    out = with_holding(row, quantity=round(have + quantity, 8))
-    if price is not None and paid is not None:
-        out["entry_price"] = round((have * paid + quantity * price) / (have + quantity), 6)
-    return out
+        change = holding_changes.correct(found, before, quantity, price, day=date)
+        return self.offer(f"Correct {found.symbol}", [change] if change else [])

@@ -12,11 +12,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from investapp.models import AssetCandidate, UserProfile
+from investapp.models import (
+    AssetCandidate,
+    Transaction,
+    TransactionChange,
+    TransactionInput,
+    UserProfile,
+)
 from investapp.services import caps
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import ProfileService
+from investapp.services.transactions import TransactionError, TransactionService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 logger = logging.getLogger(__name__)
@@ -79,11 +86,19 @@ class Line(BaseModel):
     after: str = ""
 
 
+class Trade(BaseModel):
+    """What an asset change writes in the record of buys and sells."""
+    add: list[TransactionInput] = Field(default_factory=list)
+    correct: dict[int, TransactionInput] = Field(default_factory=dict)
+    forget: bool = False  # delete all its entries, as if it had never been owned
+
+
 class Change(BaseModel):
     kind: Literal["new_profile", "profile", "asset", "cap"]
     target: str  # profile field, symbol or cap key
     before: Any = None
     after: Any = None
+    trade: Trade | None = None  # asset only; without it the change is about the watchlist
     needs_ok: bool = False  # asks even in Full mode
     lines: list[Line] = Field(default_factory=list)
 
@@ -99,7 +114,7 @@ class ChangeSet(BaseModel):
 
 # --- Text for the list -----------------------------------------------------------------------
 
-def _number(value: float) -> str:
+def number_text(value: float) -> str:
     return f"{value:,.4f}".rstrip("0").rstrip(".")
 
 
@@ -120,9 +135,9 @@ def _show(field: str, value: Any, currency: str) -> str:
     if isinstance(value, list):
         return ", ".join(str(v).replace("_", " ") for v in value) or "None"
     if field in ("lump_sum_amount", "monthly_budget"):
-        return f"{_number(value)} {currency}"
+        return f"{number_text(value)} {currency}"
     if field.endswith("max_drawdown_comfort") or field == "max_ter_pct":
-        return f"{_number(value)}%"
+        return f"{number_text(value)}%"
     if field.endswith("emergency_fund_months"):
         return f"{value} months"
     text = str(value)
@@ -136,9 +151,9 @@ def _asset_line(row: dict | None) -> str:
     holding = row["holding"]
     if holding is None:
         return "Watching"
-    text = f"{_number(holding['quantity'])} shares"
+    text = f"{number_text(holding['quantity'])} shares"
     if row["entry_price"] is not None:
-        text += f" at {_number(row['entry_price'])} {row['price_currency'] or ''}".rstrip()
+        text += f" at {number_text(row['entry_price'])} {row['price_currency'] or ''}".rstrip()
     if holding["purchase_date"]:
         text += f", bought {day_text(holding['purchase_date'])}"
     return text
@@ -188,27 +203,18 @@ def profile_changes(repo: AppRepository, values: dict[str, Any]) -> list[Change]
     ]
 
 
-def asset_change(symbol: str, name: str, before: dict | None, after: dict | None) -> Change:
+def asset_change(symbol: str, name: str, before: dict | None, after: dict | None,
+                 trade: Trade | None = None) -> Change:
     loses_holding = bool(before and before["holding"]) and not (after and after["holding"])
     return Change(
-        kind="asset", target=symbol, before=before, after=after, needs_ok=loses_holding,
+        kind="asset", target=symbol, before=before, after=after, trade=trade, needs_ok=loses_holding,
         lines=[Line(label=f"{symbol}, {name}", before=_asset_line(before), after=_asset_line(after))])
 
 
-def new_row(asset: AssetCandidate, holding: dict | None = None, price: float | None = None,
-            currency: str | None = None) -> dict:
+def new_row(asset: AssetCandidate) -> dict:
     return {
-        "asset_id": asset.asset_id, "name": asset.name, "entry_price": price,
-        "price_currency": currency or asset.price_currency, "notes": "", "added_at": None,
-        "holding": holding,
-    }
-
-
-def new_holding(asset: AssetCandidate, quantity: float, purchase_date: str | None) -> dict:
-    return {
-        "quantity": quantity, "purchase_date": purchase_date, "is_external": False,
-        "asset_type": asset.asset_type, "regions": asset.regions, "sectors": asset.sectors,
-        "themes": asset.themes, "entry_fx_rate": None, "entry_fx_date": None, "entry_fx_pair": None,
+        "asset_id": asset.asset_id, "name": asset.name, "entry_price": None,
+        "price_currency": asset.price_currency, "notes": "", "added_at": None, "holding": None,
     }
 
 
@@ -220,13 +226,13 @@ def cap_change(repo: AppRepository, settings: AppSettingsService, key: str, valu
         low = caps.clamp_cap(key, 0.0, caps.outer_bounds(settings))
         high = caps.clamp_cap(key, 1.0, caps.outer_bounds(settings))
         raise InvalidChange(
-            f"{_CAP_LABELS[key]} can be set between {_number(low * 100)}% and {_number(high * 100)}%. "
+            f"{_CAP_LABELS[key]} can be set between {number_text(low * 100)}% and {number_text(high * 100)}%. "
             "The upper limit is yours to move, on the Portfolio page.")
     if abs(value - current) < 1e-9:
         return []
     return [Change(kind="cap", target=key, before=current, after=value, needs_ok=value > current,
-                   lines=[Line(label=_CAP_LABELS[key], before=f"{_number(current * 100)}%",
-                               after=f"{_number(value * 100)}%")])]
+                   lines=[Line(label=_CAP_LABELS[key], before=f"{number_text(current * 100)}%",
+                               after=f"{number_text(value * 100)}%")])]
 
 
 # --- The log ---------------------------------------------------------------------------------
@@ -277,7 +283,7 @@ class ChangeLog:
             if not all(self._is_at(c, c.before) for c in found.changes):
                 raise ChangeConflict(
                     "Something changed since this list was made. Ask again to get a fresh one.")
-            self._write(found, "applied", {i: c.after for i, c in enumerate(found.changes)})
+            self._write(found, "applied")
         return self.get(set_id)
 
     def dismiss(self, set_id: int) -> ChangeSet:
@@ -292,8 +298,8 @@ class ChangeLog:
             found = self._open(set_id, "applied", "This change is not in effect, so there is nothing to undo.")
             if not force and not all(self._is_at(c, c.after) for c in found.changes):
                 raise ChangeConflict("Some of this was changed again afterwards. "
-                                     "Undoing it now also overwrites the later change.")
-            self._write(found, "undone", {i: c.before for i, c in enumerate(found.changes)})
+                                     "Undoing it now can also overwrite the later change.")
+            self._write(found, "undone")
         return self.get(set_id)
 
     def _open(self, set_id: int, status: str, message: str) -> ChangeSet:
@@ -313,34 +319,95 @@ class ChangeLog:
             return _same(current, state)
         return current is not None and _same(_get(current, change.target), state)
 
-    def _write(self, found: ChangeSet, status: str, states: dict[int, Any]) -> None:
-        """Move every change to its state and set the status, in one transaction. Caps have their
-        own append-only log and go first; they are never mixed with other kinds."""
+    def _write(self, found: ChangeSet, status: Literal["applied", "undone"]) -> None:
+        """Move every change to its other side and set the status. Caps have their own append-only log
+        and go first; they are never mixed with other kinds. Buys and sells go through the record,
+        which works out the holdings; if the rest then fails, they are taken back."""
+        undoing = status == "undone"
         rows: dict[str, dict | None] = {}
         fields: dict[str, Any] = {}
         profile: dict | None = None
         touches_profile = False
-        for i, change in enumerate(found.changes):
+        for change in found.changes:
+            state = change.before if undoing else change.after
             if change.kind == "asset":
-                rows[change.target] = states[i]
+                if change.trade is None:
+                    now = self._repo.get_asset_row(change.target)
+                    if now and now["holding"] and not (state and state["holding"]):
+                        raise ChangeConflict(f"{change.target} is in your portfolio now, so it has to stay.")
+                    rows[change.target] = state
             elif change.kind == "cap":
-                caps.set_by_user(self._repo, self._settings, change.target, states[i], found.title)
+                caps.set_by_user(self._repo, self._settings, change.target, state, found.title)
             elif change.kind == "new_profile":
-                profile, touches_profile = states[i], True
+                profile, touches_profile = state, True
             else:
-                fields[change.target] = states[i]
+                fields[change.target] = state
         if fields:
             stored = self._repo.get_profile()
             if stored is None:
                 raise ChangeConflict("There is no saved profile any more.")
             profile, touches_profile = _with(stored[0].model_dump(mode="json"), fields), True
-        self._repo.write_assistant_state(
-            DEFAULT_PROFILE_ID, found.set_id, status, rows,
-            {"profile": profile} if touches_profile else {})
-        if len(rows) > FX_AT_ONCE:
+
+        service = TransactionService()
+        try:
+            record = self._undo_trades(service, found) if undoing else self._apply_trades(service, found)
+        except TransactionError as exc:
+            raise ChangeConflict(str(exc)) from exc
+        try:
+            if undoing and record:
+                rows |= self._rows_after_undo(found, record)
+            if not undoing:  # what the record made of it, which is what Undo compares with
+                for change in found.changes:
+                    if change.trade:
+                        change.after = self._repo.get_asset_row(change.target)
+            self._repo.write_assistant_state(
+                DEFAULT_PROFILE_ID, found.set_id, status, rows,
+                {"profile": profile} if touches_profile else {},
+                changes=[c.model_dump(mode="json") for c in found.changes],
+                record=record.model_dump(mode="json") if record else None)
+        except Exception:
+            if record:
+                service.undo(record)
+            raise
+        self._add_entry_rates([c.target for c in found.changes if c.trade])
+
+    @staticmethod
+    def _apply_trades(service: TransactionService, found: ChangeSet) -> TransactionChange | None:
+        trades = {c.target: c.trade for c in found.changes if c.trade}
+        if not trades:
+            return None
+        forget = [symbol for symbol, t in trades.items() if t.forget]
+        return service.apply(
+            add=[entry for t in trades.values() for entry in t.add],
+            correct={tx_id: entry for t in trades.values() for tx_id, entry in t.correct.items()},
+            delete=[entry.tx_id for symbol in forget for entry in service.list(symbol=symbol)],
+            unlist=forget)
+
+    def _undo_trades(self, service: TransactionService, found: ChangeSet) -> TransactionChange | None:
+        saved = self._repo.get_assistant_record(found.set_id)
+        if saved is None:
+            return None
+        # Not validated again: an old entry may hold what is refused today.
+        for side in ("before", "after"):
+            saved[side] = [Transaction.model_construct(**t) for t in saved[side]]
+        return service.undo(TransactionChange.model_construct(**saved))
+
+    def _rows_after_undo(self, found: ChangeSet, record: TransactionChange) -> dict[str, dict | None]:
+        """What the record of buys and sells does not hold: the reference price of an asset that was
+        only watched, and the notes of one that had been removed."""
+        rows = {}
+        for change in found.changes:
+            if change.trade and change.before:
+                now = self._repo.get_asset_row(change.target)
+                watched = now and now["holding"] is None and change.before["holding"] is None
+                if watched or change.target in record.new_entries:
+                    rows[change.target] = change.before
+        return rows
+
+    def _add_entry_rates(self, symbols: list[str]) -> None:
+        if len(symbols) > FX_AT_ONCE:
             return  # one download per purchase date: too long to wait for, the backfill does it
-        for symbol, row in rows.items():
+        for symbol in symbols:
+            row = self._repo.get_asset_row(symbol)
             if row and row["holding"] and row["holding"]["entry_fx_rate"] is None:
-                entry_id = self._repo.get_asset_entry_id(symbol)
-                if entry_id is not None:
-                    record_entry_fx(self._repo, entry_id)
+                record_entry_fx(self._repo, self._repo.get_asset_entry_id(symbol))

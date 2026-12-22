@@ -145,6 +145,10 @@ def test_holdings_that_are_here_already(repo) -> None:
     assert _rows(_read(repo, text, held="add")) == {"VWCE.DE": (20, 110, "EUR", None)}
     assert _read(repo, text, held="keep").change_set is None
     assert _read(repo, "10 VWCE at 100").text == "There is nothing new in this list."
+    assert "no purchase price" in _read(repo, "12 VWCE", held="add").left_out[0]
+    log.apply(_read(repo, text, held="add").change_set.set_id)
+    several = _read(repo, text, held="replace")
+    assert several.change_set is None and "several recorded" in several.left_out[0]
 
 
 def test_an_import_is_shown_first_even_in_full_mode_and_undone_as_one(repo) -> None:

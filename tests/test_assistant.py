@@ -13,12 +13,14 @@ from investapp.services.assistant.assets import find_assets
 from investapp.services.assistant.changes import (
     ChangeConflict,
     InvalidChange,
+    day_text,
     profile_changes,
 )
 from investapp.services.assistant.service import AssistantService
 from investapp.services.assistant.setup import steps
 from investapp.services.profile import ProfileService
-from investapp.storage import AppRepository, init_db
+from investapp.services.transactions import TransactionService
+from investapp.storage import AppRepository, get_connection, init_db
 
 
 def _asset(symbol, name, isin=None, currency="EUR", sectors=("diversified",)):
@@ -68,8 +70,9 @@ def _do(assistant, text):
      {"asset": "Apple", "quantity": 2.5, "price": 180.2, "currency": "USD", "date": "2025-01-05"}),
     ("I've bought 10 more units of Enel @ 6,55 eur yesterday", "buy",
      {"asset": "Enel", "quantity": 10, "price": 6.55, "currency": "EUR", "date": "2025-06-30"}),
-    ("sold half of my VWCE", "sell", {"asset": "VWCE", "portion": 0.5}),
-    ("I sold 3 Apple at 200 today", "sell", {"asset": "Apple", "quantity": 3}),
+    ("sold half of my VWCE", "sell", {"asset": "VWCE", "portion": 0.5, "price": None, "date": None}),
+    ("I sold 3 Apple at $200 today", "sell",
+     {"asset": "Apple", "quantity": 3, "price": 200, "currency": "USD", "date": "2025-07-01"}),
     ("I have 10000 to invest", "profile", {"lump_sum_amount": 10000}),
     ("I can invest €1,250.50 a month.", "profile", {"monthly_budget": 1250.5}),
     ("Monthly budget 10k", "profile", {"monthly_budget": 10000}),
@@ -166,11 +169,90 @@ def test_holding_life_cycle_and_undo_restores_every_step(assistant, repo) -> Non
 
 def test_undo_keeps_notes_tags_and_the_entry_exchange_rate(assistant, repo) -> None:
     _do(assistant, "I own 40 VWCE at 100 on 2024-03-15")
-    repo.set_entry_fx(repo.get_asset_entry_id("VWCE.DE"), 1.1, "2024-03-15", "USDEUR=X")
+    trades = TransactionService()
+    bought = trades.list(symbol="VWCE.DE")[0]
+    trades.save_rates("default", "VWCE.DE", {bought.tx_id: (1.1, "2024-03-15")}, "USDEUR=X")
+    with get_connection() as conn:
+        conn.execute("UPDATE watchlist_entries SET notes = 'for later', added_at = '2024-03-16T10:00:00+00:00'")
     before = repo.get_asset_row("VWCE.DE")
     gone = _do(assistant, "remove VWCE")
     assistant.log.undo(gone.set_id)
-    assert repo.get_asset_row("VWCE.DE") == before
+    assert repo.get_asset_row("VWCE.DE") == before and before["holding"]["entry_fx_rate"] == 1.1
+    assert trades.list(symbol="VWCE.DE")[0].tx_id == bought.tx_id
+
+
+def _trades(symbol):
+    return [(t.kind, t.quantity, t.price, t.traded_at) for t in reversed(TransactionService().list(symbol=symbol))]
+
+
+def test_requests_become_entries_in_the_record(assistant, repo) -> None:
+    today = date.today().isoformat()
+    _do(assistant, "I own 40 VWCE at 100 on 2024-03-15")
+    _do(assistant, "I own 42 VWCE at 101")
+    assert _trades("VWCE.DE") == [("buy", 42, 101, "2024-03-15")]  # corrected, not bought again
+    _do(assistant, "bought 8 VWCE at 110")
+    sold = _do(assistant, "sold 10 VWCE at 120")
+    assert sold.changes[0].lines[1].after == f"Sold 10 at 120 EUR, {day_text(today)}"
+    assert _trades("VWCE.DE")[1:] == [("buy", 8, 110, today), ("sell", 10, 120, today)]
+    assistant.log.undo(sold.set_id)
+    assert len(_trades("VWCE.DE")) == 2
+    assert "several recorded" in assistant.handle("I own 60 VWCE").text
+    assert "already like that" in assistant.handle("I own 50 VWCE").text
+    assert "several recorded" in assistant.handle("correct the price of VWCE to 90").text
+
+
+def test_a_sale_before_the_purchase_is_explained_when_asked(assistant) -> None:
+    _do(assistant, "I own 40 VWCE at 100 on 2024-03-15")
+    reply = assistant.handle("sold 5 VWCE at 90 on 2023-01-01")
+    assert reply.change_set is None and "can't sell 5" in reply.text
+
+
+def test_buying_more_without_a_price_asks_for_it(assistant, repo) -> None:
+    _do(assistant, "I own 40 VWCE at 100")
+    reply = assistant.handle("bought 10 VWCE")
+    assert reply.change_set is None and "What did you pay" in reply.text
+
+
+def test_an_asset_sold_completely_stays_watched_with_its_history(assistant, repo) -> None:
+    _do(assistant, "watch VWCE")
+    watched = repo.get_asset_row("VWCE.DE")
+    bought = _do(assistant, "bought 4 VWCE at 100 on 2024-03-15")
+    sold = _do(assistant, "sold all my VWCE at 130 on 2024-06-01")
+    row = repo.get_asset_row("VWCE.DE")
+    assert row["holding"] is None and row["entry_price"] == 130 and len(_trades("VWCE.DE")) == 2
+    again = _do(assistant, "I own 3 VWCE at 90")
+    assert repo.get_asset_row("VWCE.DE")["entry_price"] == 90
+    for step in (again, sold, bought):
+        assistant.log.undo(step.set_id)
+    assert repo.get_asset_row("VWCE.DE") == watched and _trades("VWCE.DE") == []
+
+
+def test_undo_stops_when_a_later_sale_needs_the_buy(assistant, repo) -> None:
+    first = _do(assistant, "I own 40 VWCE at 100")
+    _do(assistant, "sold 30 VWCE at 120")
+    with pytest.raises(ChangeConflict, match="can't sell"):
+        assistant.log.undo(first.set_id, force=True)
+    assert repo.get_asset_row("VWCE.DE")["holding"]["quantity"] == 10
+    assert assistant.log.get(first.set_id).status == "applied"
+
+
+def test_undoing_a_watch_never_hides_a_holding(assistant, repo) -> None:
+    watched = _do(assistant, "watch VWCE")
+    _do(assistant, "bought 4 VWCE at 100")
+    with pytest.raises(ChangeConflict, match="in your portfolio"):
+        assistant.log.undo(watched.set_id, force=True)
+    assert repo.get_asset_row("VWCE.DE")["holding"]["quantity"] == 4
+
+
+def test_a_failure_after_the_record_was_written_takes_it_back(assistant, repo, monkeypatch) -> None:
+    found = assistant.handle("I own 40 VWCE at 100").change_set
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(assistant.log._repo, "write_assistant_state", fail)
+    with pytest.raises(RuntimeError):
+        assistant.log.apply(found.set_id)
+    assert _trades("VWCE.DE") == [] and repo.get_watchlist() == []
 
 
 def test_a_list_is_refused_when_the_data_changed_since(assistant, repo) -> None:
@@ -187,7 +269,7 @@ def test_undo_warns_before_overwriting_a_later_change(assistant, repo) -> None:
     with pytest.raises(ChangeConflict):
         assistant.log.undo(first.set_id)
     assistant.log.undo(first.set_id, force=True)
-    assert repo.get_asset_row("VWCE.DE") is None
+    assert repo.get_asset_row("VWCE.DE")["holding"]["quantity"] == 10  # the later buy is a fact of its own
     assert repo.get_profile() is not None
 
 
@@ -196,7 +278,7 @@ def test_failed_write_changes_nothing(assistant, repo, monkeypatch) -> None:
     broken = found.changes[1].after | {"name": None}  # NOT NULL column
     with pytest.raises(Exception):
         repo.write_assistant_state("default", found.set_id, "applied",
-                                   {"AAPL.US": found.changes[0].after, "ENEL.MI": broken}, {})
+                                   {"AAPL.US": found.changes[0].after, "ENEL.MI": broken}, {}, changes=[])
     assert repo.get_watchlist() == [] and assistant.log.get(found.set_id).status == "proposed"
 
 

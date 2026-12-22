@@ -413,7 +413,8 @@ _SCHEMA_STATEMENTS: list[str] = [
         source TEXT NOT NULL,
         title TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('proposed', 'applied', 'dismissed', 'undone')),
-        changes_json TEXT NOT NULL
+        changes_json TEXT NOT NULL,
+        record_json TEXT
     )""",
     # "day" is the wanted day of the month for monthly, quarterly and yearly repeats.
     """CREATE TABLE IF NOT EXISTS assistant_reminders (
@@ -1614,6 +1615,7 @@ class AppRepository:
     def _assistant_dict(row: Any) -> dict[str, Any]:
         out = dict(row)
         out["changes"] = json.loads(out.pop("changes_json"))
+        out.pop("record_json")
         return out
 
     def get_assistant_changes(self, set_id: int) -> dict[str, Any] | None:
@@ -1628,6 +1630,13 @@ class AppRepository:
                 """SELECT * FROM assistant_changes WHERE status IN ('applied', 'undone')
                    ORDER BY updated_at DESC, set_id DESC LIMIT ?""", (limit,)).fetchall()
         return [self._assistant_dict(r) for r in rows]
+
+    def get_assistant_record(self, set_id: int) -> dict[str, Any] | None:
+        """What applying the change did to the record of buys and sells; None when nothing."""
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT record_json FROM assistant_changes WHERE set_id = ?", (set_id,)).fetchone()
+        return json.loads(row["record_json"]) if row and row["record_json"] else None
 
     def set_assistant_status(self, set_id: int, status: str) -> None:
         with get_connection() as conn:
@@ -1676,17 +1685,24 @@ class AppRepository:
 
     def write_assistant_state(
         self, profile_id: str, set_id: int, status: str, rows: dict[str, dict | None],
-        profile: dict[str, dict | None],
+        profile: dict[str, dict | None], changes: list[dict], record: dict | None = None,
     ) -> None:
-        """Bring assets to the given rows (as get_asset_row returns them; None removes the asset)
-        and the profile to profile["profile"] when that key is there (None removes it), and set
-        the change's status. All of it or nothing."""
+        """Bring watchlist entries to the given rows (as get_asset_row returns them; None removes the
+        entry) and the profile to profile["profile"] when that key is there (None removes it), and
+        save the change with its status. All of it or nothing. Holdings are not touched: they follow
+        from the buys and sells (TransactionService), whose change is kept in `record`."""
         now = _utc_now()
         with get_connection() as conn:
             for symbol, row in rows.items():
                 if row is None:
                     conn.execute("DELETE FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
                                  (profile_id, symbol))
+                    continue
+                if row["holding"] is not None:
+                    conn.execute(
+                        """UPDATE watchlist_entries SET asset_id = ?, name = ?, notes = ?, added_at = ?
+                           WHERE profile_id = ? AND symbol = ?""",
+                        (row["asset_id"], row["name"], row["notes"], row["added_at"], profile_id, symbol))
                     continue
                 conn.execute(
                     """INSERT INTO watchlist_entries (profile_id, symbol, asset_id, name, entry_price,
@@ -1698,21 +1714,6 @@ class AppRepository:
                            price_currency = excluded.price_currency, notes = excluded.notes""",
                     (profile_id, symbol, row["asset_id"], row["name"], row["entry_price"],
                      row["price_currency"], row["notes"], row["added_at"] or now))
-                entry_id = conn.execute(
-                    "SELECT entry_id FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
-                    (profile_id, symbol)).fetchone()["entry_id"]
-                conn.execute("DELETE FROM holding_metadata WHERE entry_id = ?", (entry_id,))
-                h = row["holding"]
-                if h is not None:
-                    conn.execute(
-                        """INSERT INTO holding_metadata
-                               (entry_id, quantity, purchase_date, is_external, asset_type, regions_json,
-                                sectors_json, themes_json, entry_fx_rate, entry_fx_date, entry_fx_pair)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (entry_id, h["quantity"], h["purchase_date"], int(h["is_external"]),
-                         h["asset_type"], _json_dumps(h["regions"]), _json_dumps(h["sectors"]),
-                         _json_dumps(h["themes"]), h["entry_fx_rate"], h["entry_fx_date"],
-                         h["entry_fx_pair"]))
             if "profile" in profile:
                 if profile["profile"] is None:
                     conn.execute("DELETE FROM saved_profiles WHERE profile_id = ?", (profile_id,))
@@ -1723,8 +1724,10 @@ class AppRepository:
                            ON CONFLICT(profile_id) DO UPDATE SET
                                profile_json = excluded.profile_json, updated_at = excluded.updated_at""",
                         (profile_id, _json_dumps(profile["profile"]), now))
-            conn.execute("UPDATE assistant_changes SET status = ?, updated_at = ? WHERE set_id = ?",
-                         (status, now, set_id))
+            conn.execute(
+                """UPDATE assistant_changes SET status = ?, updated_at = ?, changes_json = ?, record_json = ?
+                   WHERE set_id = ?""",
+                (status, now, _json_dumps(changes), _json_dumps(record) if record else None, set_id))
 
     # ------------------------------------------------------------------
     # Data portability

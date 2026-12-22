@@ -11,26 +11,20 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from investapp.catalog import by_symbol, load_catalog
 from investapp.models import AssetCandidate
-from investapp.services.assistant import commands
+from investapp.services.assistant import commands, holding_changes
 from investapp.services.assistant.assets import find_assets, similar_assets
 from investapp.services.assistant.changes import (
     ChangeSet,
     InvalidChange,
-    asset_change,
-    new_holding,
-    new_row,
 )
 from investapp.services.assistant.service import (
     AssistantService,
-    bought_more,
-    same_row,
-    with_holding,
 )
 from investapp.storage import AppRepository
 
@@ -569,28 +563,24 @@ class HoldingsImport:
                 continue
             seen.add(asset.symbol)
             before = self._repo.get_asset_row(asset.symbol)
-            if before is None or before["holding"] is None:
-                row: dict[str, Any] = {
-                    **(before or new_row(asset)), "entry_price": p.price,
-                    "price_currency": p.currency or asset.price_currency,
-                    "holding": new_holding(asset, p.quantity, p.bought)}
-            else:
-                row = with_holding(before, quantity=p.quantity,
-                                   purchase_date=p.bought or before["holding"]["purchase_date"])
-                if p.price is not None:
-                    row |= {"entry_price": p.price, "price_currency": p.currency or before["price_currency"]}
-                if same_row(before, row):
+            listed = (p.quantity, p.price, p.currency or None, p.bought or None)
+            held = before and before["holding"]
+            if held:
+                if holding_changes.is_recorded(before, *listed):
                     continue
                 clash.append(asset.symbol)
-                if answers.held == "keep":
+                if answers.held in (None, "keep"):
                     continue
-                if answers.held == "add":
-                    if p.price is not None and p.currency and p.currency != before["price_currency"]:
-                        left_out.append(f"{asset.symbol}, because yours is recorded in {before['price_currency']} "
-                                        f"and the list has {p.currency}")
-                        continue
-                    row = bought_more(before, p.quantity, p.price)
-            changes.append(asset_change(asset.symbol, asset.name, before, row))
+                if answers.held == "add" and p.price is None and before["entry_price"] is not None:
+                    left_out.append(f"{asset.symbol}, because the list has no purchase price to add to yours")
+                    continue
+            try:
+                changes.append(
+                    holding_changes.correct(asset, before, *listed)
+                    if held and answers.held == "replace" else
+                    holding_changes.buy(asset, before, *listed, source="import"))
+            except InvalidChange as exc:
+                left_out.append(f"{asset.symbol}. {exc}")
         return changes, clash
 
 
