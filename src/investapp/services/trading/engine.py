@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from investapp.services.platforms import not_sold_to
 from investapp.services.portfolio import _catalog_by_symbol
 from investapp.services.trading import controls as user_controls
 from investapp.services.trading import ledger
@@ -42,7 +43,7 @@ from investapp.services.trading.checkpoint import (
     loss_reached,
 )
 from investapp.services.trading.prices import Market
-from investapp.storage import AppRepository, get_connection
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection
 
 logger = logging.getLogger(__name__)
 
@@ -109,10 +110,13 @@ class TradingEngine:
         types = {*row["asset_type"].split("|"), *json.loads(row["asset_categories_json"] or "[]")}
         currency = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}.get(
             row["price_currency"] or "", (row["price_currency"] or "").upper())
+        saved = self._repo.get_profile(DEFAULT_PROFILE_ID)
+        categories = json.loads(row["asset_categories_json"] or "[]") or [row["asset_type"]]
         return Asset(
             symbol=row["symbol"], name=row["name"], isin=row["isin"] or "",
             types=frozenset(t.strip().lower() for t in types if t.strip()), currency=currency,
             listed=bool(row["active"]) and row["data_quality"] == "verified", dead=row["data_quality"] == "dead",
+            not_sold=saved is not None and not_sold_to(saved[0], row["symbol"], row["isin"], categories),
         )
 
     def _gather(self, account_id: str, symbol: str | None) -> _Snapshot:
@@ -269,7 +273,8 @@ class TradingEngine:
         for _ in range(3):
             snap = self._gather(account_id, symbol)
             with ledger.exclusive() as conn:
-                if known := _same_request(conn, request_id, account_id, symbol, side, size):
+                known = _same_request(conn, request_id, account_id, symbol, side, size)
+                if known and seen_unit is not None:
                     return known
                 if self._changed_since(conn, snap.seq):
                     continue
@@ -279,7 +284,7 @@ class TradingEngine:
                 review = self._review(snap, decision, side, symbol, size)
                 if seen_unit is None:
                     return {"review": review}
-                if not seen_unit or abs(review["unit_value"] / seen_unit - 1) > _MOVED:
+                if not (seen_unit > 0 and abs(review["unit_value"] / seen_unit - 1) <= _MOVED):
                     raise ApprovalError("The price moved. Check the trade again.")
                 order_id = self._store(conn, snap, "user", request_id, note, decision, review)
             self._send(order_id)
@@ -499,17 +504,19 @@ class TradingEngine:
         with get_connection() as conn:
             rows = conn.execute("SELECT * FROM trading_orders WHERE status = 'waiting' "
                                 "ORDER BY created_at DESC, rowid DESC").fetchall()
+            names = {r["account_id"]: r["name"] for r in conn.execute("SELECT account_id, name FROM practice_portfolios")}
             rows += conn.execute("SELECT * FROM trading_orders WHERE status != 'waiting' AND placed_by = 'assistant' "
                                  "ORDER BY created_at DESC, rowid DESC LIMIT 20").fetchall()
         views = [{**_view(r), "review": json.loads(r["review_json"]), "reason": r["reason"],
-                  "fingerprint": r["fingerprint"], "automatic": bool(r["automatic"])} for r in rows]
+                  "fingerprint": r["fingerprint"], "automatic": bool(r["automatic"]),
+                  "portfolio_name": names.get(r["account_id"], "")} for r in rows]
         out["waiting"] = [v for v, r in zip(views, rows, strict=True) if v["status"] == "waiting" and not _expired(r)]
         out["orders"] = [v for v in views if v["status"] != "waiting"]
         for account_id in controls.accounts:
             book = build_book(events, account_id, _now())
             unit = self.unit_values(controls.currency, set(book.pockets))
             out["accounts"].append({
-                "account_id": account_id, "result": book.result(unit), "tied_up": book.tied_up,
+                "account_id": account_id, "name": names.get(account_id, ""), "result": book.result(unit), "tied_up": book.tied_up,
                 "budget_left": max(0.0, book.budget_left(controls.budget)),
                 "day_trades": book.day_trades, "day_value": book.day_value,
             })

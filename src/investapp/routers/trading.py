@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from investapp.services.trading import controls
+from investapp.services.trading import controls, practice
 from investapp.services.trading.engine import ApprovalError, TradingEngine
 from investapp.services.trading.ledger import LedgerBroken
 from investapp.storage import AppRepository
@@ -26,10 +26,31 @@ class PasswordChange(BaseModel):
     old: str | None = None
 
 
-class Simulation(BaseModel):
+class NewPortfolio(BaseModel):
+    name: str = Field(max_length=200)
+    goal: str = Field(default="", max_length=2000)
     cash: float
-    copy_holdings: bool = True
+    copy_holdings: bool = False
+    run_by: str = "me"
     password: str | None = None
+
+
+class RunBy(BaseModel):
+    run_by: str
+    password: str | None = None
+
+
+class HandTrade(BaseModel):
+    """One size. Without `seen_unit`, the answer is only a review."""
+
+    request_id: str = Field(max_length=80)
+    symbol: str
+    side: str
+    note: str = Field(default="", max_length=2000)
+    quantity: float | None = None
+    amount: float | None = None
+    percent_of_position: float | None = None
+    seen_unit: float | None = None
 
 
 class LockRequest(BaseModel):
@@ -44,10 +65,9 @@ def _engine() -> TradingEngine:
     return TradingEngine(_repository)
 
 
-async def _run(func, *args) -> JSONResponse:
+async def _answer(func, *args) -> JSONResponse:
     try:
-        await run_in_threadpool(func, *args)
-        return JSONResponse(await run_in_threadpool(_engine().state))
+        return JSONResponse(await run_in_threadpool(func, *args))
     except controls.PasswordNeeded as exc:
         return JSONResponse({"detail": str(exc), "password_needed": True}, status_code=403)
     except LedgerBroken:
@@ -60,6 +80,24 @@ async def _run(func, *args) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
+async def _run(func, *args) -> JSONResponse:
+    """Make a change and answer with the Trading page's new state."""
+    def run() -> dict[str, Any]:
+        func(*args)
+        return _engine().state()
+
+    return await _answer(run)
+
+
+async def _run_practice(func, *args) -> JSONResponse:
+    """The same for the Practice page. What `func` returns goes along as `done`."""
+    def run() -> dict[str, Any]:
+        done = func(*args)
+        return {**practice.overview(_engine()), "done": done}
+
+    return await _answer(run)
+
+
 @router.get("/state")
 def trading_state() -> JSONResponse:
     return JSONResponse(_engine().state())
@@ -69,7 +107,7 @@ def trading_state() -> JSONResponse:
 async def change_controls(body: ControlsChange) -> JSONResponse:
     def apply() -> None:
         resuming = body.changes.get("paused") is False
-        controls.change(body.changes, body.password, _engine().result_now() if resuming else None)
+        controls.change(body.changes, body.password, _engine().results_now() if resuming else None)
 
     return await _run(apply)
 
@@ -90,11 +128,6 @@ async def set_password(body: PasswordChange) -> JSONResponse:
     return await _run(controls.set_password, body.new, body.old)
 
 
-@router.post("/simulation")
-async def open_simulation(body: Simulation) -> JSONResponse:
-    return await _run(_engine().open_simulation, body.cash, body.copy_holdings, body.password)
-
-
 @router.post("/orders/{order_id}/approve")
 async def approve(order_id: str, body: Approval) -> JSONResponse:
     return await _run(_engine().approve, order_id, body.fingerprint)
@@ -103,3 +136,36 @@ async def approve(order_id: str, body: Approval) -> JSONResponse:
 @router.post("/orders/{order_id}/decline")
 async def decline(order_id: str) -> JSONResponse:
     return await _run(_engine().decline, order_id)
+
+
+# ── Practice portfolios ───────────────────────────────────────────────
+
+@router.get("/practice")
+def practice_overview() -> JSONResponse:
+    return JSONResponse(practice.overview(_engine()))
+
+
+@router.post("/practice")
+async def create_practice(body: NewPortfolio) -> JSONResponse:
+    return await _run_practice(practice.create, _engine(), body.name, body.goal, body.cash, body.copy_holdings,
+                               body.run_by, body.password)
+
+
+@router.post("/practice/{account_id}/run-by")
+async def practice_run_by(account_id: str, body: RunBy) -> JSONResponse:
+    return await _run_practice(practice.set_run_by, account_id, body.run_by, body.password)
+
+
+@router.post("/practice/{account_id}/close")
+async def close_practice(account_id: str) -> JSONResponse:
+    return await _run_practice(practice.close, account_id)
+
+
+@router.post("/practice/{account_id}/trade")
+async def practice_trade(account_id: str, body: HandTrade) -> JSONResponse:
+    sizes = {k: getattr(body, k) for k in ("quantity", "amount", "percent_of_position")}
+    args = (_engine(), account_id, body.request_id, body.symbol, body.side,
+            {k: v for k, v in sizes.items() if v is not None}, body.note, body.seen_unit)
+    if body.seen_unit is None:
+        return await _answer(practice.trade, *args)
+    return await _run_practice(practice.trade, *args)

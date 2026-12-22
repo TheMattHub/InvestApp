@@ -42,12 +42,35 @@ Simulated or real money is a property of the account, not a level.
 - **Loss caps**, per day and in total, counting realised and unrealised results and fees. When one is reached, all
   trading pauses and waiting requests are cancelled. Nothing is sold: forced selling at a bad moment is the user's
   call. Only the user can end the pause.
+- **Assets the user's brokers may not sell them** (US ETFs for EU residents, `not_sold_to`): the AI may not buy them.
 - **Locks** on an asset, a kind of asset (stocks, ETFs, bonds, funds) or an amount of cash. A locked asset cannot
   be bought or sold at any level, not even by approving a request; it must be unlocked first. An asset lock also
   covers the same ISIN or name listed on another exchange.
 
 Limits are in the currency chosen when the account is set up. Changing the profile's base currency later does not
 change them.
+
+## Practice portfolios
+
+Pretend money at real prices, for testing strategies. Each is one simulated account, started from any amount, from
+a copy of the real holdings, or both, and run by the user, the AI, or both together. Up to ten side by side.
+
+- **The AI trades only where the user lets it.** That list is part of the settings in the log. Adding a portfolio at
+  an automatic level needs the trading password. The level, limits and locks are shared; the budget, daily counts
+  and loss caps are counted for each portfolio separately. A cap reached in one pauses the AI in all.
+- **The user's own trades** skip the level, limits, locks and pause, which bind the AI. They still pass the checks on
+  asset, price, cash and shares. A doubtful price (market closed, a big jump) is shown before confirming. The user
+  sees a review first, and must look again if the price moved over 2%.
+- **Who did it** is stored with each fill in the log: the user, the AI by itself, or the AI with the user's approval.
+  "What each did" compares today's value with not having made those trades, so the parts add up to the result.
+- **Comparison:** percent since each portfolio's own first day, against an ETF on world stocks (`SWDA.L`) over the same
+  days, in the portfolio's currency. Values are stored hourly, one per day kept.
+- **The AI's turn** (`services/practice_ai.py`): on request, with the cost shown first, one AI call sees percentages
+  only and proposes up to five trades, which go through `request_trade` like any other. A copy of the real holdings
+  carries real weights, so a cloud AI sees it only when weight sharing is on.
+- **Not covered:** dividends, taxes and share splits. A split shows as a sudden loss, which could also pause trading.
+
+The older `virtual_portfolios` tables (API only) are fixed lists without cash or trades, so they were not a base.
 
 ## Path of an order
 
@@ -99,6 +122,7 @@ pauses trading. Locks and limits stay.
 - `checkpoint.py`: the rules, as a pure function without network or database.
 - `engine.py`: life of an order, loss check, recovery.
 - `controls.py`: level, limits and locks. User-only.
+- `practice.py`: practice portfolios and their results. User-only, except what `agent.py` passes on.
 - `ledger.py`: the log. `broker.py`: broker interface and simulated broker. `prices.py`: prices with their time.
 
 Simulated fills live in their own book and never touch the user's real holdings. A future real broker would record

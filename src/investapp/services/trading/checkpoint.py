@@ -74,6 +74,7 @@ class Asset:
     currency: str
     listed: bool  # in the active list and confirmed by a real quote
     dead: bool = False  # found to have no quotes
+    not_sold: bool = False  # the user's brokers may not sell it to them
 
 
 @dataclass(frozen=True)
@@ -233,6 +234,7 @@ MESSAGES = {
     "asset_not_allowed": "This kind of asset cannot be traded here.",
     "leveraged": "Leveraged and inverse products cannot be traded here.",
     "locked": "The user has locked this asset.",
+    "not_sold": "The user's brokers may not sell this asset to them.",
     "no_price": "There is no usable price right now.",
     "old_price": "The price is too old. The market is probably closed.",
     "odd_price": "The price does not fit the last known close, so it is not trusted.",
@@ -387,6 +389,8 @@ def check(i: Inputs) -> Decision:
         return _refuse("leveraged")
     if is_locked(asset, c.locks):
         return _refuse("locked")
+    if asset.not_sold and i.side == "buy":
+        return _refuse("not_sold")
 
     # The price and the size
     code, asks = _price(i)
@@ -478,6 +482,8 @@ def check_by_hand(i: Inputs) -> Decision:
     code, quantity, value, fee = _size(i, i.cash, sending)
     if code:
         return _refuse(code)
+    if i.asset.not_sold and i.side == "buy":
+        asks.append("not_sold")
     moved = 0.0
     if i.side == "sell":  # the user's own shares go first, then those automation bought
         pocket = i.book.pockets.get(i.asset.symbol, Pocket())

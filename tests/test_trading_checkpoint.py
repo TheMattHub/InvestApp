@@ -23,7 +23,7 @@ NOW = datetime(2026, 12, 22, 15, 0, tzinfo=UTC)
 
 def _controls(**kw):
     return Controls(**{**dict(
-        level=5, account_id="sim-1", currency="EUR", budget=1000, small_trade=100, max_trade=300, max_asset=500,
+        level=5, accounts=["sim-1"], currency="EUR", budget=1000, small_trade=100, max_trade=300, max_asset=500,
         max_day_value=600, max_day_trades=5, max_day_loss=50, max_total_loss=200), **kw})
 
 
@@ -35,7 +35,7 @@ def _asset(**kw):
 def _run(**kw):
     controls = kw.pop("controls", None) or _controls()
     return check(Inputs(**{**dict(
-        now=NOW, controls=controls, book=Book(), broker_is_live=False, fractional=True, side="buy",
+        now=NOW, account_id="sim-1", controls=controls, book=Book(), broker_is_live=False, fractional=True, side="buy",
         size_kind="amount", size=200, asset=_asset(), price=Price(10, "EUR", NOW - timedelta(minutes=5)),
         last_close=10.0, rate=1.0, cash=5000, held=0, result=0.0, fee_for=lambda v: 1.0), **kw}))
 
@@ -61,6 +61,9 @@ def test_an_order_inside_every_limit_is_sent():
     ({"controls": _controls(paused=True)}, "paused"),
     ({"controls": _controls(level=1)}, "advice_only"),
     ({"controls": Controls()}, "not_set_up"),
+    ({"account_id": ""}, "not_set_up"),
+    ({"account_id": "sim-2"}, "not_set_up"),
+    ({"asset": _asset(not_sold=True)}, "not_sold"),
     ({"asset": None}, "unknown_asset"),
     ({"asset": _asset(listed=False)}, "unknown_asset"),
     ({"asset": _asset(types=frozenset({"fund"}))}, "asset_not_allowed"),

@@ -3,6 +3,7 @@
   // Every change goes to /api/trading, which checks it again; this script only shows and asks.
   let _trade = null;       // last state from the server
   let _tradeRetry = null;  // the request waiting for the trading password
+  let _tradeHasPassword = false;  // also set by the Practice page
   const _TRADE_LEVELS = [
     ['Advice only', 'It suggests. It cannot request trades, and changes to your records wait for you.'],
     ['Ask first', 'It prepares trades and changes to your records. You confirm each one.'],
@@ -27,7 +28,8 @@
     }
   }
 
-  async function _tradePost(path, body) {
+  // Shared with the Practice page. `render` gets the answer, also when a password was asked first.
+  async function _tradePost(path, body, render = _tradeRender) {
     let r, data;
     try {
       r = await fetch('/api/trading' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -37,24 +39,24 @@
       return false;
     }
     if (r.status === 403 && data.password_needed) {
-      _tradeOpenPassword(path, body, data.detail);
+      _tradeOpenPassword(path, body, data.detail, render);
       return false;
     }
     if (!r.ok) {
       showBuildToast(typeof data.detail === 'string' ? data.detail : 'That value is not valid.', 'error');
-      if (r.status === 409) initTradingPage();
+      if (r.status === 409 && render === _tradeRender) initTradingPage();
       return false;
     }
     tradeClosePassword();
-    _tradeRender(data);
+    render(data);
     return true;
   }
 
   // ── Password ──
-  function _tradeOpenPassword(path, body, detail) {
+  function _tradeOpenPassword(path, body, detail, render) {
     const again = _tradeRetry && document.getElementById('trade-pw-backdrop').classList.contains('open');
-    _tradeRetry = { path, body };
-    const first = !_trade.has_password;
+    _tradeRetry = { path, body, render };
+    const first = !_tradeHasPassword;
     document.getElementById('trade-pw-title').textContent = first ? 'Choose a trading password' : 'Confirm with your trading password';
     document.getElementById('trade-pw-sub').textContent = first ? 'At least 8 characters. Never type it in a chat.' : 'This allows more than before.';
     document.getElementById('trade-pw-error').textContent = again ? detail : '';
@@ -71,14 +73,14 @@
   async function tradeSubmitPassword(event) {
     event.preventDefault();
     const password = document.getElementById('trade-pw').value;
-    const { path, body } = _tradeRetry;
-    if (!_trade.has_password) {
+    const { path, body, render } = _tradeRetry;
+    if (!_tradeHasPassword) {
       const r = await fetch('/api/trading/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ new: password }) });
       const data = await r.json();
       if (!r.ok) { document.getElementById('trade-pw-error').textContent = data.detail; return false; }
-      _trade.has_password = true;
+      _tradeHasPassword = true;
     }
-    await _tradePost(path, { ...body, password });
+    await _tradePost(path, { ...body, password }, render);
     return false;
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') tradeClosePassword(); });
@@ -135,11 +137,6 @@
   function tradeUnlock(index) {
     _tradePost('/controls', { changes: { locks: _trade.controls.locks.filter((l, i) => i !== index) } });
   }
-  async function tradeOpenSimulation(event) {
-    event.preventDefault();
-    await _tradePost('/simulation', { cash: Number(document.getElementById('trade-cash').value), copy_holdings: document.getElementById('trade-copy').checked });
-    return false;
-  }
   async function tradeAnswer(orderId, approve, btn) {
     btn.disabled = true;
     const order = _trade.waiting.find(o => o.order_id === orderId);
@@ -151,40 +148,37 @@
   // ── Showing ──
   function _tradeRender(state) {
     _trade = state;
+    _tradeHasPassword = state.has_password;
     const notice = document.getElementById('trade-notice');
     const body = document.getElementById('trade-body');
-    const setup = document.getElementById('trade-setup');
     const pauseBtn = document.getElementById('trade-pause-btn');
     if (!state.log_ok) {
       notice.innerHTML = `<div class="notice">${_ic('triangle-alert')}<span>Trading is stopped because its log failed the check: ${_esc(state.problem)}. To start over, run <code>investapp trading-reset</code> on the computer InvestApp runs on.</span></div>`;
-      body.style.display = setup.style.display = 'none';
+      body.style.display = 'none';
       pauseBtn.disabled = true;
       return;
     }
-    const c = state.controls, a = state.account, cur = _esc(c.currency);
-    notice.innerHTML = c.paused ? `<div class="notice">${_ic('pause')}<span>Trading is paused. ${_esc(c.pause_reason)}</span></div>` : '';
+    const c = state.controls, accounts = state.accounts, cur = _esc(c.currency);
+    notice.innerHTML = c.paused ? `<div class="notice">${_ic('pause')}<span>The assistant's trading is paused. ${_esc(c.pause_reason)}</span></div>` : '';
+    if (!accounts.length) notice.innerHTML += `<div class="notice">${_ic('flask-conical')}<span>The assistant has no portfolio to trade in. <a href="#practice">Create a practice portfolio</a> run by the AI, or by you and the AI.</span></div>`;
     pauseBtn.disabled = false;
     pauseBtn.querySelector('span').textContent = c.paused ? 'Resume trading' : 'Pause all trading';
-    body.style.display = a ? '' : 'none';
-    setup.style.display = '';
-    document.getElementById('trade-setup-title').textContent = a ? 'Start over with a new simulated account' : 'Start with a simulated account';
+    body.style.display = '';
     const kpis = document.getElementById('trade-kpis');
-    kpis.innerHTML = '';
-    if (!a) return;
 
     const kpi = (label, value, sub) => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
     kpis.innerHTML = [
       kpi('Level', c.level + ' <small>of 5</small>', _esc(_TRADE_LEVELS[c.level - 1][0])),
-      kpi('Budget left', `${_whole(a.budget_left)} <small>${cur}</small>`, `of ${_whole(c.budget)}, ${_whole(a.tied_up)} invested`),
-      kpi('Result of automatic trades', a.result == null ? '–' : `${a.result < 0 ? '−' : ''}${_fmt(Math.abs(a.result))} <small>${cur}</small>`, `${a.day_trades} today`),
-      kpi('Simulated cash', `${_whole(a.cash)} <small>${cur}</small>`, c.locked_cash ? `${_whole(c.locked_cash)} locked` : 'none locked'),
+      kpi('Budget', c.budget ? `${_whole(c.budget)} <small>${cur}</small>` : '–', 'for each portfolio'),
+      kpi('Portfolios', accounts.length, accounts.length ? `${accounts.reduce((n, a) => n + a.day_trades, 0)} automatic trades today` : 'none given to it'),
+      kpi('Cash it may not use', c.locked_cash ? `${_whole(c.locked_cash)} <small>${cur}</small>` : '–', 'in each portfolio'),
     ].join('');
 
     // Waiting requests: the app's own facts first, the assistant's reason marked as such.
     document.getElementById('trade-waiting').innerHTML = state.waiting.map(o => {
       const v = o.review;
       return `<div class="trade-ask">
-        <div><strong>${o.side === 'buy' ? 'Buy' : 'Sell'} ${_esc(v.name || v.symbol)}</strong> <span class="text-sm text-muted">${_esc(v.symbol)}${v.isin ? ' · ' + _esc(v.isin) : ''}</span>
+        <div><strong>${o.side === 'buy' ? 'Buy' : 'Sell'} ${_esc(v.name || v.symbol)}</strong> <span class="text-sm text-muted">${_esc(v.symbol)}${v.isin ? ' · ' + _esc(v.isin) : ''} · in ${_esc(o.portfolio_name)}, pretend money</span>
         <dl class="facts">
           <div><dt>Shares</dt><dd>${Number(v.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })}</dd></div>
           <div><dt>Price</dt><dd>${_fmt(v.price)} ${_esc(v.price_currency)}</dd></div>
@@ -199,7 +193,7 @@
 
     document.getElementById('trade-levels').innerHTML = _TRADE_LEVELS.map(([name, text], i) =>
       `<label class="trade-level"><input type="radio" name="trade-level" value="${i + 1}"${c.level === i + 1 ? ' checked' : ''} onchange="_tradeShowLimits()" /><span><strong>${name}</strong><small>${text}</small></span></label>`).join('');
-    document.getElementById('trade-currency').textContent = c.currency;
+    document.getElementById('trade-currency').textContent = c.currency || 'your currency';
     document.getElementById('trade-limit-fields').innerHTML = _TRADE_LIMITS.map(([key, label]) =>
       `<div class="form-group" id="trade-f-${key}"><label class="form-label" for="trade-i-${key}">${label}</label><input id="trade-i-${key}" type="number" min="0" step="${key === 'max_day_trades' ? 1 : 'any'}" value="${c[key] || ''}"${key === 'budget' ? ' onchange="tradeSuggestLimits()"' : ''} /></div>`).join('');
     _tradeShowLimits();
@@ -210,16 +204,14 @@
     document.getElementById('trade-type-locks').innerHTML = _TRADE_KINDS.map(([kind, label]) =>
       `<label class="chip-label"><input type="checkbox"${c.locks.some(l => l.kind === 'type' && l.key === kind) ? ' checked' : ''} onchange="tradeToggleKind('${kind}', this)" />${label}</label>`).join('');
     document.getElementById('trade-lock-cash').value = c.locked_cash;
-    document.getElementById('trade-held').innerHTML = a.positions.map(p => `<option value="${_esc(p.symbol)}"></option>`).join('');
-
-    document.getElementById('trade-positions').innerHTML = a.positions.map(p =>
-      `<div class="mini-row"><div><strong class="text-sm">${_esc(p.symbol)}</strong>${p.automatic_quantity ? ' <span class="pill pill-blue">bought automatically</span>' : ''}<div class="text-xs text-subtle">${Number(p.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })} shares</div></div><span class="text-sm">${p.value == null ? 'no price' : _fmt(p.value) + ' ' + cur}</span></div>`).join('')
-      || '<p class="text-sm text-muted">Only cash so far.</p>';
+    document.getElementById('trade-accounts').innerHTML = accounts.map(a =>
+      `<div class="mini-row"><div><strong class="text-sm">${_esc(a.name)}</strong> <span class="pill pill-amber">Practice</span><div class="text-xs text-subtle">${c.level < 4 ? 'every trade waits for you' : `${_whole(a.budget_left)} ${cur} of the budget left, ${_whole(a.tied_up)} invested`}</div></div><span class="text-sm">${a.result == null ? 'no price' : `automatic result ${a.result < 0 ? '−' : ''}${_fmt(Math.abs(a.result))} ${cur}`}</span></div>`).join('')
+      || '<p class="text-sm text-muted">Nowhere yet.</p>';
 
     const pill = { filled: ['green', 'Done'], refused: ['red', 'Refused'], failed: ['red', 'Failed'], sending: ['amber', 'On its way'], declined: ['default', 'Declined'], expired: ['default', 'Expired'], cancelled: ['default', 'Cancelled'] };
     document.getElementById('trade-orders').innerHTML = state.orders.map(o => {
       const [color, text] = pill[o.status];
-      return `<div class="mini-row"><div><span class="text-sm">${o.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(o.symbol)}</strong>${o.review.value ? ` for ${_fmt(o.review.filled_value || o.review.value)} ${cur}` : ''}</span><div class="text-xs text-subtle">${_day(o.created_at)}${o.automatic ? ' · automatic' : ''}${o.status === 'filled' ? '' : ' · ' + _esc(o.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
+      return `<div class="mini-row"><div><span class="text-sm">${o.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(o.symbol)}</strong>${o.review.value ? ` for ${_fmt(o.review.filled_value || o.review.value)} ${cur}` : ''}</span><div class="text-xs text-subtle">${_esc(o.portfolio_name)} · ${_day(o.created_at)}${o.automatic ? ' · automatic' : ''}${o.status === 'filled' ? '' : ' · ' + _esc(o.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
     }).join('') || '<p class="text-sm text-muted">No requests yet.</p>';
 
     document.getElementById('trade-log').innerHTML = state.log.map(e =>
@@ -233,7 +225,7 @@
     switch (e.kind) {
       case 'controls': return d.paused ? `${who} paused trading. ${_esc(d.pause_reason)}` : `${who} changed the settings. Level ${d.level}, budget ${_whole(d.budget)}, locks ${d.locks.length}`;
       case 'password': return d.first ? 'You set the trading password' : 'You changed the trading password';
-      case 'decision': return `${what}: ${outcomes[d.outcome]}`;
+      case 'decision': return e.actor === 'user' ? `You asked for: ${what}` : `${what}: ${outcomes[d.outcome]}`;
       case 'approved': return 'You approved a trade';
       case 'declined': return 'You declined a trade';
       case 'filled': return `${what}: done for ${_fmt(d.value)}, fee ${_fmt(d.fee)}`;

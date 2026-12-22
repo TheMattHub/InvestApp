@@ -81,13 +81,13 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 ## Tier 3 — Execution and guardrails
 
-**Built on simulated money** ([design and threat model](superpowers/specs/2026-12-22-automated-trading-design.md)): five automation levels, a trading budget, loss caps, locked assets and cash, a pause button, a log that cannot be edited, and a simulated broker. The assistant can only request trades; one checkpoint decides.
+**Built on simulated money** ([design and threat model](superpowers/specs/2026-12-22-automated-trading-design.md)): five automation levels, a trading budget, loss caps, locked assets and cash, a pause button, a log that cannot be edited, and a simulated broker. The assistant can only request trades; one checkpoint decides. **Practice portfolios** test strategies with pretend money, run by the user, the AI, or both, with a record of who did what and a comparison with a world index.
 
-Next: let the assistant request trades, alert on each trade and pause, and a second price source. A real broker and real money wait for the owner's decision.
+Next: let the assistant request trades, let the AI trade its practice portfolios on a schedule, dividends and splits in practice portfolios, alert on each trade and pause, and a second price source. A real broker and real money wait for the owner's decision.
 
 The original outline, for what is still to come:
 
-- Broker interface: paper broker first (on top of virtual portfolios), then Interactive Brokers via `ib_async` 3.x (needs TWS or IB Gateway 10.51 or later). First compare it with [Interactive Brokers' own AI connection](open-source-review.md#for-tier-3-trading), where the client approves each order.
+- Broker interface: paper broker first (done, as practice portfolios), then Interactive Brokers via `ib_async` 3.x (needs TWS or IB Gateway 10.51 or later). First compare it with [Interactive Brokers' own AI connection](open-source-review.md#for-tier-3-trading), where the client approves each order.
 - Cash balance managed in the app, synced from the broker; sizing switches to it.
 - Policy engine between agents and broker: order, position, daily-loss and turnover limits, allowed universe, kill switch, live trading off by default, every decision logged. Ideas to borrow from ai-hedge-fund's paper mode: a tamper-evident (hash-chained) ledger, ticks that are safe to repeat, and a halt on any failure. The rules can start from guardrail-trader (MIT); see the [open-source review](open-source-review.md#for-tier-3-trading).
 - Staged autonomy: suggest → approve each order → automatic on paper → automatic with a small real budget, with promotion based on the scorecard.

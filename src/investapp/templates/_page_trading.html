@@ -1,7 +1,7 @@
 {% from "_macros.html" import ic %}
 <section id="page-trading" class="page">
   <div class="page-header">
-    <div><h1>Trading</h1><p>What the assistant may trade by itself. Simulated money only: no broker is connected.</p></div>
+    <div><h1>Trading</h1><p>What the assistant may trade by itself, for now only in your <a href="#practice">practice portfolios</a>. No broker is connected.</p></div>
     <div class="page-actions"><button id="trade-pause-btn" class="btn btn-ghost" onclick="tradeTogglePause()" disabled>{{ ic('pause') }}<span>Pause all trading</span></button></div>
   </div>
 
@@ -19,9 +19,9 @@
         <h2>How much it may do by itself</h2>
         <div id="trade-levels" class="trade-levels" role="radiogroup" aria-label="Level"></div>
         <div id="trade-limits">
-          <div class="section-title" style="margin-top:20px;">Budget and limits, in <span id="trade-currency"></span></div>
+          <div class="section-title" style="margin-top:20px;">Budget and limits for each portfolio, in <span id="trade-currency"></span></div>
           <div class="form-grid" id="trade-limit-fields"></div>
-          <p class="text-xs text-subtle" style="margin-top:12px;">A trade over one of these limits waits for you. When a loss cap is reached, all trading pauses and nothing is sold. A price can jump past a cap, so it is not a guarantee.</p>
+          <p class="text-xs text-subtle" style="margin-top:12px;">A trade over one of these limits waits for you. When a loss cap is reached in one portfolio, all its trading pauses and nothing is sold. A price can jump past a cap, so it is not a guarantee.</p>
         </div>
         <div class="btn-row" style="margin-top:18px;"><button class="btn btn-primary" type="submit">Save</button><span class="text-xs text-subtle">Allowing more asks for your trading password.</span></div>
       </form>
@@ -29,16 +29,16 @@
       <div class="stack">
         <div class="card">
           <h2>Locked</h2>
-          <p class="text-sm text-muted" style="margin-bottom:12px;">The assistant can never buy or sell these, at any level.</p>
+          <p class="text-sm text-muted" style="margin-bottom:12px;">The assistant can never buy or sell these, at any level. You still can.</p>
           <div id="trade-locks"></div>
           <form data-stays onsubmit="return tradeLock(event)" style="margin-top:14px;">
             <label class="form-label" for="trade-lock-symbol">Lock an asset</label>
-            <div class="row gap-8" style="flex-wrap:nowrap;"><input id="trade-lock-symbol" type="text" placeholder="Symbol, e.g. SWDA.L" list="trade-held" required /><datalist id="trade-held"></datalist><button class="btn btn-ghost" type="submit">{{ ic('lock') }}Lock</button></div>
+            <div class="row gap-8" style="flex-wrap:nowrap;"><input id="trade-lock-symbol" type="text" placeholder="Symbol, e.g. SWDA.L" required /><button class="btn btn-ghost" type="submit">{{ ic('lock') }}Lock</button></div>
           </form>
           <div class="section-title">Lock a whole kind</div>
           <div class="chips" id="trade-type-locks"></div>
           <form data-stays onsubmit="return tradeLockCash(event)" style="margin-top:14px;">
-            <label class="form-label" for="trade-lock-cash">Cash to keep untouched</label>
+            <label class="form-label" for="trade-lock-cash">Cash to keep untouched in each portfolio</label>
             <div class="row gap-8" style="flex-wrap:nowrap;"><input id="trade-lock-cash" type="number" min="0" step="any" required /><button class="btn btn-ghost" type="submit">Save</button></div>
           </form>
         </div>
@@ -46,7 +46,7 @@
     </div>
 
     <div class="grid-2-eq" style="margin-bottom:20px;">
-      <div class="card"><h2>In the simulated account</h2><div id="trade-positions"></div></div>
+      <div class="card"><h2>Where it may trade</h2><div id="trade-accounts"></div></div>
       <div class="card"><h2>Recent requests</h2><div id="trade-orders"></div></div>
     </div>
 
@@ -56,16 +56,6 @@
       <div id="trade-log" class="trade-log"></div>
     </div>
   </div>
-
-  <form data-stays class="card" id="trade-setup" style="display:none;" onsubmit="return tradeOpenSimulation(event)">
-    <h2 id="trade-setup-title">Start with a simulated account</h2>
-    <p class="text-sm text-muted" style="margin-bottom:14px;">Trades use made-up money at real prices. Your real holdings are never changed.</p>
-    <div class="form-grid" style="max-width:520px;">
-      <div class="form-group"><label class="form-label" for="trade-cash">Cash to start with</label><input id="trade-cash" type="number" min="0" step="any" value="10000" required /></div>
-    </div>
-    <label class="row gap-8 text-sm" style="margin:14px 0;"><input id="trade-copy" type="checkbox" checked />Start with a copy of my holdings</label>
-    <div class="btn-row"><button class="btn btn-ghost" type="submit">Create simulated account</button></div>
-  </form>
 </section>
 
 <!-- Trading password -->

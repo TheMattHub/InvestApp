@@ -1,7 +1,7 @@
 {# The page shell. Each page, the styles, the script, the icons and the dialogs are partials next to this file. #}
 {% from "_macros.html" import ic %}
 {% set invest_pages = [('dashboard', 'Dashboard', 'layout-dashboard'), ('portfolio', 'Portfolio', 'briefcase-business'), ('markets', 'Markets', 'chart-candlestick'), ('watchlist', 'Watchlist', 'star'), ('news', 'News', 'newspaper')] %}
-{% set manage_pages = [('profile', 'Your profile', 'user-round'), ('trading', 'Trading', 'shield-check'), ('notifications', 'Notifications', 'bell'), ('system', 'System', 'activity'), ('data', 'Backup', 'database-backup'), ('config', 'Settings', 'settings')] %}
+{% set manage_pages = [('profile', 'Your profile', 'user-round'), ('practice', 'Practice', 'flask-conical'), ('trading', 'Trading', 'shield-check'), ('notifications', 'Notifications', 'bell'), ('system', 'System', 'activity'), ('data', 'Backup', 'database-backup'), ('config', 'Settings', 'settings')] %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -67,6 +67,7 @@
 {% include "_page_watchlist.html" %}
 {% include "_page_news.html" %}
 {% include "_page_profile.html" %}
+{% include "_page_practice.html" %}
 {% include "_page_trading.html" %}
 {% include "_page_notifications.html" %}
 {% include "_page_system.html" %}
@@ -88,6 +89,7 @@
 
 {% include "_dialogs.html" %}
 {% include "_script_trading.html" %}
+{% include "_script_practice.html" %}
 {% include "_script.html" %}
 </body>
 </html>

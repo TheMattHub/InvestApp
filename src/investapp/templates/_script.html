@@ -19,6 +19,7 @@
     _applyTheme();
     _markTheme();
     if (_trendCurrent) _loadTrendChart();
+    if (_practiceChart) _practiceDraw();
   }
   function _markTheme() {
     document.querySelectorAll('[data-theme-choice]').forEach(b => {
@@ -40,7 +41,7 @@
 
   // ── Page navigation ──────────────────────
   let _pageHistoryReady = false;
-  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'trading', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
+  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'practice', 'trading', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
   function showPage(target) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -66,6 +67,7 @@
     if (target === 'dashboard') loadValueHero();
     if (target === 'portfolio') initPortfolioPage();
     if (target === 'trading') initTradingPage();
+    if (target === 'practice') initPracticePage();
     if (target === 'markets') {
       _loadExplorerDynamicChips();
       _applyExplorer();

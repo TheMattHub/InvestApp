@@ -10,7 +10,7 @@ import pytest
 import investapp
 from investapp.config import get_settings
 from investapp.models import AssetCandidate
-from investapp.services.trading import agent, controls, engine, ledger
+from investapp.services.trading import agent, controls, engine, ledger, practice
 from investapp.services.trading.broker import BrokerRejected, SimulatedBroker
 from investapp.services.trading.checkpoint import Price
 from investapp.services.trading.engine import ApprovalError, TradingEngine
@@ -63,7 +63,7 @@ def eng(monkeypatch, tmp_path, market):
     monkeypatch.setattr(engine, "Market", lambda repo: market)
     e = TradingEngine(repo)
     controls.set_password(PASSWORD, None)
-    e.open_simulation(5000, False, None)
+    practice.create(e, "Mine and yours", "", 5000, False, "both", None)
     controls.change(LIMITS, PASSWORD)
     return e
 
@@ -73,7 +73,7 @@ def _ask(e, request_id="r1", symbol="AAA.DE", side="buy", **size):
 
 
 def _account(e):
-    return e._broker.account(e.controls().account_id)
+    return e._broker.account(e.controls().accounts[0])
 
 
 def _waiting(e):
@@ -90,7 +90,7 @@ def test_automatic_buy_then_sale_lands_in_account_and_log(eng):
     assert _ask(eng, "r2", side="sell", percent_of_position=100)["status"] == "waiting"  # reversal within a day
     state = eng.state()
     assert [e["kind"] for e in state["log"]].count("filled") == 1
-    assert state["account"]["tied_up"] == pytest.approx(200 * 1.0005 + 1)
+    assert state["accounts"][0]["tied_up"] == pytest.approx(200 * 1.0005 + 1)
 
 
 def test_level_two_waits_for_the_user_and_rechecks_on_approval(eng, market):
@@ -111,7 +111,7 @@ def test_level_two_waits_for_the_user_and_rechecks_on_approval(eng, market):
     with pytest.raises(ApprovalError, match="no longer waiting"):
         eng.approve(order["order_id"], again["fingerprint"])
     assert _account(eng).positions == {"AAA.DE": 20.0}
-    assert eng.state()["account"]["tied_up"] == 0  # the user's own purchase, not the budget's
+    assert eng.state()["accounts"][0]["tied_up"] == 0  # the user's own purchase, not the budget's
 
 
 def test_a_lock_added_after_the_request_stops_the_approval(eng):
@@ -165,7 +165,7 @@ def test_simultaneous_orders_cannot_break_the_limits_together(eng):
     [t.join() for t in threads]
     assert len(results) == 8
     assert sum(r["status"] == "filled" for r in results) <= 2  # 600 a day
-    book = eng._read()[2]
+    book = eng._read(eng.controls().accounts[0])[2]
     assert book.day_value <= 600 and book.tied_up <= 1000
     with get_connection() as conn:
         assert len(ledger.read(conn)) > 0  # the chain survived the competition
@@ -228,7 +228,7 @@ def test_crash_after_the_broker_filled_is_recorded_once(eng, monkeypatch):
     eng.check_now()
     assert _ask(eng)["status"] == "filled"
     assert _account(eng).positions == {"AAA.DE": 20.0}
-    assert eng._read()[2].day_trades == 1
+    assert eng._read(eng.controls().accounts[0])[2].day_trades == 1
 
 
 def test_crash_before_the_broker_got_it_is_never_sent_again(eng, monkeypatch):
@@ -269,7 +269,7 @@ def test_rejected_order_does_not_count(eng, monkeypatch):
 
     monkeypatch.setattr(SimulatedBroker, "place", reject)
     assert _ask(eng)["status"] == "failed"
-    assert eng._read()[2].day_trades == 0
+    assert eng._read(eng.controls().accounts[0])[2].day_trades == 0
 
 
 def test_settings_changed_during_the_price_lookup_are_respected(eng, market):
@@ -314,8 +314,8 @@ def test_loss_cap_pauses_cancels_and_sells_nothing(eng, market):
     assert [o["status"] for o in eng.state()["orders"]] == ["cancelled", "filled"]
     assert _ask(eng, "r3", "CCC.DE")["code"] == "paused"
     with pytest.raises(controls.PasswordNeeded):
-        controls.change({"paused": False}, None, eng.result_now())
-    controls.change({"paused": False}, PASSWORD, eng.result_now())
+        controls.change({"paused": False}, None, eng.results_now())
+    controls.change({"paused": False}, PASSWORD, eng.results_now())
     eng.check_now()
     assert not eng.controls().paused  # the same loss does not count twice
     market.prices["AAA.DE"] = 4.5
@@ -337,7 +337,7 @@ def test_missing_price_of_a_holding_stops_automation_but_does_not_pause(eng, mar
     assert r["status"] == "waiting" and r["code"] == "result_unknown"
     eng.check_now()
     assert not eng.controls().paused
-    assert eng.result_now() is None
+    assert list(eng.results_now().values()) == [None]
 
 
 # ── Only the user can loosen ──────────────────────────────────────────
@@ -374,7 +374,7 @@ def test_automatic_levels_need_every_limit(eng):
     for key in ("budget", "max_trade", "max_asset", "max_day_value", "max_day_trades", "max_day_loss", "max_total_loss"):
         with pytest.raises(controls.ControlError):
             controls.change({"level": 5, key: 0}, PASSWORD)
-    for bad in ({"budget": -1}, {"budget": float("nan")}, {"budget": float("inf")}, {"level": 9}, {"account_id": "x"},
+    for bad in ({"budget": -1}, {"budget": float("nan")}, {"budget": float("inf")}, {"level": 9}, {"accounts": ["x"]},
                 {"loss_from": -1e9}, {"locks": [{"kind": "type", "key": "gold"}]}):
         with pytest.raises(controls.ControlError):
             controls.change(bad, PASSWORD)
@@ -409,27 +409,6 @@ def test_a_restored_backup_without_password_loses_automation(eng, tmp_path):
         own.execute("DELETE FROM trading_secret")
     controls.set_password("someone else", None)
     assert eng.controls().level == 3
-
-
-def test_new_account_needs_the_password_and_starts_clean(eng):
-    _ask(eng)
-    with pytest.raises(controls.PasswordNeeded):
-        eng.open_simulation(100, False, None)
-    eng.open_simulation(100, False, PASSWORD)
-    assert _account(eng).cash == 100 and eng.state()["account"]["tied_up"] == 0
-    assert eng.controls().budget == 1000
-
-
-def test_simulation_copies_holdings_without_touching_them(eng):
-    repo = AppRepository()
-    entry = repo.add_to_watchlist("default", "OWN", "Own Fund", "own", 10.0, "EUR")
-    repo.save_holding_metadata(entry.entry_id, 7, asset_type="fund")
-    before = repo.get_all_holding_metadata("default")
-    eng.open_simulation(1000, True, PASSWORD)
-    assert _account(eng).positions == {"OWN": 7.0}
-    _ask(eng)
-    assert repo.get_all_holding_metadata("default") == before
-    assert _ask(eng, "r9", "OWN", "sell", quantity=1)["code"] == "unknown_asset"
 
 
 # ── The log ───────────────────────────────────────────────────────────
@@ -471,11 +450,9 @@ def test_command_line_reset_keeps_locks(eng):
     assert (c.level, c.paused, len(c.locks), c.budget) == (2, True, 1, 1000)
 
 
-def test_changing_the_base_currency_does_not_move_the_limits(eng):
-    assert eng.controls().currency == "EUR"
-    # Nothing in the request path reads the profile: the account's currency was fixed at set-up.
-    source = Path(engine.__file__).read_text(encoding="utf-8")
-    assert source.count("base_currency") == 1 and "base_currency" in source.split("def open_simulation")[1]
+def test_nothing_in_the_request_path_reads_the_base_currency():
+    # The account's currency was fixed when it was opened, so a new base currency cannot move the limits.
+    assert "base_currency" not in Path(engine.__file__).read_text(encoding="utf-8")
 
 
 # ── What the AI can reach ─────────────────────────────────────────────
@@ -483,7 +460,7 @@ def test_changing_the_base_currency_does_not_move_the_limits(eng):
 def test_agent_trades_without_leaking_amounts(eng):
     r = agent.request_trade("a1", "AAA.DE", "buy", "Good\u202e <b>news</b>\n", percent_of_budget=20)
     assert r["status"] == "filled"
-    assert set(r) == {"order_id", "status", "code", "message", "symbol", "side", "created_at"}
+    assert set(r) == {"order_id", "status", "code", "message", "symbol", "side", "created_at", "portfolio"}
     assert not any(ch.isdigit() for ch in r["message"])
     assert agent.trade_status(r["order_id"]) == r and agent.trade_status("nope") is None
     assert agent.trading_status() == {"level": 5, "ready": True, "paused": False, "account": "simulated"}
@@ -503,7 +480,8 @@ def test_agent_refuses_odd_sizes(eng, size):
 def test_agent_offers_no_way_to_loosen():
     public = {n for n, v in vars(agent).items() if callable(v) and getattr(v, "__module__", "") == agent.__name__}
     assert public == set(agent.__all__) == {
-        "automation_level", "pause_trading", "request_trade", "trade_status", "trading_status"}
+        "automation_level", "pause_trading", "portfolio_overview", "portfolios", "request_trade", "trade_status",
+        "trading_status"}
 
 
 def _imports(path: Path) -> set[str]:
@@ -529,7 +507,7 @@ def test_only_the_trading_page_and_the_command_line_reach_the_user_only_part():
         assert all(n == package or n.startswith(f"{package}.agent") for n in used), rel
         assert "routers.trading" not in text and "/api/trading" not in text, rel
         if rel not in ("storage.py", "services/db_backup.py"):
-            for table in ("trading_log", "trading_orders", "trading_secret", "sim_accounts", "sim_positions"):
+            for table in ("trading_log", "trading_orders", "trading_secret", "sim_accounts", "sim_positions", "practice_portfolios"):
                 assert table not in text, f"{rel} touches {table}"
     assert "set_password" not in (root / "app.py").read_text() and "controls" not in (root / "app.py").read_text()
 
@@ -555,7 +533,7 @@ def test_endpoints(eng):
     assert client.post("/api/trading/controls", json={"changes": {"paused": False}}).status_code == 403
     r = client.post("/api/trading/controls", json={"changes": {"paused": False}, "password": PASSWORD})
     assert r.json()["controls"]["paused"] is False
-    assert client.post("/api/trading/controls", json={"changes": {"account_id": "x"}, "password": PASSWORD}).status_code == 422
+    assert client.post("/api/trading/controls", json={"changes": {"accounts": ["x"]}, "password": PASSWORD}).status_code == 422
     controls.change({"level": 2}, None)
     eng.request("w1", "BBB.DE", "buy", "<script>", {"amount": 100})
     order = client.get("/api/trading/state").json()["waiting"][0]

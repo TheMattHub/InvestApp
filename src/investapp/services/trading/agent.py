@@ -7,10 +7,12 @@ contain amounts, because a cloud AI may read them.
 
 from typing import Any
 
+from investapp.services.trading import practice
 from investapp.services.trading.engine import TradingEngine
 from investapp.services.trading.ledger import LedgerBroken
 
-__all__ = ["automation_level", "pause_trading", "request_trade", "trade_status", "trading_status"]
+__all__ = ["automation_level", "pause_trading", "portfolio_overview", "portfolios", "request_trade", "trade_status",
+           "trading_status"]
 
 
 def request_trade(
@@ -23,17 +25,19 @@ def request_trade(
     quantity: float | None = None,
     percent_of_position: float | None = None,
     percent_of_budget: float | None = None,
+    percent_of_cash: float | None = None,
+    portfolio: str | None = None,
 ) -> dict[str, Any]:
-    """Ask for a trade. Give exactly one size; `amount` is in the trading account's currency.
+    """Ask for a trade. Give exactly one size; `amount` is in the portfolio's currency.
 
-    `symbol` is one exact catalog symbol. Repeating a request_id returns the first answer instead of
+    `portfolio` is an id from `portfolios()`; it may be left out when there is only one. `symbol` is one exact catalog symbol. Repeating a request_id returns the first answer instead of
     trading twice. Returns {order_id, status, code, message}; status is refused, waiting (for the
     user), filled, failed or sending.
     """
     sizes = {"amount": amount, "quantity": quantity, "percent_of_position": percent_of_position,
-             "percent_of_budget": percent_of_budget}
+             "percent_of_budget": percent_of_budget, "percent_of_cash": percent_of_cash}
     given = {k: v for k, v in sizes.items() if v is not None}
-    return TradingEngine().request(request_id, symbol, side, reason, given)
+    return TradingEngine().request(request_id, symbol, side, reason, given, portfolio)
 
 
 def trade_status(order_id: str) -> dict[str, Any] | None:
@@ -59,8 +63,25 @@ def trading_status() -> dict[str, Any]:
         c = TradingEngine().controls()
     except (LedgerBroken, ValueError):
         return {"level": 1, "ready": False, "paused": True, "account": "none"}
-    return {"level": c.level, "ready": bool(c.account_id) and not c.paused and c.level >= 2,
-            "paused": c.paused, "account": "simulated" if c.account_id else "none"}
+    return {"level": c.level, "ready": bool(c.accounts) and not c.paused and c.level >= 2,
+            "paused": c.paused, "account": "simulated" if c.accounts else "none"}
+
+
+def portfolios() -> list[dict[str, str]]:
+    """The portfolios the user lets the assistant trade in: id, name, goal, and who runs it."""
+    try:
+        return practice.names_for_ai(TradingEngine().controls().accounts)
+    except (LedgerBroken, ValueError):
+        return []
+
+
+def portfolio_overview(portfolio: str) -> dict[str, Any] | None:
+    """What one of those portfolios holds and how it does, in percentages only. The weights of a copy
+    of the user's real holdings are personal: check `copy_of_real_holdings` before sending them on."""
+    try:
+        return practice.for_ai(TradingEngine(), portfolio)
+    except (LedgerBroken, ValueError):
+        return None
 
 
 def pause_trading(reason: str) -> None:
