@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**655 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**675 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -25,6 +25,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
+- `services/etf_holdings.py` — `EtfHoldingsService.refresh({isin: name}, max_age)`: full share lists of held ETFs from iShares, Vanguard and Invesco (undocumented website files; a failure keeps the old list and stores the reason). `services/company_exposure.py` — `CompanyExposureService.build()`: each company's weight through ETFs plus direct shares, and ETF overlap (complete lists only); Yahoo's top 10 stands in for a missing list. Lines join on ISIN, cleaned name, or ticker + first word + US/non-US listing
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
 - `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
@@ -72,6 +73,7 @@ TIERS (cost partition)
 - `bulk_set_catalog_tier({symbol: tier})`, `reset_catalog_all_tiers()`
 - FX: `upsert_fx_rates({pair: rate})`, `get_fx_rates(pairs) → {pair: (rate, fetched_at)}`
 - Fundamentals: `upsert_fundamentals(snapshot)`, `get_fundamentals(symbols)`, `get_fundamentals_by_sector(sector)`, `get_stale_fundamentals_symbols(symbols, max_age_days)`
+- ETF lists: `save_etf_holdings(EtfHoldings)`, `save_etf_holdings_error(isin, issuer, error)`, `get_etf_holdings(isins)`
 - AI decisions: `insert_ai_decision(row)`, `latest_decisions(symbols, source)`, `list_ai_decision_outcomes(unsettled_only)`, `settle_ai_decision(id, excess, note) → bool` (False when already settled; the only update on the log)
 - Deep dives: `insert_deep_dive(...)`, `latest_deep_dive(symbol, status=None)`, `list_decision_ratings(symbol, source)` (newest first)
 - AI usage: `insert_ai_usage(row)`, `sum_ai_cost(since_iso, tier=None)`, `ai_cost_by_job_type(since_iso)`
@@ -94,6 +96,7 @@ TIERS (cost partition)
 | `refresh_warm_tier` | daily 04:00 |
 | `refresh_cold_tier` | Sunday 03:00 |
 | `refresh_fundamentals` | Sunday 07:30 |
+| `refresh_etf_holdings` | Sunday 07:50 (held ETFs only; off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`) |
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
 | `settle_ai_views` | daily 01:30, and at start-up |
@@ -107,7 +110,7 @@ TIERS (cost partition)
 
 ### Scripts (`scripts/`)
 
-- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `SX5E.L`, `EXW1.DE`, `CS51.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `LCJG.L`, `MEUD.PA`, `XESC.DE`)
+- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `SX5E.L`, `EXW1.DE`, `CS51.DE`, `SXRT.DE`, `XESC.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `MEUD.PA`)
 - `scrape_wikipedia_indices.py` — `fetch_all_indices()` collects all wikitables, selects via `_select_constituents_table` + `_col_idx`. Covers FTSE_MIB / FTSE_100 / DAX / CAC_40 / AEX / IBEX_35 / SMI / STOXX_50 / NIKKEI_225 / HANG_SENG / OMX_30 / BEL_20.
 - `scrape_sec_edgar.py` — `fetch_all()` from SEC company_tickers.json
 - `verify_catalog_batch.py` — `verify_batch(repo, batch_size, cooldown_days, _provider=None)` (provider injection for tests)
@@ -187,11 +190,12 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `GET /api/portfolio/history?horizon=` (`1m|3m|6m|1a|3a|5a|ytd|max`, default `1a`) → `{base_currency, points:[{date,value}], missing_symbols}`: today's holdings priced on each past day at today's FX; not a replay of past trades
 - `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
 - `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
-- `GET /api/ai/scorecard` → `{sources:[{source, pending, scored, hits, no_direction, unscored, assets, hit_rate, avg_excess_return}], next_due}`; needs no AI provider
+- `GET /api/ai/scorecard` → `{sources:[{source, pending, scored, hits, no_direction, unscored, assets, hit_rate, hit_rate_low, hit_rate_high, independent, avg_excess_return}], next_due}`; needs no AI provider
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
 - `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: segment_analysis|assessment|weekly_ai_analysis|null, done, total, report, result, detail}` (running job, else the last outcome of any kind); `/segments/estimate` returns `{configured: false, detail}` when AI is not set up
 - `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
 - `POST /api/ai/deep-dive/estimate|run` ({symbol, thorough}; run 409 when busy), `GET /api/ai/deep-dive/{symbol}/latest` → `{deep_dive}`, `GET /api/ai/deep-dive/suggestions`; in `/jobs/current` the kind is `deep_dive` and `subject` is the symbol
+- `GET /api/portfolio/look-through` → `{companies (top 20), company_count, seen_pct, funds:[{symbol, portfolio_pct, listed_pct, companies, source: issuer|top_holdings|null, as_of, note}], overlaps:[{a, b, overlap_pct}], can_refresh}` (percentages only); `POST .../refresh` downloads lists older than a day (409 when running)
 - `GET /api/ai/caps` → `{current, outer, pending, history}`; `POST /api/ai/caps/{id}/approve|reject` (404/409); `PUT /api/ai/caps/outer` ({key: fraction in (0,1]}, 422); `current` also holds label overrides `region:<label>` / `sector:<label>` (catalog tags, same bounds as the dimension; proposed only by the assessment); `DELETE /api/ai/caps/override/{key}` writes a removal sentinel (0), 404 when none
 - `GET /api/config` masks secrets (API keys, passwords, tokens) as `"__set__"`; saving `"__set__"` keeps the stored value
 - `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.
@@ -263,7 +267,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - **Daily bar dates**: `YahooQuoteProvider.fetch_historical_prices` labels every daily bar with its date in the exchange's time zone (`exchangeTimezoneName`), not UTC, for all callers (bars opening before midnight UTC, e.g. London-time FX, ASX). Rows stored before 2026-10-29 keep their UTC dates. Intraday (1d/5d) is unaffected.
 - **Sizing base**: `sizing.suggest` weighs against P = holdings value + deployable (lump sum + monthly budget); the assessment's `target_pct`, its caps clamp and its amounts use holdings value only (the weights sent are % of holdings).
 - **AI-view freshness**: cards show a blend younger than 30 days (`views.MAX_AGE`); `record_blend` and the look-through compare against the symbol's latest row for that source and write a new row when the key differs or that row is older than 7 days (`blend.REINSERT_AFTER`).
-- **Scorecard** (`analysis/scorecard.py`): `horizon_days` are trading days (252 = 365 calendar days). A view settles once its horizon day is over: asset total return converted into the benchmark's currency (`FxService.rate_on` at both dates) minus the stored benchmark's. Both ends come from freshly fetched dividend- and split-adjusted closes (`fetch_historical_prices(adjusted=True)`, never stored), not from `price_at_decision`, which predates later splits. Close on the day or up to 10 days before. Missing data is retried nightly for 30 days past the horizon, then the row is closed with `settlement_note` (`no_price`, `no_benchmark_price`, `no_fx_rate`; at once: `no_horizon`, `is_benchmark`) and no `excess_return`. An outage never closes a row; three in a row stop the run's fetches. `excess_return` is stored unsigned by direction; the summary signs it. Hold-range convictions (|c| < 0.15) take no side and stay out of the hit rate.
+- **Scorecard** (`analysis/scorecard.py`): `horizon_days` are trading days (252 = 365 calendar days). A view settles once its horizon day is over: asset total return converted into the benchmark's currency (`FxService.rate_on` at both dates) minus the stored benchmark's. Both ends come from freshly fetched dividend- and split-adjusted closes (`fetch_historical_prices(adjusted=True)`, never stored), not from `price_at_decision`, which predates later splits. Close on the day or up to 10 days before. Missing data is retried nightly for 30 days past the horizon, then the row is closed with `settlement_note` (`no_price`, `no_benchmark_price`, `no_fx_rate`; at once: `no_horizon`, `is_benchmark`) and no `excess_return`. An outage never closes a row; three in a row stop the run's fetches. `excess_return` is stored unsigned by direction; the summary signs it. Hold-range convictions (|c| < 0.15) take no side and stay out of the hit rate. `hit_rate_low/_high` is a 95% Wilson range over `independent` views: overlapping views on one asset count as one, weighted by Kish's effective sample size.
 - **UI**: System page "AI scorecard" card; Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.
 - Missing SDK with a key set -> `AiNotConfigured("Install the AI extra: pip install -e .[ai]")`.
 

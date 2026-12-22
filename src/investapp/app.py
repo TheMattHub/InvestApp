@@ -27,8 +27,8 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
+from investapp.services import company_exposure, portfolio_assessment
 from investapp.services import portfolio as portfolio_service
-from investapp.services import portfolio_assessment
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.analysis import scorecard
 from investapp.services.db_backup import create_backup
@@ -46,6 +46,7 @@ _CATCH_UP_JOBS = (
     "refresh_cold_tier",
     "build_catalog",
     "refresh_fundamentals",
+    "refresh_etf_holdings",
     "weekly_ai_analysis",
     "monthly_portfolio_assessment",
 )
@@ -158,6 +159,17 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
             hour=7,
             minute=30,
             id="refresh_fundamentals",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
+        scheduler.add_job(
+            lambda: company_exposure.refresh_held_funds(),
+            trigger="cron",
+            day_of_week="sun",
+            hour=7,
+            minute=50,
+            id="refresh_etf_holdings",
             max_instances=1,
             coalesce=True,
             replace_existing=True,

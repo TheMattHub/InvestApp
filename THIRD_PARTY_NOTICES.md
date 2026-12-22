@@ -269,6 +269,18 @@ The MIT License (MIT) (for the icons listed above)
 
 Copyright (c) 2013-present Cole Bemis
 
+
+## ucits-etf-issuer-holdings
+
+The issuer request formats, Vanguard queries and field paths in
+`src/investapp/services/etf_holdings.py` are adapted from
+https://github.com/DylanMerigaud/ucits-etf-issuer-holdings, and the recorded issuer answers in
+`tests/fixtures/etf_holdings/` are copied from it. Used under the MIT License.
+
+MIT License
+
+Copyright (c) 2026 Dylan Merigaud
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

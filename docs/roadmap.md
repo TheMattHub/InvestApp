@@ -3,7 +3,7 @@
 InvestApp grows in three capability tiers. Each tier builds on the one below and can be
 used on its own.
 
-Last reviewed: 22 December 2026 (code at 2d51272, sources online). See [Source review](#source-review-22-december-2026).
+Last reviewed: 22 December 2026 (sources online). See [Source review](#source-review-22-december-2026) and [Open-source review](open-source-review.md).
 
 | Tier | What it adds | Status |
 |---|---|---|
@@ -15,13 +15,19 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
 
 ## Next, in order
 
-1. **Scorecard** (Phase C, part 1). Done ([pull request 1](https://github.com/TheMattHub/InvestApp/pull/1)). Tier 3 depends on its results.
-2. **Use from the phone alone** (U3). Login, home-screen install, Docker and backups are done ([pull request 3](https://github.com/TheMattHub/InvestApp/pull/3)); hosting waits for the owner's choice. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused.
-3. **Upkeep.** Small items from the source review:
-   - Run the weekly AI batch once against the real API and check how many replies are cut off or unreadable. The DEVLOG lists it as untried, and persona replies are limited to 600 tokens, which also has to cover the model's thinking.
+Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback and the parts of phone-only use that need no host.
+
+1. **Upkeep.** Small checks before building more on top:
+   - Run the weekly AI batch and one deep dive against the real API. Check the actual cost, and how many replies are cut off or unreadable. Persona replies are limited to 600 tokens, which also has to cover the model's thinking.
    - Add Claude Opus 5.6 and Sonnet 5.6 to the price table in `services/ai_budget.py`, then compare them with the 5.5 defaults. Prices are the same. Until they are listed, their usage is booked at the highest known price.
-   - Done ([pull request 4](https://github.com/TheMattHub/InvestApp/pull/4)): the app says when Yahoo refuses quotes or fundamentals, and takes prices from the chart endpoint meanwhile.
-4. **Deep dive** (Phase C, part 2). Done ([pull request 5](https://github.com/TheMattHub/InvestApp/pull/5)), as a small debate inside InvestApp. The first real run still has to show its actual cost and quality.
+2. **Improvements from other open-source projects** (proposed order; details, sources and licences in the [open-source review](open-source-review.md)):
+   - Full ETF holdings, for the true weight of each company and the overlap between ETFs.
+   - A range around each hit rate on the scorecard, so a lucky streak is not read as skill.
+   - Checks on earnings quality, and on how much growth the price already assumes.
+   - Alerts when a condition that would change the deep dive's verdict is met.
+   - Splitting new money towards the parts of the portfolio below target.
+   - A record of buys, sells and dividends, for true returns over time. Tier 3 needs it too.
+3. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
 
 5. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 
@@ -71,9 +77,9 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 Designed after tier 2 has a track record on its scorecard.
 
-- Broker interface: paper broker first (on top of virtual portfolios), then Interactive Brokers via `ib_async` 3.x (needs TWS or IB Gateway 10.51 or later).
+- Broker interface: paper broker first (on top of virtual portfolios), then Interactive Brokers via `ib_async` 3.x (needs TWS or IB Gateway 10.51 or later). First compare it with [Interactive Brokers' own AI connection](open-source-review.md#for-tier-3-trading), where the client approves each order.
 - Cash balance managed in the app, synced from the broker; sizing switches to it.
-- Policy engine between agents and broker: order, position, daily-loss and turnover limits, allowed universe, kill switch, live trading off by default, every decision logged. Ideas to borrow from ai-hedge-fund's paper mode: a tamper-evident (hash-chained) ledger, ticks that are safe to repeat, and a halt on any failure.
+- Policy engine between agents and broker: order, position, daily-loss and turnover limits, allowed universe, kill switch, live trading off by default, every decision logged. Ideas to borrow from ai-hedge-fund's paper mode: a tamper-evident (hash-chained) ledger, ticks that are safe to repeat, and a halt on any failure. The rules can start from guardrail-trader (MIT); see the [open-source review](open-source-review.md#for-tier-3-trading).
 - Staged autonomy: suggest → approve each order → automatic on paper → automatic with a small real budget, with promotion based on the scorecard.
 - Agents that see the real portfolio use a local model when available; otherwise the percentages-only rule. Tier 3 gets its own share of the AI budget.
 
@@ -89,7 +95,7 @@ Designed after tier 2 has a track record on its scorecard.
 
 | Source | What changed | Decision |
 |---|---|---|
-| [TradingAgents](https://github.com/TauricResearch/TradingAgents) (Apache-2.0) | [1.0.0 on 24 November](https://raw.githubusercontent.com/TauricResearch/TradingAgents/main/CHANGELOG.md) replaced the Python library with a TypeScript terminal program; latest is 1.0.3 (13 December). [Filings, statements and news need a Tauric key](https://github.com/TauricResearch/TradingAgents#models). The last Python release found is [0.7.1](https://github.com/TauricResearch/TradingAgents/releases) (27 October) | **Change:** drop it as a dependency (working choice; owner to confirm). Consider its scoring rule: enter at the first close after the decision |
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents) (Apache-2.0) | [1.0.0 on 24 November](https://raw.githubusercontent.com/TauricResearch/TradingAgents/main/CHANGELOG.md) replaced the Python library with a TypeScript terminal program; latest is 1.0.3 (13 December). [Filings, statements and news need a Tauric key](https://github.com/TauricResearch/TradingAgents#models). The last Python release found is [0.7.1](https://github.com/TauricResearch/TradingAgents/releases) (27 October) | **Change:** dropped as a dependency; InvestApp has its own deep dive. Consider its scoring rule: enter at the first close after the decision |
 | [ai-hedge-fund](https://github.com/virattt/ai-hedge-fund) (MIT) | Version 2.7.2 has a [paper-trading mode with a hash-chained ledger and kill switch](https://github.com/virattt/ai-hedge-fund/blob/main/ROADMAP.md). A live broker is still planned | **Keep** as a source of ideas, now also for tier 3 |
 | [ib_async](https://ib-api-reloaded.github.io/ib_async/changelog.html) (BSD-2) | 3.0.0 (2 December) and 3.1.0 (7 December) break older code: decimal prices, no fundamentals, TWS or IB Gateway 10.51+ | **Keep** for tier 3; plan on `>=3.1,<4` |
 | Yahoo Finance (unofficial) | Other projects report "Invalid Crumb" refusals on company data: [one in October](https://github.com/leonarduk/allotmint/issues/9323), and [about 30% of tickers in a December run](https://github.com/wfcnub/stockhub/issues/73). In our own check from a cloud server, the crumb request itself got a 429. InvestApp reports refusals and falls back to the chart endpoint for prices; fundamentals have no fallback. [yfinance 1.9.0](https://pypi.org/project/yfinance/) (17 December) is actively maintained and useful as an early warning | **Keep**, with visible failure counts. It remains the largest single dependency |
@@ -108,7 +114,6 @@ Designed after tier 2 has a track record on its scorecard.
 | [Financial Modeling Prep](https://site.financialmodelingprep.com/api/pricing-md) | ETF holdings and full market coverage only on the $139-a-month plan | **Skip**; EODHD costs less for this use |
 | justETF scrapers, such as [justetf-scraping](https://www.github.com/druzsan/justetf-scraping) | Broad UCITS ETF data | **Skip.** [justETF's terms](https://justETF.com/documents/justETF_general_terms_and_conditions.pdf) (clause 3.1) rule out programs for automated price lookups. Links stay links |
 | [etf-scraper](https://pypi.org/project/etf-scraper/) (MIT) | ETF holdings from four issuers. Last release March 2025, no mention of UCITS funds | **Skip** |
-| [openInvest](https://github.com/longsizhuo/openInvest) (MIT) | A small AI investment committee that publishes its failures, including a 42% hit rate on 56 directional calls | **Borrow ideas** for the scorecard, not code |
 
 ### What the research says about grading AI views
 

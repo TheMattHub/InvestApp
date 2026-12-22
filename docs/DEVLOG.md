@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 655 tests. Every page has the redesigned look (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 675 tests. Every page has the redesigned look (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -77,6 +77,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   price chart.
 - Checked in Chromium at 360, 390, 430, 820, 1024, 1440 and 1920 px, light and dark, every page and dialog, with invented
   data. AI reports were checked with made-up replies, news with made-up headlines. Not checked: Safari, a real phone.
+
+### 2026-12-22 (scorecard range)
+
+- The hit rate now carries a 95% Wilson range, computed over independent views rather than logged ones: overlapping views on one asset count as one. The idea is from [ai-stock-analysis](https://github.com/KelvinYou/ai-stock-analysis) (MIT); no code was copied. It counts three years of weekly one-year views as 1.9 independent ones rather than 3, so the count here uses non-overlapping windows and Kish's formula.
 
 ### 2026-12-22
 - U3, host-independent part ([plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)), bugs U3-1 to U3-6 above.
@@ -170,3 +174,19 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.
 - Not tried with a real AI provider; tests use a fake one.
 - Fixed: the card buttons "Watch", "+ Portfolio" and "Load prices" did nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cut the handler off. Arguments are now escaped (`tojson|forceescape`, `_esc(JSON.stringify(v))`).
+
+### 2026-12-22 (companies inside ETFs)
+- Built `services/etf_holdings.py` (full share lists from iShares, Vanguard and Invesco), `services/company_exposure.py` (true company weights and ETF overlap), a weekly job for held ETFs, `GET /api/portfolio/look-through` and a Portfolio card. New table `etf_holdings`.
+- Not run against the live sites: the build environment blocks them. Tests use answers recorded on 2026-11-02 by the source project, ucits-etf-issuer-holdings (MIT).
+- Ruling: Xtrackers, Amundi and SPDR are left out for now. Amundi can publish a swap fund's collateral instead of its index, and only one of these issuers' funds that is not swap-based has an ISIN in the catalogue.
+- Known limit: 35 of the 75 UCITS ETFs in the catalogue can be read today. Six got their ISIN on 2026-12-22, each confirmed on BlackRock's or justETF's page for the fund and by looking the ISIN up on Yahoo. The wrong ISINs of `IMEU.L` and `EXW1.DE` were corrected too, and `DGTL.L` was renamed to its real name, Digitalisation. Six invalid ISINs in `etfs_us.csv` (SCHD, VYM, QUAL, MTUM, USMV, XLF) were replaced and confirmed on Yahoo; a test now checks every check digit.
+- E-1: names in `etfs_ucits.csv` that belonged to another fund than the ticker. See the next entry.
+- The AI look-through analyst still uses Yahoo's top 10.
+
+### 2026-12-22 (ETF names, E-1)
+- 18 entries of `etfs_ucits.csv` had the ticker of one fund and the name of another, so they showed the other fund's prices. The ticker was kept, and the name, regions, sectors, risk, themes, ISIN, fee and currency were replaced. Names and tickers were confirmed on justETF, or Trackinsight for `GOVI.L`, and on Yahoo.
+- Also corrected: the ISINs of `VAGS.L` and `XDWD.L`, and the index tags of `LCJG.L` (a Japan fund, not STOXX 600) and `XESC.DE` (EURO STOXX 50, not STOXX 600). A database filled earlier keeps the two old index tags.
+- Decided by the project coordinator while the owner was away, not by the owner: correct names rather than tickers, so holdings stay with their prices.
+- Risk levels and themes are judgement calls, made like those of similar funds in the file.
+- Left unchanged: `XEMC.DE`, because sources disagree on its name (Yahoo: MSCI Emerging Markets Climate Transition; justETF: Emerging Markets Equity Enhanced Active). Its ISIN is another fund's.
+- Left unchanged, no Yahoo data for the ticker: `WAT.DE`, `IUSI.L`, `IUSQ.L`, `IUSM.L`, `EIMD.L`, `SUNL.L`, `IEAG.L`, `EMD.L`, `SX5E.L`, `AGGH.L`, `LCWD.L`, `LYFAS.PA`, `VHYD.AS`, `CS51.DE`, `SADV.L`, `UEQT.DE`.

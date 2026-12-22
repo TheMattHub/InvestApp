@@ -1,3 +1,6 @@
+from datetime import timedelta
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from investapp.models import (
@@ -8,6 +11,7 @@ from investapp.models import (
     PortfolioValueHistory,
 )
 from investapp.routers.prices import daily_history
+from investapp.services import company_exposure
 from investapp.services.isin_lookup import IsinLookupService
 from investapp.services.portfolio import PortfolioService, record_entry_fx
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
@@ -47,6 +51,23 @@ def portfolio_allocation(
     repo: AppRepository = Depends(get_repository),
 ) -> AllocationBreakdown:
     return portfolio_service.get_allocation_breakdown(profile_id, repo)
+
+
+@router.get("/look-through")
+def portfolio_look_through(
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> dict[str, Any]:
+    return company_exposure.CompanyExposureService(repo, portfolio_service).build(profile_id)
+
+
+@router.post("/look-through/refresh")
+def refresh_look_through(repo: AppRepository = Depends(get_repository)) -> dict[str, int]:
+    """Download the held ETFs' company lists now, except those less than a day old."""
+    counts = company_exposure.refresh_held_funds(repo, max_age=timedelta(days=1))
+    if counts is None:
+        raise HTTPException(status_code=409, detail="An update is already running.")
+    return counts
 
 
 @router.get("/isin/{isin}", response_model=IsinLookupResult)

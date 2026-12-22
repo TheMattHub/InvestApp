@@ -50,6 +50,9 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
 - **Works on a phone.** Below tablet width the sidebar becomes a bottom tab bar
   (Dashboard, Portfolio, Markets, Watchlist, More); pages fit the screen, and charts and
   forms open full-screen.
+- **Look inside your ETFs.** See each company's true weight across your ETFs and your own
+  shares, and how much your ETFs overlap. Full lists come from iShares, Vanguard and Invesco;
+  for other ETFs only the largest holdings are known.
 - **Multi-currency portfolio.** Holdings are converted to your profile's base currency;
   cost basis uses the exchange rate of the purchase date, so P&L includes currency moves.
 - **Optional AI analysis** (bring your own Anthropic key, or a local model). See

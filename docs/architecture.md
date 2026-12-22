@@ -71,7 +71,7 @@ Installed with the `ai` extra; the app runs unchanged without it.
 - `services/ai_budget.py` reserves the worst-case cost before every call against a monthly cap and settles real usage after.
 - `services/ai_payload.py` builds prompts from allow-listed fields only; `services/ai_privacy.py` blocks any cloud prompt that contains the user's amounts.
 - `services/analysis/` holds the stock analysts, the ETF look-through, the 5-step blend and the segment runner; every view goes to an append-only decision log.
-- `services/analysis/scorecard.py` settles each logged view once at its horizon against its regional benchmark and reports hit rate and excess return per source.
+- `services/analysis/scorecard.py` settles each logged view once at its horizon against its regional benchmark and reports hit rate (with a 95% range that discounts repeated views on one asset) and excess return per source.
 - `services/analysis/deep_dive.py` runs a debate about one asset on request: a case for it, a case against it, then a decision. The cost of all three calls is reserved first, and finished debates go to the decision log.
 - `services/sizing.py` and `services/caps.py` turn ratings into amounts locally, within caps the AI may tighten but never loosen without approval.
 - `services/portfolio_assessment.py` runs the monthly whole-portfolio review.
@@ -92,7 +92,7 @@ One SQLite database (WAL mode), created on first run. Main groups of tables:
 
 - profile, watchlist and holdings (with purchase-date exchange rates)
 - asset catalog with full-text search, index memberships and cost tiers
-- price snapshots and history, FX rates, fundamentals snapshots
+- price snapshots and history, FX rates, fundamentals snapshots, company lists of held ETFs
 - recommendation runs, alert events and notification deliveries
 - AI usage, decision log, batches, cap changes and portfolio assessments (append-only where they record decisions)
 

@@ -271,6 +271,8 @@ p + .seg-row { margin-top: 14px; }
 .seg-row > div:nth-child(3), .seg-row > p { grid-column: 1 / -1; } .seg-row > p { margin-top: 4px; }
 .seg-size { font-size: 0.9rem; font-weight: 500; text-align: right; max-width: 260px; }
 .dd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 32px; margin: 18px 0 10px; }
+.lt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 24px 48px; }
+.lt-grid .mini-row > strong { font-size: 0.9rem; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dd-list ul { padding-left: 17px; font-size: 0.89rem; color: var(--muted); display: grid; gap: 4px; }
 .status-line:not(:empty) { margin-bottom: 12px; }
 
