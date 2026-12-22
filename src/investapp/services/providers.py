@@ -33,6 +33,7 @@ class QuoteSnapshot:
     price_change_percent: float | None
     price_currency: str
     source: str
+    quoted_at: float | None = None  # Unix time of the last trade, when the source tells
 
 
 class QuoteProvider(Protocol):
@@ -235,6 +236,7 @@ class YahooQuoteProvider:
                 price_change_percent=change_pct,
                 price_currency=currency,
                 source="yahoo",
+                quoted_at=meta.get("regularMarketTime"),
             )
         except (KeyError, IndexError, TypeError, ValueError):
             return None

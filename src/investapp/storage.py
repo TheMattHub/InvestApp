@@ -374,6 +374,64 @@ _SCHEMA_STATEMENTS: list[str] = [
         cost_usd REAL NOT NULL DEFAULT 0
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ai_deep_dives_symbol ON ai_deep_dives(symbol, deep_dive_id)",
+    # --- Automated trading (services/trading). The log refuses edits; see ledger.py. ---
+    """CREATE TABLE IF NOT EXISTS trading_log (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL
+    )""",
+    """CREATE TRIGGER IF NOT EXISTS trading_log_no_update BEFORE UPDATE ON trading_log
+        BEGIN SELECT RAISE(ABORT, 'the trading log cannot be edited'); END""",
+    """CREATE TRIGGER IF NOT EXISTS trading_log_no_delete BEFORE DELETE ON trading_log
+        BEGIN SELECT RAISE(ABORT, 'the trading log cannot be edited'); END""",
+    """CREATE TABLE IF NOT EXISTS trading_orders (
+        order_id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL UNIQUE,
+        fingerprint TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('refused', 'waiting', 'sending', 'filled',
+            'failed', 'declined', 'expired', 'cancelled')),
+        automatic INTEGER NOT NULL DEFAULT 0,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        code TEXT NOT NULL,
+        message TEXT NOT NULL,
+        review_json TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_trading_orders_status ON trading_orders(status, created_at)",
+    # scrypt hash of the trading password; left out of backups.
+    "CREATE TABLE IF NOT EXISTS trading_secret (id INTEGER PRIMARY KEY CHECK (id = 1), hash TEXT NOT NULL)",
+    # The simulated broker's own books, as a real broker would keep them.
+    """CREATE TABLE IF NOT EXISTS sim_accounts (
+        account_id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        cash REAL NOT NULL CHECK (cash >= 0)
+    )""",
+    """CREATE TABLE IF NOT EXISTS sim_positions (
+        account_id TEXT NOT NULL REFERENCES sim_accounts(account_id),
+        symbol TEXT NOT NULL,
+        quantity REAL NOT NULL CHECK (quantity >= 0),
+        PRIMARY KEY (account_id, symbol)
+    )""",
+    """CREATE TABLE IF NOT EXISTS sim_fills (
+        order_id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL REFERENCES sim_accounts(account_id),
+        filled_at TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL,
+        quantity REAL NOT NULL,
+        price REAL NOT NULL,
+        value REAL NOT NULL,
+        fee REAL NOT NULL
+    )""",
 ]
 
 
