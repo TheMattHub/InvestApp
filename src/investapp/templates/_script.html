@@ -979,6 +979,38 @@
     } catch (e) { _tradeError(e.message); }
   }
 
+  let _returnsGen = 0;
+  async function loadReturns() {
+    const box = document.getElementById('portfolio-returns');
+    const gen = ++_returnsGen;
+    let r;
+    try {
+      const resp = await fetch('/api/portfolio/returns');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      r = await resp.json();
+    } catch (e) { r = null; }
+    if (gen !== _returnsGen) return;
+    const why = { no_date: 'a trade has no date', no_price: 'a trade has no price', no_value: 'no price today', no_rate: 'no exchange rate' };
+    const out = r ? Object.entries(r.left_out) : [];
+    if (!r || (!r.since && !out.length)) { box.innerHTML = ''; return; }
+    const cur = _esc(r.base_currency);
+    const diff = r.benchmark_value != null ? r.value - r.benchmark_value : null;
+    const facts = !r.since ? [] : [
+      [r.per_year ? 'Your return per year' : 'Your return so far', r.return_pct != null ? _signed(r.return_pct, 1) + '%' : '–'],
+      ['World index, same money', r.benchmark_pct != null ? _signed(r.benchmark_pct, 1) + '%' : '–'],
+      ['Total gain', `${_signed(r.gain)} ${cur}`],
+      ['Dividends, last 12 months', `${_fmt(r.dividends_12m)} ${cur}`],
+    ];
+    const line = !r.since ? 'Complete the trades below to see your true return.'
+      : diff == null ? 'The comparison with a world index is not available right now.'
+      : `The same money in a world index ETF on the same days would be worth ${_fmt(Math.abs(diff))} ${cur} ${diff >= 0 ? 'less' : 'more'} today.`;
+    box.innerHTML = `<div class="card" style="margin-bottom:20px;"><h2>Your true return</h2>
+      <p style="margin-bottom:${facts.length ? 14 : 0}px;">${line}</p>
+      ${facts.length ? `<dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${f[1]}</dd></div>`).join('')}</dl>
+      <p class="text-sm text-muted">Counts every buy, sale, dividend and fee you recorded${r.per_year ? ` since ${_day(r.since)}` : ''}, on its own day, in ${cur}.</p>` : ''}
+      ${out.length ? `<p class="text-sm text-amber" style="margin-top:8px;">Left out: ${out.map(([s, w]) => `${_esc(s)} (${why[w]})`).join(', ')}.</p>` : ''}</div>`;
+  }
+
   let _trades = [];
   const _TRADE_NAMES = { buy: 'Bought', sell: 'Sold', dividend: 'Dividend', fee: 'Fee' };
   const _TRADES_SHOWN = 8;
@@ -1205,6 +1237,7 @@
     renderAllocation(allocation);
     renderCurrencyExposure(summary);
     loadTrades();
+    loadReturns();
     loadLookThrough();
     loadDeepDiveSuggestions();
     loadAssessmentLatest();

@@ -254,7 +254,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Average cost, not first-in-first-out, and buying fees count as cost. Tax lots are not covered.
 - Existing holdings became one opening buy each, with the price, date and exchange rate they had. Backups carry the
   entries; importing never merges them into an asset that already has a history.
-- Restoring a removed holding with `undo` brings back its entries, but not the free-text note on its watchlist row.
 - Known limit: stock splits are not adjusted for; correct the entry by hand.
 
 ### 2026-12-22 (automated trading on simulated money)
@@ -271,3 +270,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Practice and "Automatic trading" sit beside the Assistant in the menu. A result that rounds to nothing shows as a plain 0, without colour or verdict.
 - Known limits: no dividends, taxes or splits in practice portfolios; the chart has a gap for days the app was off.
 - Fixed on the way: the shared "Working…" button state left a form unusable for 8 seconds when the page stays. Such forms now carry `data-stays`.
+
+### 2026-12-22 (true returns)
+- Portfolio page: "Your true return" shows the money-weighted return, what the same money in a world index ETF would be
+  worth, the total gain and the last 12 months of dividends. "Return since purchase" above it covers open holdings only.
+- Ruling: money-weighted, not time-weighted, because it needs no daily valuation of assets already sold and answers
+  "was it worth picking these over an index fund?". Cost if wrong: it is not comparable with published fund returns.
+- The index side has no trading fees or taxes, so it is slightly flattered.

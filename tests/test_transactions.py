@@ -125,6 +125,20 @@ def test_undo_restores_everything_exactly(repo):
     assert [e.symbol for e in repo.get_watchlist("default")] == ["VWCE.DE"]
 
 
+def test_undo_brings_back_the_watchlist_row_of_a_removed_asset(repo):
+    service = TransactionService()
+    repo.add_to_watchlist("default", "VWCE.DE", "World ETF", notes="core")
+    service.apply(add=[tx()])
+    before = repo.get_watchlist("default")[0].model_dump(exclude={"entry_id"})
+    service.undo(service.remove_holding("VWCE.DE"))
+    assert repo.get_watchlist("default")[0].model_dump(exclude={"entry_id"}) == before
+    service.apply(add=[tx("sell", 10, 150, "2026-02-01")])
+    sold = repo.get_watchlist("default")[0].model_dump(exclude={"entry_id"})
+    service.undo(service.remove_holding("VWCE.DE"))  # sold, only watched
+    assert repo.get_watchlist("default")[0].model_dump(exclude={"entry_id"}) == sold
+    assert held(repo) is None
+
+
 def test_undo_is_refused_when_a_later_sale_needs_the_buy(repo):
     service = TransactionService()
     service.apply(add=[tx()])
