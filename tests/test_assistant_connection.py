@@ -179,7 +179,8 @@ def test_the_version_before_it(web, key):
 
 
 @pytest.mark.parametrize("raw", ["nope", "[]", "7", '{"jsonrpc":"2.0","id":1}', "[" * 9000,
-                                 '{"jsonrpc":"2.0","id":{},"method":"ping"}', '{"jsonrpc":"2.0","id":1,"method":"ping","params":[]}'])
+                                 '{"jsonrpc":"2.0","id":{},"method":"ping"}', '{"jsonrpc":"2.0","id":1,"method":"ping","params":[]}',
+                                 r'{"jsonrpc":"2.0","id":"\ud800","method":"ping"}'])
 def test_broken_messages_get_an_error(web, key, raw):
     answer = web.post("/mcp", content=raw, headers={"Authorization": f"Bearer {key}"})
     assert answer.status_code == 400 and answer.json()["error"]["code"] in (-32700, -32600)

@@ -65,6 +65,7 @@ async def mcp(request: Request, repo: AppRepository = Depends(get_repository)) -
             return PlainTextResponse("Request too large", status_code=413)
     try:
         body = json.loads(raw)
+        json.dumps(body, ensure_ascii=False).encode()  # half a character (a lone surrogate) cannot be stored or sent back
     except (ValueError, RecursionError):
         return JSONResponse(connection.parse_error(), status_code=400)
     status, found = await run_in_threadpool(connection.answer, repo, body, request.headers)
