@@ -20,6 +20,7 @@ from investapp.services.assistant.holdings_import import Answers, HoldingsImport
 from investapp.services.assistant.service import AssistantService
 from investapp.services.assistant.setup import steps
 from investapp.services.profile import ProfileService
+from investapp.services.trading import controls as trading_controls
 from investapp.services.transactions import TransactionService
 from investapp.storage import AppRepository, get_connection, init_db
 
@@ -312,7 +313,7 @@ def test_undo_in_words_takes_the_latest_change(assistant, repo) -> None:
 
 
 def test_full_mode_applies_at_once_but_still_asks_for_what_is_risky(assistant, repo) -> None:
-    AppSettingsService(repo).save({"assistant_mode": "full"})
+    trading_controls.change({"level": 3}, None)
     assert assistant.handle("I own 40 VWCE at 100").change_set.status == "applied"
     assert assistant.handle("max 4% per stock").change_set.status == "applied"
     for risky in ("remove VWCE", "sold all my VWCE", "max 8% per stock"):
@@ -403,8 +404,6 @@ def test_api_refuses_bad_input(client) -> None:
     assert client.post("/api/assistant/setup", json=ANSWERS | {"monthly": -1}).status_code == 422
     assert client.post("/api/assistant/changes/99/apply").status_code == 404
     assert client.post("/api/assistant/changes/99/explode").status_code == 404
-    assert client.put("/api/assistant/mode", json={"mode": "yolo"}).status_code == 422
-    assert client.put("/api/assistant/mode", json={"mode": "full"}).json() == {"mode": "full"}
     assert client.post("/api/assistant/message", json={"text": ""}).status_code == 422
 
 

@@ -25,11 +25,13 @@
         <h2>How it works for you</h2>
         <div>
           <div class="form-label">When you ask for a change</div>
-          <div class="seg" id="as-mode" role="group" aria-label="When you ask for a change">
-            <button type="button" data-mode="ask" onclick="setAssistantMode('ask')">Ask first</button>
-            <button type="button" data-mode="full" onclick="setAssistantMode('full')">Do it at once</button>
+          <p id="as-level" class="text-sm"></p>
+          <a class="text-sm" href="#trading">Change the level</a>
+          <div id="as-old-mode" class="notice" style="margin-top:8px;" hidden>
+            <div><p class="text-sm">You had “Do it at once” on. The automation level decides this now, so changes ask first again. To have them made at once, choose level 3, “Records at once”.</p>
+              <div class="btn-row" style="margin-top:10px;"><button type="button" class="btn btn-ghost btn-sm" onclick="forgetOldMode(true)">Choose the level</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="forgetOldMode(false)">Keep asking me</button></div></div>
           </div>
-          <p id="as-mode-text" class="text-sm text-muted"></p>
         </div>
         <label class="text-sm check-row"><input id="as-weekly" type="checkbox" onchange="setWeeklyCheckup(this)" />
           <span>Write to me once a week when something is new<span class="text-xs text-muted" style="display:block;">By email or Telegram, as set under Notifications. Without amounts.</span></span></label>

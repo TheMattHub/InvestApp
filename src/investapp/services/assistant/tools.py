@@ -2,11 +2,13 @@
 
 Few and coarse on purpose: each one answers a whole question in a short text, because every
 definition and every result is paid for again on each later call. Results are read-only facts;
-the single tool that changes anything, `request_change`, takes a sentence that goes through the same
-rules, name check and review as one the person types. There is no tool that approves a change,
+`request_change` takes a sentence that goes through the same rules, name check and review as one the
+person types, and `request_trade` asks the trading rules for a trade with pretend money. There is no tool that approves a change,
 loosens a limit, or touches settings, keys or the AI budget.
 """
 import json
+import re
+import uuid
 from datetime import date, timedelta
 from typing import Any
 
@@ -19,6 +21,7 @@ from investapp.services.assistant.masking import Vault
 from investapp.services.assistant.service import AssistantService, Reply
 from investapp.services.news import NewsService
 from investapp.services.portfolio import PortfolioService
+from investapp.services.trading import agent
 from investapp.storage import AppRepository
 
 _news = NewsService()  # shared, so its cache serves the whole conversation
@@ -53,16 +56,25 @@ TOOLS = [
           command="One short request in this form: 'I own [N1] VWCE.DE at [N2] on [D1]', 'bought [N1] AAPL at [N2]', "
                   "'sold [N1] AAPL', 'sold half of my AAPL', 'remove AAPL', 'watch ENEL.MI', 'stop watching ENEL.MI', "
                   "'correct the price of AAPL to [N1]', 'less risk', 'risk to growth', 'monthly budget [N1]', "
-                  "'no energy stocks', 'prefer technology', 'max 4% per stock', 'remind me every month to invest', 'remind me to rebalance on [D1]'"),
+                  "'no energy stocks', 'prefer technology', 'max 4% per stock', 'remind me every month to invest', 'remind me to rebalance on [D1]', "
+                  "'pause trading'"),
+    _tool("get_practice", "The practice portfolios (pretend money) you may trade in: id, goal, holdings and result in "
+          "percent, and whether trading is on."),
+    _tool("request_trade", "Ask for one trade with pretend money in a practice portfolio. Its rules decide: done, "
+          "waiting for the person, or refused.",
+          portfolio="Id from get_practice", symbol="Exact ticker from find_asset", side="buy or sell",
+          size="'10%' (of the free cash for a buy, of the position for a sale), '[N1] shares', or '[N1]' for that much "
+               "money in the portfolio's currency", reason="One short sentence"),
 ]
 
 _CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
-            "remove", "sell", "own", "buy", "remind"}
+            "remove", "sell", "own", "buy", "remind", "pause_trading"}
+MAX_TRADES = 5  # in one message
 
 
 # Results built from the person's own data. The others hold public facts only, where a chance match
 # with a figure of theirs (the 80 in an ISIN) would block a harmless answer.
-PERSONAL = {"get_situation", "calculate", "request_change"}
+PERSONAL = {"get_situation", "calculate", "request_change", "get_practice", "request_trade"}
 
 
 def compact(value: Any) -> str:
@@ -85,6 +97,7 @@ class ToolBox:
         self.outside_text = outside_text  # headlines or web pages were read in this conversation
         self._spoken = spoken
         self.replies: list[Reply] = []
+        self._trades: dict[tuple[str, ...], str] = {}  # what was asked -> its request id, so a repeat never trades twice
 
     def run(self, name: str, args: dict) -> str:
         known = {t["name"]: t["input_schema"]["required"] for t in TOOLS}
@@ -202,3 +215,68 @@ class ToolBox:
         if reply.change_set.status == "applied":
             return "Done and shown to the person, with Undo."
         return "Shown to the person for review. It is not done until they confirm."
+
+    def _get_practice(self) -> str:
+        found = []
+        for p in (agent.portfolio_overview(x["portfolio"]) for x in agent.portfolios()):
+            if p is None:
+                continue
+            out = {"id": p["portfolio"], "name": self._vault.mask(p["name"]), "goal": self._vault.mask(p["goal"])}
+            if p["copy_of_real_holdings"] and not self._share:
+                out["holdings"] = "a copy of their real ones; not shared, the person can allow percentages under Settings"
+            else:
+                out |= {"cash": _pct(p["cash_pct"]), "result": _pct(p["result_pct"]),
+                        "world_index_result": _pct(p["index_result_pct"]),
+                        "holdings": {h["symbol"]: {"weight": _pct(h["weight_pct"]), "gain": _pct(h["gain_pct"])}
+                                     for h in p["positions"]}}
+            found.append(out)
+        status = agent.trading_status()
+        return compact({"trading": "on" if status["ready"] else "paused" if status["paused"] else "off",
+                        "portfolios": found or "none; the person can start one on the Practice page"})
+
+    def _request_trade(self, portfolio: str, symbol: str, side: str, size: str, reason: str) -> str:
+        asset = next((a for a in load_catalog() if a.symbol.upper() == symbol.strip().upper()), None)
+        names = {p["portfolio"]: p["name"] for p in agent.portfolios()}
+        if asset is None:
+            return "error: unknown ticker; use find_asset"
+        if portfolio not in names:
+            return "error: unknown portfolio; use get_practice"
+        if side not in ("buy", "sell"):
+            return "error: side is buy or sell"
+        given = self._vault.fill(size).strip()
+        try:
+            wanted = _trade_size(given, side)
+        except (ValueError, commands.AmbiguousNumber):
+            return "error: size is not in one of the forms above, or can be read in two ways; ask the person"
+        key = (portfolio, asset.symbol, side, str(wanted))
+        if key not in self._trades and len(self._trades) >= MAX_TRADES:
+            return f"error: at most {MAX_TRADES} trades in one message"
+        repeated = key in self._trades
+        request_id = self._trades.setdefault(key, f"chat-{uuid.uuid4().hex}")
+        # Text from the web could talk the AI into a trade, and a spoken name may be misheard.
+        answer = agent.request_trade(request_id, asset.symbol, side, self._vault.fill(reason), portfolio=portfolio,
+                                     ask_first=self.outside_text or self._spoken, **wanted)
+        if not repeated:
+            kind = next(iter(wanted))
+            what = (f"{given} of the {'free cash' if side == 'buy' else 'position'}" if kind.startswith("percent")
+                    else given if kind == "quantity" else f"{given} in the portfolio's currency")
+            isin = f", {asset.isin}" if asset.isin else ""
+            state = {"waiting": "It waits for your yes on the Automatic trading page.", "filled": "Done.",
+                     "sending": "It is on its way.", "refused": f"Not done. {answer['message']}"}.get(answer["status"], answer["message"])
+            self.replies.append(Reply(
+                text=f"**Practice trade, pretend money.** {side.capitalize()} {asset.name} ({asset.symbol}{isin}) in "
+                     f"“{names[portfolio]}”: {what}. {state}", open="trading", done=True))
+        return f"{answer['status']}: {answer['message']} The person sees it."
+
+
+_SIZE_RE = re.compile(r"([\d.,' ]+k?)\s*(%|shares?)?")
+
+
+def _trade_size(text: str, side: str) -> dict[str, float]:
+    found = _SIZE_RE.fullmatch(text)
+    if not found:
+        raise ValueError("not a size")
+    value = commands.to_number(found[1])
+    if found[2] == "%":
+        return {"percent_of_cash" if side == "buy" else "percent_of_position": value}
+    return {"quantity" if found[2] else "amount": value}

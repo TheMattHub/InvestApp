@@ -36,11 +36,12 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.
 4. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
 5. **Assistant mode**, one pull request per step:
-   - Done: guided setup, typed requests by rules, a change log with Undo, "Ask first" and "Do it at once".
+   - Done: guided setup, typed requests by rules, a change log with Undo.
+   - Done: practice trades on request in the conversation, through the trading rules. One automation level now decides both trades and whether changes to records ask first.
    - Done: conversation with an AI about strategies and products, with a small set of functions so each message stays cheap. Typed amounts are replaced by labels before a cloud AI sees them; web results carry a link and a date.
    - Done: voice in browsers that support it; the asset heard is matched to the catalog and shown for a check, and a spoken request always asks first.
    - Done: import from screenshots, read in the browser on the person's own device, for brokers without a CSV file.
-   - Done: import from a pasted list or a broker's CSV file. To do: store each trade instead of one position per asset.
+   - Done: import from a pasted list or a broker's CSV file; a file of trades is recorded trade by trade, and importing a newer file adds only what is new.
    - Done: check-up of the records, a weekly message about anything new, and reminders, by email or Telegram.
    - Suggestions from the portfolio, markets and news come from the conversation, on request. A regular AI message is left out for now, as each one costs money.
    - A connection (MCP) for other AI assistants, off by default, never returning amounts.
