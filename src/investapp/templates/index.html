@@ -2816,6 +2816,9 @@
       <!-- Exposure by currency (JS rendered from the holdings) -->
       <div id="portfolio-currency"></div>
 
+      <!-- Companies held through ETFs, and ETF overlap (JS rendered; hidden without ETFs) -->
+      <div id="portfolio-look-through"></div>
+
       <!-- AI portfolio assessment -->
       <div class="card" id="assessment-card" style="margin-top:20px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -4593,6 +4596,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
       renderAllocation(allocation);
       renderCurrencyExposure(summary);
+      loadLookThrough();
       loadDeepDiveSuggestions();
       loadAssessmentLatest();
       loadCaps();
@@ -5276,6 +5280,59 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         <div class="text-xs text-muted" style="margin-top:8px;">${foreign > 0
           ? _pct1(100 * foreign / total) + ' of the portfolio is in non-base currencies (shown, not capped).'
           : 'All holdings are in the base currency.'}</div></div>`;
+    }
+
+    // ── What the ETFs hold ───────────────
+    async function loadLookThrough() {
+      const el = document.getElementById('portfolio-look-through');
+      try {
+        const r = await fetch('/api/portfolio/look-through');
+        if (!r.ok) throw new Error(r.status);
+        el.innerHTML = _renderLookThrough(await r.json());
+      } catch (e) { el.innerHTML = ''; }
+    }
+    async function refreshLookThrough(btn) {
+      btn.disabled = true;
+      btn.textContent = 'Downloading…';
+      try {
+        const r = await fetch('/api/portfolio/look-through/refresh', { method: 'POST' });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.detail || 'Update failed');
+        showBuildToast(j.failed ? `${j.failed} ETF list${j.failed === 1 ? '' : 's'} could not be downloaded. The card says why.`
+          : 'ETF lists are up to date', j.failed ? 'error' : 'success');
+      } catch (e) { showBuildToast(e.message, 'error'); }
+      loadLookThrough();
+    }
+    function _renderLookThrough(d) {
+      if (!d.funds.length) return '';
+      const row = (left, right, sub) => `<div>
+          <div style="display:flex;justify-content:space-between;gap:12px;"><span>${left}</span><span style="white-space:nowrap;">${right}</span></div>
+          ${sub ? `<div class="text-xs text-muted">${sub}</div>` : ''}</div>`;
+      const companies = d.companies.slice(0, 10).map(c => {
+        const parts = c.via.slice(0, 3).map(v => `${_esc(v.symbol)} ${v.portfolio_pct.toFixed(2)}%`);
+        if (c.via.length > 3) parts.push(`${c.via.length - 3} more`);
+        if (c.direct_pct) parts.unshift(`own shares ${c.direct_pct.toFixed(2)}%`);
+        return row(_esc(c.name), `${c.portfolio_pct.toFixed(2)}%`, parts.join(' · '));
+      }).join('');
+      const overlaps = d.overlaps.slice(0, 5).map(o =>
+        row(`${_esc(o.a)} and ${_esc(o.b)}`, `${Math.round(o.overlap_pct)}% the same`)).join('');
+      const funds = d.funds.map(f => {
+        const what = f.source === 'issuer' ? `${f.companies} companies, as of ${_esc(f.as_of || 'an unknown date')}`
+          : f.source ? `Only the ${f.companies} largest holdings are known` : 'Holdings unknown';
+        return row(_esc(f.symbol), f.source ? `${Math.round(f.listed_pct)}% known` : '–',
+          what + (f.note ? `. ${_esc(f.note)}.` : ''));
+      }).join('');
+      const head = t => `<div class="text-sm" style="font-weight:600;margin:16px 0 8px;">${t}</div>`;
+      return `<div class="card" style="margin-top:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 style="margin:0;">Companies you own through ETFs</h2>
+          ${d.can_refresh ? '<button class="btn btn-ghost btn-sm" onclick="refreshLookThrough(this)">Update ETF lists</button>' : ''}
+        </div>
+        ${companies ? head('Largest companies, as a share of your portfolio') + `<div class="stack">${companies}</div>` : ''}
+        ${overlaps ? head('ETFs that hold the same shares') + `<div class="stack">${overlaps}</div>` : ''}
+        ${head('Your ETFs')}<div class="stack">${funds}</div>
+        <div class="text-xs text-muted" style="margin-top:12px;">Companies are known for ${Math.round(d.seen_pct)}% of your portfolio.
+          The rest is bonds, cash, other assets, or ETFs without a full list, so true weights can be higher.</div></div>`;
     }
 
     async function assessmentEstimate() {

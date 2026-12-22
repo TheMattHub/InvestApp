@@ -153,3 +153,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.
 - Not tried with a real AI provider; tests use a fake one.
 - Fixed: the card buttons "Watch", "+ Portfolio" and "Load prices" did nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cut the handler off. Arguments are now escaped (`tojson|forceescape`, `_esc(JSON.stringify(v))`).
+
+### 2026-12-22 (companies inside ETFs)
+- Built `services/etf_holdings.py` (full share lists from iShares, Vanguard and Invesco), `services/company_exposure.py` (true company weights and ETF overlap), a weekly job for held ETFs, `GET /api/portfolio/look-through` and a Portfolio card. New table `etf_holdings`.
+- Not run against the live sites: the build environment blocks them. Tests use answers recorded on 2026-11-02 by the source project, ucits-etf-issuer-holdings (MIT).
+- Ruling: Xtrackers, Amundi and SPDR are left out for now. Amundi can publish a swap fund's collateral instead of its index, and only one of these issuers' funds that is not swap-based has an ISIN in the catalogue.
+- Known limit: 29 of the 75 UCITS ETFs in the catalogue can be read today. Another 23 from the same issuers only lack an ISIN in `etfs_ucits.csv`.
+- The AI look-through analyst still uses Yahoo's top 10.
