@@ -20,7 +20,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
-from investapp.config import Settings
+from investapp.config import SOURCE_URL, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -253,7 +253,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def _login_page(self, error: str = "", status_code: int = 200) -> Response:
         message = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
         return HTMLResponse(
-            _LOGIN_HTML.replace("{{name}}", escape(self._app_name)).replace("{{error}}", message),
+            _LOGIN_HTML.replace("{{name}}", escape(self._app_name)).replace("{{error}}", message)
+            .replace("{{source}}", SOURCE_URL),
             status_code=status_code,
             headers={"Cache-Control": "no-store"},
         )
@@ -294,6 +295,7 @@ _LOGIN_HTML = """<!DOCTYPE html>
     button:hover { background: #0e3f2f; }
     input:focus-visible, button:focus-visible { outline: 2px solid #14523e; outline-offset: 2px; }
     .error { color: #b8332a; font-size: 0.92rem; }
+    .legal { color: #5a6a63; font-size: 0.8rem; text-align: center; } .legal a { color: #14523e; }
   </style>
 </head>
 <body>
@@ -308,6 +310,7 @@ _LOGIN_HTML = """<!DOCTYPE html>
       <input name="password" type="password" autocomplete="current-password" required />
     </label>
     <button type="submit">Sign in</button>
+    <p class="legal"><a href="{{source}}" target="_blank" rel="noopener noreferrer">Source code</a> (AGPL-3.0)</p>
   </form>
 </body>
 </html>
