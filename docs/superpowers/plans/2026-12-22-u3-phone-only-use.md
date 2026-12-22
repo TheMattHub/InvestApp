@@ -33,6 +33,27 @@ Prices checked on 2026-12-22. Server prices include 22% Italian VAT.
 | Where the data is | at home | on the provider's disk | on the provider's disk |
 | On the phone | Tailscale app stays connected | nothing extra | Tailscale app stays connected |
 
+### With the user's own domain
+
+The user already owns a domain with a website on it. That changes how the phone reaches the app, not
+where the app runs:
+
+- **The website's hosting cannot run InvestApp** if it is serverless, as it appears to be (to
+  confirm). The app is one process that stays on, runs scheduled jobs and writes to a database file.
+  Cloudflare's container service, for example, starts with a fresh disk after every sleep
+  ([docs](https://developers.cloudflare.com/containers/faq/)).
+- **Option B** no longer needs a domain bought: about €104 a year, €310 over three years.
+- **Option D, a subdomain through Cloudflare Tunnel + Access**, works in front of either host. The
+  host opens no port, and Cloudflare asks for its own sign-in before anyone sees InvestApp's. The
+  phone needs no extra app. It is free for up to 50 users
+  ([plan](https://www.cloudflare.com/plans/sase-zero-trust.md)), but the domain's DNS must be on
+  Cloudflare ([docs](https://developers.cloudflare.com/tunnel/get-started/)). Drawbacks: two
+  sign-ins, traffic is decrypted at Cloudflare, and the subdomain is publicly known.
+
+Tailscale stays the first choice because fewer parties see the data. If keeping the Tailscale app
+connected is a nuisance, D can replace it later on the same host, without moving data. With D, check
+that Access lets `/static/*` through without a sign-in, or the home-screen icon may not load.
+
 How the figures are built:
 
 - **Cloud:** Hetzner CX23 (2 vCPU, 4 GB, 40 GB) €5.49 + IPv4 €0.50 + backups 20% (€1.10) = €7.09 a
@@ -83,6 +104,9 @@ There is no offline mode: without a connection the app does not open.
 5. Open the `https://…ts.net` address on the phone, sign in, add to the home screen.
 6. Stop the laptop's instance, so alerts and paid AI jobs do not run twice.
 7. Check after a week: quote coverage, job history on the System page, files in `/data/backups`.
+
+Option D replaces steps 4 and 5: put `cloudflared` on the host pointing at `http://127.0.0.1:8080`, and add
+an Access rule that allows only the user's e-mail address before publishing the subdomain.
 
 Option B replaces Tailscale with a domain, ports 80/443 open, and an HTTPS proxy such as Caddy on
 the host forwarding to `127.0.0.1:8080`.
