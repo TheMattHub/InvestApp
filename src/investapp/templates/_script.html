@@ -606,7 +606,10 @@
     // 6. Ranked-empty state (only meaningful when not in catalog mode).
     const emptyEl = document.getElementById('market-board-empty');
     if (emptyEl) emptyEl.style.display =
-      (rankedVisible === 0 && rankedTotal > 0 && !(catalogEl && catalogEl.innerHTML)) ? '' : 'none';
+      (rankedVisible === 0 && (rankedTotal > 0 || needsCatalog) && !(catalogEl && catalogEl.innerHTML)) ? '' : 'none';
+
+    const noRanking = document.getElementById('market-no-ranking');
+    if (noRanking) noRanking.style.display = needsCatalog ? 'none' : '';
 
     // 7. Category Leaders — hide when query, sector, score, risk, or distribution active.
     const catCard = document.getElementById('market-category-card');
@@ -969,14 +972,18 @@
       return;
     }
     const cur = _esc(s.base_currency);
+    // A holding without a price counts at cost, so its 0% return is not a result.
+    const unpriced = s.holdings.length - (s.price_data_coverage || 0);
+    const ret = unpriced === s.holdings.length ? 'No prices yet'
+      : `${_signed(s.total_unrealized_pnl)} ${cur} (${_signed(s.total_unrealized_pnl_pct, 1)}%)`;
     el.innerHTML = `<div class="hero-top"><div>
         <div class="hero-label">Your portfolio</div>
         <div class="hero-value">${_fmt(s.total_current_value)}<small>${cur}</small></div>
         <div class="hero-facts">
-          <div>Return since purchase<b>${_signed(s.total_unrealized_pnl)} ${cur} (${_signed(s.total_unrealized_pnl_pct, 1)}%)</b></div>
+          <div>Return since purchase<b>${ret}</b></div>
           <div>Last day<b id="hero-day">–</b></div>
           <div>Invested<b>${_fmt(s.total_cost_basis)} ${cur}</b></div>
-        </div></div>
+        </div>${unpriced ? `<div class="hero-label" style="margin-top:10px;">${unpriced} of ${s.holdings.length} holdings ${unpriced === 1 ? 'has' : 'have'} no price yet and count${unpriced === 1 ? 's' : ''} at cost</div>` : ''}</div>
         <div class="seg" role="group" aria-label="Period">${_HERO_HORIZONS.map(([k, label]) =>
           `<button data-hero-horizon="${k}" onclick="setHeroHorizon('${k}')">${label}</button>`).join('')}</div>
       </div>
@@ -1065,6 +1072,7 @@
     const fxLabel = fxN === 0 ? 'at purchase-date rate'
       : `partly at today's rate (${fxN} holding${fxN === 1 ? '' : 's'})`;
     const fxTitle = fxN ? ` title="${_esc((summary.cost_at_today_fx_symbols || []).join(', '))}"` : '';
+    const priced = (summary.price_data_coverage || 0) > 0;
     const best = holdings.filter(h => h.unrealized_pnl_pct != null).sort((a, b) => b.unrealized_pnl_pct - a.unrealized_pnl_pct)[0];
     document.getElementById('portfolio-kpis').innerHTML = !holdings.length ? '' :
       `<div class="kpi-card"><div class="kpi-label">Value now</div>
@@ -1074,8 +1082,8 @@
         <div class="kpi-value">${_fmt(summary.total_cost_basis)} <small>${cur}</small></div>
         <div class="kpi-sub"${fxTitle}>${fxLabel}</div></div>
       <div class="kpi-card"><div class="kpi-label">Return since purchase</div>
-        <div class="kpi-value ${pnl >= 0 ? 'text-green' : 'text-red'}">${_signed(pnl)} <small>${cur}</small></div>
-        <div class="kpi-sub">${_signed(pnlPct)}%</div></div>
+        <div class="kpi-value ${!priced ? '' : pnl >= 0 ? 'text-green' : 'text-red'}">${priced ? `${_signed(pnl)} <small>${cur}</small>` : '–'}</div>
+        <div class="kpi-sub">${priced ? _signed(pnlPct) + '%' : 'No prices yet'}</div></div>
       <div class="kpi-card"><div class="kpi-label">Best performer</div>
         <div class="kpi-value">${best ? _esc(best.symbol) : '–'}</div>
         <div class="kpi-sub">${best ? _signed(best.unrealized_pnl_pct, 1) + '%' : 'No prices yet'}</div></div>`;

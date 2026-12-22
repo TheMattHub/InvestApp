@@ -27,7 +27,13 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Alerts when a condition that would change the deep dive's verdict is met.
    - Splitting new money towards the parts of the portfolio below target.
    - A record of buys, sells and dividends, for true returns over time. Tier 3 needs it too.
-3. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
+3. **Gaps found by using the app as a new investor** (22 December 2026, compared with Ghostfolio, Wealthfolio and getquin; proposed order):
+   - First start: search, ticker recognition and prices work without setup (built).
+   - Mark ETFs that EU residents cannot buy, such as US ETFs without an EU information sheet.
+   - The record of buys, sells and dividends above, moved up, with "buy more", "sell" and "edit". Then the true return against a world index, and dividend income.
+   - A savings goal, and whether you are on track.
+   - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.
+4. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
 
 5. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 

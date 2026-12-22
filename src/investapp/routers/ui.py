@@ -5,7 +5,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from investapp.catalog import load_catalog
+from investapp.catalog import by_symbol, canonical_symbol, load_catalog
 from investapp.config import get_settings
 from investapp.models import (
     ExperienceLevel,
@@ -19,6 +19,7 @@ from investapp.models import (
     TradingStyle,
     UserProfile,
 )
+from investapp.routers.prices import ensure_price
 from investapp.services import yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
@@ -61,7 +62,7 @@ def _watch_rows() -> tuple[list[dict[str, object]], int]:
     owned = _repository.get_all_holding_metadata(DEFAULT_PROFILE_ID)
     watched = [e for e in entries if e.entry_id not in owned]
     quotes = _repository.get_latest_price_snapshots_as_dicts([e.symbol for e in watched])
-    catalog = {a.symbol.upper(): a for a in load_catalog()} if watched else {}
+    catalog = by_symbol(load_catalog()) if watched else {}
     rows: list[dict[str, object]] = []
     for e in watched:
         quote, asset = quotes.get(e.symbol), catalog.get(e.symbol.upper())
@@ -338,6 +339,8 @@ def add_to_watchlist_from_ui(
             pass
 
     sym = symbol.strip().upper()
+    if not _repository.is_on_watchlist(DEFAULT_PROFILE_ID, sym):
+        sym = canonical_symbol(sym)
     entry = _repository.add_to_watchlist(
         profile_id=DEFAULT_PROFILE_ID,
         symbol=sym,
@@ -368,6 +371,7 @@ def add_to_watchlist_from_ui(
                 sectors=[s.strip() for s in sectors.split(",") if s.strip()],
                 themes=[t.strip() for t in themes.split(",") if t.strip()],
             )
+            ensure_price(sym)
             record_entry_fx(_repository, entry.entry_id)
 
     query = urlencode({"message": msg})

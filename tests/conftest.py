@@ -25,6 +25,7 @@ def reset_catalog_caches():
 
     _catalog._load_catalog_cached.cache_clear()
     _catalog._load_active_cached.cache_clear()
+    _catalog._load_symbol_index_cached.cache_clear()
     _portfolio._catalog_index.cache_clear()
     _portfolio._catalog_by_symbol.cache_clear()
     _isin._catalog_by_isin.cache_clear()
@@ -35,11 +36,20 @@ def reset_catalog_caches():
 
     _catalog._load_catalog_cached.cache_clear()
     _catalog._load_active_cached.cache_clear()
+    _catalog._load_symbol_index_cached.cache_clear()
     _portfolio._catalog_index.cache_clear()
     _portfolio._catalog_by_symbol.cache_clear()
     _isin._catalog_by_isin.cache_clear()
     _ul.UniverseLoader._cache = None
     _ul.UniverseLoader._cache_signature = None
+
+
+class _NoHistory:
+    def fetch_historical_prices(self, *args, **kwargs) -> list[dict]:
+        return []
+
+    def fetch_intraday_prices(self, *args, **kwargs) -> list[dict]:
+        return []
 
 
 @pytest.fixture(autouse=True)
@@ -78,6 +88,10 @@ def _fast_test_defaults(request, monkeypatch):
     from investapp.services.providers import YahooBatchedQuoteProvider as _Batched
     _yahoo_health.reset()  # a refusal in one test must not pause the next
     _Batched._fallback_cache.clear()
+    # Saving a holding fetches its first price: no network, and no cooldown left from another test.
+    from investapp.routers import prices as _prices
+    monkeypatch.setattr(_prices, "_yahoo", _NoHistory())
+    _prices._BACKFILL_COOLDOWN.clear()
     from investapp.services import portfolio as _portfolio_svc
     monkeypatch.setattr(_portfolio_svc, "backfill_entry_fx", lambda *a, **k: 0)
     # The weekly/monthly AI jobs must never fire from a test (it would build a real AiClient).

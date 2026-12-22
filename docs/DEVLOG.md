@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 800 tests. Every page has the redesigned look (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 808 tests. Every page has the redesigned look (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -192,6 +192,12 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Risk levels and themes are judgement calls, made like those of similar funds in the file.
 - Left unchanged: `XEMC.DE`, because sources disagree on its name (Yahoo: MSCI Emerging Markets Climate Transition; justETF: Emerging Markets Equity Enhanced Active). Its ISIN is another fund's.
 - Left unchanged, no Yahoo data for the ticker: `WAT.DE`, `IUSI.L`, `IUSQ.L`, `IUSM.L`, `EIMD.L`, `SUNL.L`, `IEAG.L`, `EMD.L`, `SX5E.L`, `AGGH.L`, `LCWD.L`, `LYFAS.PA`, `VHYD.AS`, `CS51.DE`, `SADV.L`, `UEQT.DE`.
+
+### 2026-12-22 (first start)
+- Found by using the app from an empty database. Asset search returned nothing until "Load built-in lists" was pressed on the System page, and the search results had no place on the page before the first ranking. Both work from the first start now.
+- The first ranking had no prices, because only the hot tier is fetched live and it was empty. Start-up now fetches a price for every active asset that never had one, and the first ranking fills the hot tier.
+- A typed `AAPL` is stored as `AAPL.US`, the catalog's spelling. Holdings saved earlier under the plain ticker keep it and now get their region and sector.
+- A new holding stood at cost with a 0% return until the next refresh. Saving it now fetches its price. When that fails, the Dashboard and Portfolio say there is no price instead of showing 0%.
 
 ### 2026-12-22 (automated trading on simulated money)
 - Built `services/trading/`, `routers/trading.py`, the Trading page, the 5-minute `trading_check` job and `investapp trading-reset`. Design and threat model: `docs/superpowers/specs/2026-12-22-automated-trading-design.md`.
