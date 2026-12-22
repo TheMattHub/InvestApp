@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6); 534 tests.
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback; 549 tests.
 - Next, in order: U3 (phone alone), upkeep, deep dive. See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3, and whether to keep the working choice for the deep dive now that TradingAgents 1.0 has left Python.
 
@@ -23,6 +23,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | U2-3 | fixed | 641–960 px icon rail still unlabelled |
 | D3-1 | fixed | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
 | D4-1 | fixed | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
+| Y-1 | fixed | A Yahoo refusal (login token 401/403/429) left quotes and fundamentals silently empty; now shown in the app, and prices fall back to the chart endpoint |
+| Y-2 | fixed | Refused or unreachable quotes counted as verification failures, so three in a row hid real catalog assets as `dead` |
+| Y-3 | fixed | Chart quotes compared the price with the close before the 5-day window, so "daily" change was a 5-day change |
+| Y-4 | fixed | Yahoo may answer `USDEUR=X` as `EUR=X`; the rate was dropped |
 | R2-1 | fixed (b132bbd) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
 | R2-2 | fixed (b132bbd) | Expired batch releases its reservation with zero usage although billed |
 | R2-3 | fixed (b132bbd) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |

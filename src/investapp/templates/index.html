@@ -1639,6 +1639,10 @@
         </div>
       {% endif %}
 
+      {% for warning in data_warnings %}
+        <div class="card text-sm" role="status" style="color:var(--amber);margin-bottom:12px;">⚠ {{ warning }}</div>
+      {% endfor %}
+
       <!-- KPI row -->
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -2300,6 +2304,9 @@
             {% if provider_status.active_sources %}
               <div class="text-xs text-muted" style="margin-bottom:8px;">Sources: {{ provider_status.active_sources|join(', ') }}</div>
             {% endif %}
+            {% for warning in data_warnings %}
+              <div class="text-sm" style="color:var(--amber);margin-bottom:4px;">⚠ {{ warning }}</div>
+            {% endfor %}
             {% for note in provider_status.notes %}
               <div class="text-sm text-muted" style="margin-bottom:4px;">{{ note }}</div>
             {% endfor %}

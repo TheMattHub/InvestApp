@@ -859,6 +859,7 @@ class FundamentalsRefreshReport(BaseModel):
     fetched: int = 0
     changed: int = 0
     failed: list[str] = Field(default_factory=list)
+    refused: int = 0  # of `failed`: Yahoo would not answer
     skipped_fresh: int = 0
 
 

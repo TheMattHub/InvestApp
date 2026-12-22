@@ -1,3 +1,4 @@
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -16,6 +17,9 @@ from investapp.models import (
     RiskTolerance,
     UserProfile,
 )
+from investapp.services import yahoo_health
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Core data structures
@@ -128,42 +132,89 @@ class YahooQuoteProvider:
 
     base_url = "https://query1.finance.yahoo.com/v8/finance/chart/"
     _max_workers = 8
+    _max_failures = 24  # three per worker, so one dropped connection each does not end the run
+
+    def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
+        self._transport = transport  # tests inject httpx.MockTransport
 
     def fetch_quotes(self, symbols: list[str]) -> dict[str, QuoteSnapshot]:
+        return self.fetch_quotes_checked(symbols)[0]
+
+    def fetch_quotes_checked(
+        self, symbols: list[str], budget_s: float | None = None
+    ) -> tuple[dict[str, QuoteSnapshot], set[str]]:
+        """Quotes, plus the symbols Yahoo gave no answer for (refused, unreachable, or not reached
+        within ``budget_s``). A symbol Yahoo does not know is in neither.
+
+        One request per symbol, so it stops early: at the first "too many requests", or after
+        several failures in a row."""
         quotes: dict[str, QuoteSnapshot] = {}
-        with httpx.Client(timeout=10.0, follow_redirects=True) as client:
-            def _fetch_one(symbol: str) -> tuple[str, QuoteSnapshot] | None:
-                yahoo_sym = _to_yahoo_symbol(symbol)
+        unanswered: set[str] = set()
+        deadline = None if budget_s is None else time.monotonic() + budget_s
+        lock = Lock()
+        failures = 0  # in a row
+        refusal: int | None = None
+        stop = False
+
+        def _failed(symbol: str, status: int | None) -> None:
+            nonlocal failures, refusal, stop
+            with lock:
+                unanswered.add(symbol)
+                failures += 1
+                if status in yahoo_health.REFUSAL_STATUS:
+                    refusal = status
+                if status == yahoo_health.TOO_MANY_REQUESTS or failures >= self._max_failures:
+                    stop = True
+
+        with httpx.Client(timeout=10.0, follow_redirects=True, transport=self._transport) as client:
+            def _fetch_one(symbol: str) -> None:
+                nonlocal failures
+                if stop or (deadline is not None and time.monotonic() > deadline):
+                    with lock:
+                        unanswered.add(symbol)
+                    return
                 try:
                     response = client.get(
-                        f"{self.base_url}{yahoo_sym}",
+                        f"{self.base_url}{_to_yahoo_symbol(symbol)}",
                         params={"interval": "1d", "range": "5d"},
                         headers={"User-Agent": "Mozilla/5.0"},
                     )
-                    response.raise_for_status()
+                except httpx.HTTPError:
+                    _failed(symbol, None)
+                    return
+                except httpx.InvalidURL:  # a malformed symbol must not end the run for the others
+                    return
+                if response.status_code in yahoo_health.REFUSAL_STATUS or response.status_code >= 500:
+                    _failed(symbol, response.status_code)
+                    return
+                try:
                     quote = self._parse(symbol, response.json())
+                except ValueError:  # not JSON
+                    quote = None
+                with lock:
+                    failures = 0
                     if quote is not None:
-                        return symbol, quote
-                except Exception:
-                    return None
-                return None
+                        quotes[symbol] = quote
 
             with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
-                for result in pool.map(_fetch_one, symbols):
-                    if result is not None:
-                        symbol, quote = result
-                        quotes[symbol] = quote
-        return quotes
+                list(pool.map(_fetch_one, symbols))
+        if refusal is not None or quotes:
+            yahoo_health.report(yahoo_health.PRICES, refusal)
+        return quotes, unanswered
 
     def _parse(self, symbol: str, data: dict) -> QuoteSnapshot | None:
         try:
-            meta = data["chart"]["result"][0]["meta"]
+            result = data["chart"]["result"][0]
+            meta = result["meta"]
             price = float(meta["regularMarketPrice"])
             currency = str(meta.get("currency") or _currency_from_symbol(symbol))
-            prev = meta.get("previousClose") or meta.get("chartPreviousClose")
-            change_pct: float | None = None
-            if prev:
-                change_pct = (price - float(prev)) / float(prev) * 100
+            change_pct = meta.get("regularMarketChangePercent")
+            if change_pct is None:
+                # The last bar is the current session, so the one before it is the previous close.
+                # meta's chartPreviousClose is the close before the whole requested range.
+                closes = [c for c in result["indicators"]["quote"][0].get("close", []) if c is not None]
+                if len(closes) >= 2 and closes[-2]:
+                    change_pct = (price - closes[-2]) / closes[-2] * 100
             return QuoteSnapshot(
                 symbol=symbol,
                 latest_price=price,
@@ -226,6 +277,9 @@ class YahooQuoteProvider:
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:
+            if (isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in yahoo_health.REFUSAL_STATUS):
+                yahoo_health.report(yahoo_health.PRICES, exc.response.status_code)
             # Only transport/HTTP errors mean an outage; a non-JSON body is just no data.
             if raise_errors and isinstance(exc, httpx.HTTPError):
                 raise
@@ -355,16 +409,21 @@ class YahooAuth:
         return self._user_agent
 
     def ensure(self, client: httpx.Client, force: bool = False) -> bool:
-        """Populate cookies and crumb on ``client``. Returns True on success."""
+        """Populate cookies and crumb on ``client``. Returns True on success. After Yahoo refuses
+        a crumb, no new one is requested for a while (``yahoo_health.token_refusal``)."""
         with self._auth_lock:
             if not force and self._crumb and self._cookies:
                 client.cookies = self._cookies
                 return True
+            if yahoo_health.token_refusal() is not None:
+                return False
             try:
                 # The fc.yahoo.com probe sets an A3 cookie even on its 404 response.
                 client.cookies.clear()
                 client.get(self._cookie_probe_url, headers={"User-Agent": self._user_agent})
                 resp = client.get(self._crumb_url, headers={"User-Agent": self._user_agent})
+                if resp.status_code in yahoo_health.REFUSAL_STATUS:
+                    yahoo_health.token_refused(resp.status_code)
                 if resp.status_code != 200 or not resp.text.strip():
                     return False
                 self._cookies = httpx.Cookies(client.cookies)
@@ -382,35 +441,61 @@ class YahooBatchedQuoteProvider:
     fetches under 10s when the universe has hundreds of symbols.
 
     Yahoo gates this endpoint behind a "crumb" session token (since mid-2024),
-    handled by ``YahooAuth`` once per instance. On 401 we refresh and retry once."""
+    handled by ``YahooAuth`` once per instance. On 401 we refresh and retry once.
+    When Yahoo still gives no answer, prices come from the chart endpoint, which needs no crumb."""
 
     base_url = "https://query1.finance.yahoo.com/v7/finance/quote"
     _batch_size = 100
     _max_workers = 4
+    # The fallback sends one request per symbol. Page loads quote the whole universe, so it is
+    # limited in time, and its answers are shared by every instance for a few minutes.
+    _fallback_budget_s = 20.0
+    _fallback_cache: dict[str, "_CachedQuote"] = {}
+    _fallback_lock = Lock()
 
-    def __init__(self, auth: YahooAuth | None = None) -> None:
+    def __init__(
+        self,
+        auth: YahooAuth | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
         self._auth = auth or YahooAuth()
+        self._transport = transport  # tests inject httpx.MockTransport
+        self._chart = YahooQuoteProvider(transport=transport)
 
     def fetch_quotes(self, symbols: list[str]) -> dict[str, QuoteSnapshot]:
+        return self.fetch_quotes_checked(symbols)[0]
+
+    def fetch_quotes_checked(
+        self, symbols: list[str]
+    ) -> tuple[dict[str, QuoteSnapshot], set[str]]:
+        """Quotes, plus the symbols Yahoo gave no answer for. Those say nothing about whether the
+        symbol exists; a symbol Yahoo does not know is in neither."""
         if not symbols:
-            return {}
+            return {}, set()
 
         yahoo_to_original: dict[str, str] = {}
         for original in symbols:
             yahoo_to_original[_to_yahoo_symbol(original)] = original
 
         yahoo_symbols = list(yahoo_to_original.keys())
+        for yahoo in yahoo_symbols:
+            # Yahoo's own name for USDEUR=X is EUR=X, and answers may carry either.
+            if len(yahoo) == 8 and yahoo.startswith("USD") and yahoo.endswith("=X"):
+                yahoo_to_original.setdefault(yahoo[3:], yahoo_to_original[yahoo])
         batches = [
             yahoo_symbols[i: i + self._batch_size]
             for i in range(0, len(yahoo_symbols), self._batch_size)
         ]
 
         results: dict[str, QuoteSnapshot] = {}
-        with httpx.Client(timeout=15.0, follow_redirects=True) as client:
-            if not self._auth.ensure(client):
-                return {}
+        unanswered: list[str] = []
+        refusal: int | None = None
+        with httpx.Client(timeout=15.0, follow_redirects=True, transport=self._transport) as client:
 
-            def _fetch_batch(batch: list[str], _retry: bool = False) -> dict[str, QuoteSnapshot]:
+            def _fetch_batch(
+                batch: list[str], _retry: bool = False
+            ) -> tuple[dict[str, QuoteSnapshot] | None, int | None]:
+                """(quotes, None), or (None, HTTP status if there was one) without an answer."""
                 try:
                     response = client.get(
                         self.base_url,
@@ -421,17 +506,48 @@ class YahooBatchedQuoteProvider:
                         # crumb expired — refresh once and retry the batch.
                         if self._auth.ensure(client, force=True):
                             return _fetch_batch(batch, _retry=True)
-                        return {}
-                    response.raise_for_status()
+                    if response.status_code != 200:
+                        return None, response.status_code
                     payload = response.json()
                 except Exception:
-                    return {}
-                return self._parse_batch(payload, yahoo_to_original)
+                    return None, None
+                return self._parse_batch(payload, yahoo_to_original), None
 
-            with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
-                for batch_results in pool.map(_fetch_batch, batches):
-                    results.update(batch_results)
-        return results
+            if self._auth.ensure(client):
+                with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
+                    for batch, (quotes, status) in zip(batches, pool.map(_fetch_batch, batches)):
+                        if quotes is None:
+                            unanswered += [yahoo_to_original[y] for y in batch]
+                            if status in yahoo_health.REFUSAL_STATUS:
+                                refusal = status
+                        else:
+                            results.update(quotes)
+            else:
+                unanswered = [yahoo_to_original[y] for y in yahoo_symbols]
+                refusal = yahoo_health.token_refusal()
+
+        if refusal is not None or results:
+            yahoo_health.report(yahoo_health.QUOTES, refusal)
+        if not unanswered:
+            return results, set()
+        logger.warning("Yahoo quotes: no answer for %d of %d symbols (HTTP %s); using the chart endpoint",
+                       len(unanswered), len(symbols), refusal)
+        fallback, still_unanswered = self._from_chart(unanswered)
+        return {**results, **fallback}, still_unanswered
+
+    def _from_chart(self, symbols: list[str]) -> tuple[dict[str, QuoteSnapshot], set[str]]:
+        with self._fallback_lock:
+            quotes = {
+                s: entry.quote for s in symbols
+                if (entry := self._fallback_cache.get(s)) is not None and entry.is_fresh()
+            }
+        fresh, unanswered = self._chart.fetch_quotes_checked(
+            [s for s in symbols if s not in quotes], budget_s=self._fallback_budget_s)
+        now = time.time()
+        with self._fallback_lock:
+            self._fallback_cache.update(
+                {s: _CachedQuote(quote=q, fetched_at=now) for s, q in fresh.items()})
+        return {**quotes, **fresh}, unanswered
 
     def _parse_batch(
         self,
