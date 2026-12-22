@@ -97,6 +97,11 @@ def test_everything_refused_stops_early_and_says_prices_are_missing():
     assert any("Some prices are missing" in w for w in yahoo_health.warnings())
 
 
+def test_malformed_symbol_does_not_stop_the_others():
+    quotes, unanswered = _batched(_Yahoo(crumb=429)).fetch_quotes_checked(["BAD\nSYMBOL", "AAPL"])
+    assert set(quotes) == {"AAPL"} and unanswered == set()
+
+
 def test_unreachable_yahoo_is_unanswered_but_not_a_refusal():
     def down(request):
         raise httpx.ConnectError("down")

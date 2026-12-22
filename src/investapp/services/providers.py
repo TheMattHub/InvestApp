@@ -182,6 +182,8 @@ class YahooQuoteProvider:
                 except httpx.HTTPError:
                     _failed(symbol, None)
                     return
+                except httpx.InvalidURL:  # a malformed symbol must not end the run for the others
+                    return
                 if response.status_code in yahoo_health.REFUSAL_STATUS or response.status_code >= 500:
                     _failed(symbol, response.status_code)
                     return
