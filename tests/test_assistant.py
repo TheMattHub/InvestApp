@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 from investapp.app import create_app
-from investapp.models import AssetCandidate
+from investapp.models import AssetCandidate, TransactionInput
 from investapp.services import caps
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import commands
@@ -16,6 +16,7 @@ from investapp.services.assistant.changes import (
     day_text,
     profile_changes,
 )
+from investapp.services.assistant.holdings_import import Answers, HoldingsImport
 from investapp.services.assistant.service import AssistantService
 from investapp.services.assistant.setup import steps
 from investapp.services.profile import ProfileService
@@ -183,6 +184,23 @@ def test_undo_keeps_notes_tags_and_the_entry_exchange_rate(assistant, repo) -> N
 
 def _trades(symbol):
     return [(t.kind, t.quantity, t.price, t.traded_at) for t in reversed(TransactionService().list(symbol=symbol))]
+
+
+def test_a_holding_saved_under_its_plain_ticker_is_the_one_changed(assistant, repo) -> None:
+    TransactionService().apply(add=[TransactionInput(
+        symbol="AAPL", kind="buy", quantity=3, price=100, currency="USD", traded_at="2026-01-05")])
+    with get_connection() as conn:  # as an older version stored it
+        for table in ("watchlist_entries", "transactions"):
+            conn.execute(f"UPDATE {table} SET symbol = 'AAPL'")
+    before = repo.get_asset_row("AAPL")
+    done = _do(assistant, "bought 2 AAPL.US at 200 USD on 2026-02-05")
+    assert done.changes[0].target == "AAPL" and done.changes[0].before["holding"]["quantity"] == 3
+    assert repo.get_asset_row("AAPL")["holding"]["quantity"] == 5
+    assert repo.get_asset_row("AAPL.US") is None
+    assistant.log.undo(done.set_id)
+    assert repo.get_asset_row("AAPL") == before
+    listed = HoldingsImport(repo).run("4 AAPL.US at 100 USD", Answers())
+    assert [q.key for q in listed.questions] == ["held"]
 
 
 def test_requests_become_entries_in_the_record(assistant, repo) -> None:

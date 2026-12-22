@@ -558,6 +558,7 @@ class HoldingsImport:
         changes, clash = [], []
         seen: set[str] = set()
         for p, asset in matched:
+            asset = self._service.as_followed(asset)
             if asset.symbol in seen:
                 left_out.append(f"{p.row.label}, because {asset.symbol} is in the list twice")
                 continue

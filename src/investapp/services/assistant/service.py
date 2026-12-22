@@ -158,8 +158,17 @@ class AssistantService:
             for e in self._repo.get_watchlist()
         ]
 
+    def as_followed(self, asset: AssetCandidate) -> AssetCandidate:
+        """The asset under the ticker it is followed by. One saved long ago may be "AAPL" where the
+        lists say "AAPL.US"; the record of buys and sells keeps the old ticker, so the change must too."""
+        plain = asset.symbol.removesuffix(".US")
+        if plain != asset.symbol and self._repo.get_asset_row(asset.symbol) is None \
+                and self._repo.get_asset_row(plain) is not None:
+            return asset.model_copy(update={"symbol": plain})
+        return asset
+
     def _asset(self, text: str, phrase: str, held: bool = False) -> AssetCandidate:
-        found = self._match(text, phrase, held)
+        found = self.as_followed(self._match(text, phrase, held))
         self._understood.append(found)
         return found
 
