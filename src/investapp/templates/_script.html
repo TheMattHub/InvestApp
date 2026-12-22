@@ -2356,10 +2356,16 @@
     _asBusy = false;
     if (talk !== _asTalk) { _drawAssistantLog(); return; }  // a new conversation was started meanwhile
     if (reply.show) { _asTurns.pop(); _drawAssistantLog(); showPage(reply.show); return; }
+    if (reply.start_import) { _asTurns.pop(); startImport(); return; }
     await _afterReply(reply);
     if (spoken) _readAloud(reply);
     if (reply.start_setup) startAssistantSetup();
   }
+  // A pasted list has several lines, which a one-line box would run together.
+  document.getElementById('as-input').addEventListener('paste', e => {
+    const text = e.clipboardData.getData('text');
+    if (text.trim().includes('\n')) { e.preventDefault(); startImport(text); }
+  });
   document.getElementById('as-form').addEventListener('submit', e => {
     e.preventDefault();
     const input = document.getElementById('as-input');
@@ -2544,6 +2550,87 @@
       _closeSetup();
       await _afterReply(reply);
     } catch (e) { document.getElementById('as-setup-error').textContent = e.message; }
+  }
+
+  // Import: the list goes to the server with the answers so far; it comes back with more questions
+  // or with the finished list of changes. Nothing is kept in between.
+  let _imText = '', _imAnswers = {}, _imQuestions = [];
+  function _imBox(title, body, nav) {
+    const box = document.getElementById('as-setup');
+    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = true; });
+    box.hidden = false;
+    box.innerHTML = `<h2 class="as-step" tabindex="-1">${title}</h2>${body}
+      <p id="as-setup-error" class="text-sm text-red" role="alert"></p>
+      <div class="btn-row as-setup-nav">${nav}</div>`;
+    box.querySelector('.as-step').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  function startImport(text) {
+    if (_asBusy) return;
+    _asAnswers = null;
+    if (text !== undefined) _imText = text;
+    _imAnswers = {};
+    _imBox('Import what you own', `<p class="text-sm text-muted">Paste a list, one asset per line, or choose the CSV file from your broker. No AI sees it, and nothing changes until you confirm.</p>
+      <div class="field-stack">
+        <div class="form-group"><label class="form-label" for="im-text">Your list</label>
+          <textarea id="im-text" rows="8" spellcheck="false" placeholder="10 VWCE at 110&#10;200 Enel at 6.5"></textarea></div>
+        <div class="form-group"><label class="form-label" for="im-file">Or a CSV file</label>
+          <input id="im-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onchange="_readImportFile(this.files[0])" /></div>
+      </div>`,
+      `<button class="btn btn-ghost" type="button" onclick="_endImport()">Cancel</button>
+       <button class="btn btn-primary" type="button" onclick="_imText = document.getElementById('im-text').value; _sendImport(this)">Read the list</button>`);
+    document.getElementById('im-text').value = _imText;
+  }
+  function _endImport() { _imText = ''; _closeSetup(); }
+  async function _readImportFile(file) {
+    if (!file) return;
+    const error = document.getElementById('as-setup-error');
+    error.textContent = '';
+    if (file.size > 2000000) { error.textContent = 'This file is too large. The limit is 2 MB.'; return; }
+    const bytes = await file.arrayBuffer(), head = new Uint8Array(bytes.slice(0, 2));
+    const wide = head[0] === 0xFF && head[1] === 0xFE;  // Excel's "Unicode text"
+    let text;
+    try { text = new TextDecoder(wide ? 'utf-16le' : 'utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { text = new TextDecoder('windows-1252').decode(bytes); }
+    document.getElementById('im-text').value = text;
+  }
+  async function _sendImport(button) {
+    const error = document.getElementById('as-setup-error');
+    if (!_imText.trim()) { error.textContent = 'Paste a list or choose a file first.'; return; }
+    button.disabled = true;
+    let reply;
+    try { reply = await _asFetch('/import', { text: _imText, answers: _imAnswers }); }
+    catch (e) { error.textContent = e.message; button.disabled = false; return; }
+    if (reply.questions.length) { _askImport(reply.questions); return; }
+    _endImport();
+    const left = reply.left_out.length ? `\n\nLeft out:\n${reply.left_out.map(l => '- ' + l).join('\n')}` : '';
+    _asTurns.push({ me: 'Import my holdings' });
+    await _afterReply({ text: reply.text + left, change_set: reply.change_set });
+  }
+  function _askImport(questions) {
+    _imQuestions = questions;
+    _imBox(questions.length === 1 ? 'One question' : `${questions.length} questions`, `<div class="field-stack">${questions.map((q, i) => {
+      const help = q.help ? `<p class="text-xs text-muted">${_esc(q.help)}</p>` : '';
+      return q.options.length > 4 || q.options.some(o => o.label.length > 34)
+        ? `<div class="form-group"><label class="form-label" for="im-q${i}">${_esc(q.text)}</label>${help}
+            <select id="im-q${i}"><option value="-1">Choose…</option>${q.options.map((o, j) => `<option value="${j}">${_esc(o.label)}</option>`).join('')}</select></div>`
+        : `<fieldset class="as-q"><legend class="form-label">${_esc(q.text)}</legend>${help}<div class="chips">${q.options.map((o, j) =>
+            `<label class="chip-label"><input type="radio" name="im-q${i}" value="${j}" />${_esc(o.label)}</label>`).join('')}</div></fieldset>`;
+    }).join('')}</div>`,
+      `<button class="btn btn-ghost" type="button" onclick="startImport()">Back</button>
+       <button class="btn btn-primary" type="button" onclick="_answerImport(this)">Continue</button>`);
+  }
+  function _answerImport(button) {
+    const picked = _imQuestions.map((q, i) => {
+      const el = document.getElementById('im-q' + i) || document.querySelector(`input[name="im-q${i}"]:checked`);
+      return el && el.value !== '-1' ? q.options[Number(el.value)].value : null;
+    });
+    if (picked.includes(null)) { document.getElementById('as-setup-error').textContent = `Please answer: ${_imQuestions[picked.indexOf(null)].text}`; return; }
+    _imQuestions.forEach((q, i) => {
+      if (q.key === 'assets') (_imAnswers.assets = _imAnswers.assets || {})[q.item] = picked[i];
+      else _imAnswers[q.key] = picked[i];
+    });
+    _sendImport(button);
   }
 
   // ── Time-aware greeting ───────────────────

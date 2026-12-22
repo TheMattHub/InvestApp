@@ -559,7 +559,7 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--border); vertical-alig
   .filter-bar-tools { width: 100%; margin: 0; } .filter-bar-tools .seg { order: -1; } .filter-bar-tools .filter-toggle-btn { margin-left: auto; }
   .search-row { flex-wrap: wrap; } .search-row .btn { width: 100%; }
 
-  .as-card { min-height: calc(100dvh - var(--tabbar-h) - 170px); } .as-log { max-height: none; }
+  .as-card { min-height: calc(100dvh - var(--tabbar-h) - 170px); } .as-log { flex: 1 0 auto; max-height: none; overflow: visible; }
   .as-form { position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); background: var(--surface); padding-bottom: 10px; }
   .hide-phone-label { display: none; }
 

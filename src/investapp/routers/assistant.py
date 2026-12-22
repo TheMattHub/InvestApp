@@ -9,6 +9,7 @@ from investapp.services.ai_client import AiClient
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import chat
 from investapp.services.assistant.changes import (
+    FX_AT_ONCE,
     MODE_ASK,
     MODE_FULL,
     ChangeConflict,
@@ -16,8 +17,15 @@ from investapp.services.assistant.changes import (
     ChangeSet,
     InvalidChange,
 )
+from investapp.services.assistant.holdings_import import (
+    MAX_TEXT,
+    Answers,
+    HoldingsImport,
+    ImportReply,
+)
 from investapp.services.assistant.service import EXAMPLES, AssistantService, Reply
 from investapp.services.assistant.setup import SetupAnswers, steps
+from investapp.services.portfolio import backfill_entry_fx
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.storage import AppRepository
 
@@ -57,12 +65,20 @@ def _after(found: ChangeSet | None, tasks: BackgroundTasks) -> None:
     if found and found.status in ("applied", "undone") \
             and any(c.kind in ("profile", "new_profile") for c in found.changes):
         tasks.add_task(refresh_ranking)
+    if found and found.status == "applied" and len(found.changes) > FX_AT_ONCE \
+            and any(c.kind == "asset" for c in found.changes):
+        tasks.add_task(backfill_entry_fx)
 
 
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     spoken: bool = False
     conversation: str = Field(default="default", pattern=r"^[\w-]{1,64}$")
+
+
+class ImportRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    answers: Answers = Field(default_factory=Answers)
 
 
 class ModeRequest(BaseModel):
@@ -115,6 +131,14 @@ def setup(answers: SetupAnswers, tasks: BackgroundTasks,
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _after(reply.change_set, tasks)
     return reply
+
+
+@router.post("/import")
+def import_holdings(request: ImportRequest, repo: AppRepository = Depends(get_repository)) -> ImportReply:
+    try:
+        return HoldingsImport(repo).run(request.text, request.answers)
+    except InvalidChange as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/changes/{set_id}/{action}")

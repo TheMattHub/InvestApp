@@ -50,6 +50,7 @@ class Reply(BaseModel):
     choices: list[Choice] = Field(default_factory=list)
     show: str | None = None  # a page to open
     start_setup: bool = False
+    start_import: bool = False
     sources: list[Source] = Field(default_factory=list)
     cost_usd: float | None = None  # set when an AI answered
     also: list["Reply"] = Field(default_factory=list)  # changes and questions that came up on the way
@@ -85,7 +86,7 @@ class AssistantService:
         try:
             intent = commands.parse(text)
             if self._talk and (intent is None or text.endswith("?") or self._is_about_an_unknown_tag(intent)):
-                if intent is None or intent.kind not in ("show", "help"):
+                if intent is None or intent.kind not in ("show", "help", "import"):
                     return self._talk(text)
             if intent is None:
                 return Reply(text="I didn't understand that. I read short requests like these:",
@@ -110,7 +111,7 @@ class AssistantService:
             raise InvalidChange(f"Please choose one of the answers for: {wrong}")
         stored = self._repo.get_profile()
         values = profile_values(answers, stored[0] if stored else None)
-        reply = self._offer("Set up your profile", profile_changes(self._repo, values), "setup",
+        reply = self.offer("Set up your profile", profile_changes(self._repo, values), "setup",
                             unchanged="Your profile already matches these answers.")
         if reply.change_set:
             reply.text = f"{reply.text} {self._plan(reply.change_set)}"
@@ -134,7 +135,7 @@ class AssistantService:
 
     # --- Shared steps ------------------------------------------------------------------------
 
-    def _offer(self, title: str, changes: list[Change], source: str = "request", note: str = "",
+    def offer(self, title: str, changes: list[Change], source: str = "request", note: str = "",
                unchanged: str = "Nothing to change: it is already like that.") -> Reply:
         found = self.log.propose(title, changes, "ai" if self._from_ai else source, self._always_ask)
         if found is None:
@@ -147,7 +148,7 @@ class AssistantService:
             reply.text = f"I understood {names}. Please check the name. {reply.text}"
         return reply
 
-    def _held(self) -> list[AssetCandidate]:
+    def followed(self) -> list[AssetCandidate]:
         """Followed assets as candidates, so that they are found even when no list knows them."""
         known = {a.symbol.upper(): a for a in load_catalog()}
         return [
@@ -164,7 +165,7 @@ class AssistantService:
 
     def _match(self, text: str, phrase: str, held: bool) -> AssetCandidate:
         """The one asset the phrase means, or a question. Followed assets are tried first."""
-        found = find_assets(phrase, self._held())
+        found = find_assets(phrase, self.followed())
         if held and not found:
             raise _Ask(Reply(text=f"I don't find {phrase} among the assets you follow."))
         if len(found) != 1 and not held:
@@ -205,6 +206,9 @@ class AssistantService:
     def _do_setup(self, text: str) -> Reply:
         return Reply(text="Let's go through a few questions.", start_setup=True)
 
+    def _do_import(self, text: str) -> Reply:
+        return Reply(text="", start_import=True)
+
     def _do_show(self, text: str, page: str) -> Reply:
         return Reply(text="", show=page)
 
@@ -215,7 +219,7 @@ class AssistantService:
         return Reply(text=f"Undone: {last.title}.", change_set=self.log.undo(last.set_id))
 
     def _do_profile(self, text: str, **values: Any) -> Reply:
-        return self._offer("Update your profile", profile_changes(self._repo, values))
+        return self.offer("Update your profile", profile_changes(self._repo, values))
 
     def _do_risk_step(self, text: str, step: int) -> Reply:
         stored = self._repo.get_profile()
@@ -272,7 +276,7 @@ class AssistantService:
         changes = cap_change(self._repo, self._settings, key, value)
         if self._from_ai and any(c.needs_ok for c in changes):
             raise InvalidChange("Only you can raise a limit. Type it yourself, for example “max 8% per stock”.")
-        return self._offer("Change a limit", changes)
+        return self.offer("Change a limit", changes)
 
     def _do_watch(self, text: str, assets: list[str]) -> Reply:
         changes, known = [], []
@@ -283,7 +287,7 @@ class AssistantService:
             elif asset.symbol not in {c.target for c in changes}:
                 changes.append(asset_change(asset.symbol, asset.name, None, new_row(asset)))
         note = f"You already follow {', '.join(known)}." if known else ""
-        return self._offer("Add to your watchlist", changes, note=note, unchanged=note)
+        return self.offer("Add to your watchlist", changes, note=note, unchanged=note)
 
     def _do_unwatch(self, text: str, assets: list[str]) -> Reply:
         changes = []
@@ -294,12 +298,12 @@ class AssistantService:
                 return Reply(text=f"{asset.symbol} is in your portfolio. To take it out, "
                                   f"write “remove {asset.symbol}”.")
             changes.append(asset_change(asset.symbol, asset.name, row, None))
-        return self._offer("Remove from your watchlist", changes)
+        return self.offer("Remove from your watchlist", changes)
 
     def _do_remove(self, text: str, asset: str) -> Reply:
         found = self._asset(text, asset, held=True)
         row = self._repo.get_asset_row(found.symbol)
-        return self._offer(f"Remove {found.symbol}", [asset_change(found.symbol, found.name, row, None)])
+        return self.offer(f"Remove {found.symbol}", [asset_change(found.symbol, found.name, row, None)])
 
     def _do_own(self, text: str, **args: Any) -> Reply:
         return self._put(text, adds=False, **args)
@@ -328,7 +332,7 @@ class AssistantService:
             if price is None:
                 notes.append("Without a purchase price, your return can't be shown.")
         else:
-            row = _bought_more(before, quantity, price) if adds else _with_holding(
+            row = bought_more(before, quantity, price) if adds else with_holding(
                 before, quantity=quantity, purchase_date=date or held["purchase_date"])
             if not adds and price is not None:
                 row["entry_price"] = price
@@ -337,8 +341,8 @@ class AssistantService:
         if date and day_assumed and (held is None or not adds):
             notes.append("You gave no day, so I used the 1st of the month.")
         title = f"{'Buy more' if held and adds else 'Correct' if held else 'Add'} {found.symbol}"
-        changed = before is None or not _equal(before, row)
-        return self._offer(title, [asset_change(found.symbol, found.name, before, row)] if changed else [],
+        changed = before is None or not same_row(before, row)
+        return self.offer(title, [asset_change(found.symbol, found.name, before, row)] if changed else [],
                            note=" ".join(notes))
 
     def _do_sell(self, text: str, asset: str, quantity: float | None = None,
@@ -349,8 +353,8 @@ class AssistantService:
         if sold <= 0 or sold > have + 1e-9:
             raise InvalidChange(f"You have {have:g} shares of {found.symbol}, so you can't sell {sold:g}.")
         left = round(have - sold, 8)
-        row = _with_holding(before, quantity=left) if left > 0 else None
-        return self._offer(f"Sell {found.symbol}", [asset_change(found.symbol, found.name, before, row)],
+        row = with_holding(before, quantity=left) if left > 0 else None
+        return self.offer(f"Sell {found.symbol}", [asset_change(found.symbol, found.name, before, row)],
                            note="This only updates your records. No order is placed.")
 
     def _do_correct(self, text: str, asset: str, quantity: float | None = None,
@@ -359,30 +363,30 @@ class AssistantService:
         if quantity is not None and quantity <= 0:
             raise InvalidChange(f"To take it out, write “remove {found.symbol}”.")
         held = before["holding"]
-        row = _with_holding(before, quantity=quantity or held["quantity"],
+        row = with_holding(before, quantity=quantity or held["quantity"],
                             purchase_date=date or held["purchase_date"])
         if price is not None:
             row["entry_price"] = price
-        return self._offer(f"Correct {found.symbol}", [] if _equal(before, row) else [
+        return self.offer(f"Correct {found.symbol}", [] if same_row(before, row) else [
             asset_change(found.symbol, found.name, before, row)])
 
 
-def _equal(a: dict, b: dict) -> bool:
+def same_row(a: dict, b: dict) -> bool:
     return a["entry_price"] == b["entry_price"] and a["price_currency"] == b["price_currency"] and all(
         (a["holding"] or {}).get(k) == b["holding"][k] for k in ("quantity", "purchase_date"))
 
 
-def _with_holding(row: dict, **values: Any) -> dict:
+def with_holding(row: dict, **values: Any) -> dict:
     holding = {**row["holding"], **values}
     if holding["purchase_date"] != row["holding"]["purchase_date"]:
         holding |= {"entry_fx_rate": None, "entry_fx_date": None, "entry_fx_pair": None}
     return {**row, "holding": holding}
 
 
-def _bought_more(row: dict, quantity: float, price: float | None) -> dict:
+def bought_more(row: dict, quantity: float, price: float | None) -> dict:
     """Adds shares; the purchase price becomes the average. The first purchase date is kept."""
     have, paid = row["holding"]["quantity"], row["entry_price"]
-    out = _with_holding(row, quantity=round(have + quantity, 8))
+    out = with_holding(row, quantity=round(have + quantity, 8))
     if price is not None and paid is not None:
         out["entry_price"] = round((have * paid + quantity * price) / (have + quantity), 6)
     return out

@@ -11,7 +11,7 @@ import ast
 import operator
 import re
 
-_CURRENCY = r"(?:[€$£]|euros?|eur|dollars?|usd|pounds?|gbp|chf|sterling|franken|francs?|franchi|dólares|dollari)"
+CURRENCIES = r"(?:[€$£]|euros?|eur|dollars?|usd|pounds?|gbp|chf|sterling|franken|francs?|franchi|dólares|dollari)"
 _UNIT = r"(?:shares?|units?|pieces?|azioni|quote|actions|parts|aktien|anteile|acciones)"
 
 _KEEP = (
@@ -19,7 +19,7 @@ _KEEP = (
     r"|\d+(?:[.,]\d+)?\s?(?:%|percent\b|per cent\b|per ?cento\b|prozent\b|por ciento\b|pour cent\b)"
     r"|\b(?:S&P|SP|MSCI|FTSE|STOXX|Euro ?Stoxx|Stoxx Europe|Nasdaq|Russell|DAX|CAC|IBEX|Nikkei|AEX|OMX|BEL)"
     r"[ -]?\d{2,4}\b"
-    rf"|\b(?:in|of|since|by|until|before|after|during|from|to|for|year)\s+(?:19|20)\d\d\b(?![.,]?\d|\s*{_CURRENCY}|\s*{_UNIT})"
+    rf"|\b(?:in|of|since|by|until|before|after|during|from|to|for|year)\s+(?:19|20)\d\d\b(?![.,]?\d|\s*{CURRENCIES}|\s*{_UNIT})"
     r"|\b\d{1,2}[ -]?(?:years?|yrs?|months?|weeks?|days?|anni|mesi|ans|mois|jahre|monate|años|meses)\b"
     r"|(?<![\w.,])\d{3,6}\.(?:HK|T|SS|SZ|KS|TW)\b"
     r"|\b[A-Za-z]+\d[A-Za-z0-9]*(?:\.[A-Z]{1,2})?\b|\b\d+[A-Z][A-Z0-9]+(?:\.[A-Z]{1,2})?\b"
@@ -43,7 +43,7 @@ _SCALE = (r"(?:hundred|thousand|million|grand|cent|cents|mille|mil|cien|ciento|m
 _SMALL_RE = "(?:" + "|".join(_SMALL) + ")"
 _JOIN = r"[\s-]+(?:and\s+|y\s+|et\s+|e\s+)?"
 _WORDS = (rf"\b(?:(?:an?\s+)?{_SMALL_RE}{_JOIN})*(?:an?\s+)?{_SCALE}(?:{_JOIN}(?:{_SCALE}|{_SMALL_RE}))*\b"
-          rf"|\b{_SMALL_RE}(?:{_JOIN}{_SMALL_RE})*(?=\s+(?:{_CURRENCY}|{_UNIT})\b)")
+          rf"|\b{_SMALL_RE}(?:{_JOIN}{_SMALL_RE})*(?=\s+(?:{CURRENCIES}|{_UNIT})\b)")
 
 _TOKEN_RE = re.compile(
     rf"(?P<private>{_PRIVATE})|(?P<date>{_DATE})|(?P<keep>{_KEEP})|(?P<number>{_NUMBER})|(?P<words>{_WORDS})",

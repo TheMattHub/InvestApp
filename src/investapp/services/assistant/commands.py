@@ -28,11 +28,11 @@ class CommandError(ValueError):
 
 
 _NUM = r"\d(?:[\d.,'\u00a0]*\d)?(?:\s?k\b)?"
-_CURRENCY = {"€": "EUR", "$": "USD", "£": "GBP", "euro": "EUR", "euros": "EUR", "eur": "EUR",
+CURRENCIES = {"€": "EUR", "$": "USD", "£": "GBP", "euro": "EUR", "euros": "EUR", "eur": "EUR",
              "dollar": "USD", "dollars": "USD", "usd": "USD", "pounds": "GBP", "gbp": "GBP",
              "chf": "CHF", "sek": "SEK", "dkk": "DKK", "nok": "NOK", "hkd": "HKD", "jpy": "JPY"}
-_CUR = r"(?:[€$£]|\b(?:" + "|".join(k for k in _CURRENCY if k.isalpha()) + r")\b)"
-_MONTHS = {m: i for i, m in enumerate(
+CURRENCY = r"(?:[€$£]|\b(?:" + "|".join(k for k in CURRENCIES if k.isalpha()) + r")\b)"
+MONTHS = {m: i for i, m in enumerate(
     "jan feb mar apr may jun jul aug sep oct nov dec".split(), start=1)}
 _MONTH = r"(?P<{}>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 
@@ -105,7 +105,7 @@ def _take_date(text: str, today: date) -> tuple[str, str | None, bool]:
         if g.get("word"):
             found = today - timedelta(days=g["word"].lower() == "yesterday")
         else:
-            month = _MONTHS[g["mon"].lower()] if g.get("mon") else int(g["m"])
+            month = MONTHS[g["mon"].lower()] if g.get("mon") else int(g["m"])
             assumed = not g.get("d")
             try:
                 found = date(int(g["y"]), month, int(g.get("d") or 1))
@@ -118,13 +118,13 @@ def _take_date(text: str, today: date) -> tuple[str, str | None, bool]:
 
 
 def _take_price(text: str) -> tuple[str, float | None, str | None]:
-    m = re.search(rf"\s*(?:\bat\b|@)\s*(?P<a>{_CUR})?\s*(?P<n>{_NUM})\s*(?P<b>{_CUR})?"
+    m = re.search(rf"\s*(?:\bat\b|@)\s*(?P<a>{CURRENCY})?\s*(?P<n>{_NUM})\s*(?P<b>{CURRENCY})?"
                   r"(?:\s*(?:each|a share|per share|per unit))?", text, re.IGNORECASE)
     if m is None:
         return text, None, None
     cur = m["a"] or m["b"]
     return ((text[:m.start()] + " " + text[m.end():]).strip(), to_number(m["n"]),
-            _CURRENCY[cur.lower()] if cur else None)
+            CURRENCIES[cur.lower()] if cur else None)
 
 
 # --- Requests --------------------------------------------------------------------------------
@@ -169,6 +169,8 @@ def _general(t: str, today: date) -> Intent | None:
     if _m(r"(?:start|run|redo)?\s*(?:the |my )?(?:guided )?(?:set ?up|start over|get started)(?: again)?"
           r"|set (?:me|this|it|my profile) up|set up (?:my )?(?:profile|investapp)", t):
         return Intent("setup")
+    if _m(r"(?:import|upload|paste|load)(?: (?:my|a|the))?(?: (?:holdings|portfolio|list|file|csv|csv file|broker file))?", t):
+        return Intent("import")
     if _m(r"(?:help|what can you do)", t):
         return Intent("help")
     if _m(r"how am i doing|how is my portfolio(?: doing)?|what do i own", t):
@@ -186,12 +188,12 @@ def _profile(t: str, today: date) -> Intent | None:
     m = _m(rf"(?:(?:set|change) )?(?:my )?risk(?: tolerance| level)?(?: to| is)? ({'|'.join(_RISKS)})", t)
     if m:
         return Intent("profile", {"risk_tolerance": m[1].lower()})
-    m = (_m(rf"(?:(?:set|change) )?(?:my )?monthly (?:budget|amount|savings|plan)(?: to| is|:)? {_CUR}?\s*({_NUM})\s*{_CUR}?", t)
-         or _m(rf"(?:i )?(?:can |will )?(?:invest|save|put in) {_CUR}?\s*({_NUM})\s*{_CUR}? (?:a|per|every|each) month", t))
+    m = (_m(rf"(?:(?:set|change) )?(?:my )?monthly (?:budget|amount|savings|plan)(?: to| is|:)? {CURRENCY}?\s*({_NUM})\s*{CURRENCY}?", t)
+         or _m(rf"(?:i )?(?:can |will )?(?:invest|save|put in) {CURRENCY}?\s*({_NUM})\s*{CURRENCY}? (?:a|per|every|each) month", t))
     if m:
         return Intent("profile", {"monthly_budget": to_number(m[1])})
-    m = (_m(rf"(?:i have |i've got )?{_CUR}?\s*({_NUM})\s*{_CUR}? to invest(?: now)?", t)
-         or _m(rf"(?:(?:set|change) )?(?:my )?lump sum(?: to| is|:)? {_CUR}?\s*({_NUM})\s*{_CUR}?", t))
+    m = (_m(rf"(?:i have |i've got )?{CURRENCY}?\s*({_NUM})\s*{CURRENCY}? to invest(?: now)?", t)
+         or _m(rf"(?:(?:set|change) )?(?:my )?lump sum(?: to| is|:)? {CURRENCY}?\s*({_NUM})\s*{CURRENCY}?", t))
     if m:
         return Intent("profile", {"lump_sum_amount": to_number(m[1])})
     m = _m(r"(?:(?:set|change) )?(?:my )?(?:horizon(?: to| is)? )?(short|medium|long)(?:[- ]term)?(?: horizon)?", t)
@@ -235,7 +237,7 @@ def _correct(t: str, today: date) -> Intent | None:
     m = _m(head + rf"(?:number of shares|quantity|shares)(?: of| for| in)? (.+?) to ({_NUM})", t)
     if m:
         return Intent("correct", {"asset": m[1], "quantity": to_number(m[2])})
-    m = _m(head + rf"(?:purchase |buying |entry )?price(?: of| for)? (.+?) to {_CUR}?\s*({_NUM})\s*{_CUR}?", t)
+    m = _m(head + rf"(?:purchase |buying |entry )?price(?: of| for)? (.+?) to {CURRENCY}?\s*({_NUM})\s*{CURRENCY}?", t)
     if m:
         return Intent("correct", {"asset": m[1], "price": to_number(m[2])})
     m = _m(head + r"(?:purchase |buying )?date(?: of| for)? (.+?) to (.+)", t)

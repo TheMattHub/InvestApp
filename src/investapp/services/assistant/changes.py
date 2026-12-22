@@ -22,6 +22,7 @@ from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 logger = logging.getLogger(__name__)
 
 MODE_ASK, MODE_FULL = "ask", "full"
+FX_AT_ONCE = 3  # above this many assets the entry exchange rates are left to the backfill
 
 # Profile fields the assistant may change. Fail-closed: where alerts are sent is not here, so no
 # request can redirect them.
@@ -336,6 +337,8 @@ class ChangeLog:
         self._repo.write_assistant_state(
             DEFAULT_PROFILE_ID, found.set_id, status, rows,
             {"profile": profile} if touches_profile else {})
+        if len(rows) > FX_AT_ONCE:
+            return  # one download per purchase date: too long to wait for, the backfill does it
         for symbol, row in rows.items():
             if row and row["holding"] and row["holding"]["entry_fx_rate"] is None:
                 entry_id = self._repo.get_asset_entry_id(symbol)
