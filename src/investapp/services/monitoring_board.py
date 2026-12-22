@@ -70,7 +70,10 @@ class MonitoringBoardService:
     ) -> MonitoringBoard:
         sorted_recs = sorted(
             recommendations,
-            key=lambda r: (-r.match_score, r.candidate.asset_type, r.candidate.name),
+            key=lambda r: (
+                r.platform_availability is not None and r.platform_availability.status == "restricted",
+                -r.match_score, r.candidate.asset_type, r.candidate.name,
+            ),
         )
         category_counters: dict[str, int] = {}
         overall_entries: list[MonitoringBoardEntry] = []

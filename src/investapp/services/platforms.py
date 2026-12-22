@@ -34,6 +34,52 @@ PLATFORM_LABELS = {
 }
 
 
+# EU, EEA and UK, as people type them: English name, local name, ISO code.
+_PRIIPS_COUNTRIES = frozenset("""
+austria,österreich,at,belgium,belgique,belgië,be,bulgaria,bg,croatia,hrvatska,hr,cyprus,cy,
+czechia,czech republic,česko,cz,denmark,danmark,dk,estonia,eesti,ee,finland,suomi,fi,france,fr,
+germany,deutschland,de,greece,gr,el,hungary,magyarország,hu,ireland,ie,italy,italia,it,
+latvia,latvija,lv,lithuania,lietuva,lt,luxembourg,luxemburg,lu,malta,mt,netherlands,
+the netherlands,nederland,nl,poland,polska,pl,portugal,pt,romania,românia,ro,slovakia,slovensko,
+sk,slovenia,slovenija,si,spain,españa,es,sweden,sverige,se,iceland,ísland,is,liechtenstein,li,
+norway,norge,no,united kingdom,great britain,england,scotland,wales,northern ireland,uk,gb
+""".replace("\n", "").split(","))
+
+# Brokers that take private clients only from the EU, EEA or UK, so they follow the rule for
+# everyone. The other platforms also serve clients elsewhere, who may buy US ETFs.
+_EU_UK_ONLY_PLATFORMS = frozenset(
+    {"trade_republic", "scalable_capital", "fineco", "directa", "euromobiliare", "moneyfarm"})
+
+NOT_SOLD_LABEL = (
+    "Usually not sold to private investors in the EU and UK: US funds have no EU information "
+    "sheet (KID). Look for a UCITS ETF on the same index."
+)
+
+
+def is_us_etf(symbol: str, isin: str | None, categories: list[str]) -> bool:
+    """A US-listed ETF. European ETFs in the lists carry an exchange suffix or a European ISIN."""
+    if "etf" not in categories:
+        return False
+    if isin:
+        return isin.upper().startswith("US")
+    return "." not in symbol or symbol.upper().endswith(".US")
+
+
+def not_sold_to(
+    profile: UserProfile, symbol: str, isin: str | None, categories: list[str]
+) -> bool:
+    """True when this person's brokers may not sell them this asset (PRIIPs rules): they live in
+    the EU, EEA or UK, or every platform they use serves only those countries."""
+    platforms = set(profile.trading_platforms)
+    covered = profile.country.strip().casefold() in _PRIIPS_COUNTRIES or (
+        bool(platforms) and platforms <= _EU_UK_ONLY_PLATFORMS)
+    return covered and is_us_etf(symbol, isin, categories)
+
+
+def candidate_not_sold(profile: UserProfile, c: AssetCandidate) -> bool:
+    return not_sold_to(profile, c.symbol, c.isin, c.asset_categories or [c.asset_type])
+
+
 class TradingPlatformService:
     def label(self, platform_name: str) -> str:
         return PLATFORM_LABELS.get(platform_name, platform_name.replace("_", " ").title())
@@ -47,6 +93,10 @@ class TradingPlatformService:
         candidate: AssetCandidate,
     ) -> PlatformAvailability:
         supported = list(dict.fromkeys(candidate.supported_platforms))
+        if candidate_not_sold(profile, candidate):
+            return PlatformAvailability(
+                status="restricted", label=NOT_SOLD_LABEL, supported_platforms=supported,
+            )
         user_platforms = list(dict.fromkeys(profile.trading_platforms))
         matched = [name for name in user_platforms if name in supported]
 

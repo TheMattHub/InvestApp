@@ -19,6 +19,7 @@ from investapp.models import (
     UserProfile,
 )
 from investapp.services import yahoo_health
+from investapp.services.platforms import candidate_not_sold
 
 logger = logging.getLogger(__name__)
 
@@ -1087,6 +1088,7 @@ class ScreeningEngine:
         if profile is None:
             return candidates
 
+        candidates = [c for c in candidates if not candidate_not_sold(profile, c)]
         risk_limit = self._risk_limit(profile)
         screened: list[AssetCandidate] = []
         for candidate in candidates:
