@@ -184,6 +184,37 @@ _SCHEMA_STATEMENTS: list[str] = [
         themes_json TEXT NOT NULL DEFAULT '[]',
         FOREIGN KEY (entry_id) REFERENCES watchlist_entries(entry_id) ON DELETE CASCADE
     )""",
+    # Source of truth for what is owned. watchlist_entries.entry_price and holding_metadata hold the
+    # position worked out from it (services/transactions.py), so readers need no arithmetic.
+    """CREATE TABLE IF NOT EXISTS transactions (
+        tx_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'dividend', 'fee')),
+        traded_at TEXT,
+        quantity REAL NOT NULL DEFAULT 0,
+        price REAL,
+        fee REAL NOT NULL DEFAULT 0,
+        amount REAL,
+        currency TEXT,
+        fx_rate REAL,
+        fx_date TEXT,
+        fx_pair TEXT,
+        note TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'manual',
+        import_ref TEXT,
+        name TEXT NOT NULL DEFAULT '',
+        asset_id TEXT NOT NULL DEFAULT '',
+        is_external INTEGER NOT NULL DEFAULT 0,
+        asset_type TEXT NOT NULL DEFAULT '',
+        regions_json TEXT NOT NULL DEFAULT '[]',
+        sectors_json TEXT NOT NULL DEFAULT '[]',
+        themes_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+    )""",
+    """CREATE INDEX IF NOT EXISTS idx_transactions_symbol ON transactions(profile_id, symbol)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_import_ref
+        ON transactions(profile_id, import_ref) WHERE import_ref IS NOT NULL""",
     """CREATE TABLE IF NOT EXISTS virtual_portfolios (
         portfolio_id INTEGER PRIMARY KEY AUTOINCREMENT,
         profile_id TEXT NOT NULL,
@@ -394,6 +425,24 @@ _MIGRATION_STATEMENTS: list[str] = [
 ]
 
 
+# A holding with no transactions (saved before they existed, or restored from an older backup)
+# becomes one opening buy. Safe to re-run.
+OPENING_BUYS_SQL = """
+    INSERT INTO transactions
+        (profile_id, symbol, kind, traded_at, quantity, price, currency, fx_rate, fx_date, fx_pair,
+         source, name, asset_id, is_external, asset_type, regions_json, sectors_json, themes_json,
+         created_at)
+    SELECT we.profile_id, we.symbol, 'buy', hm.purchase_date, hm.quantity, we.entry_price,
+           we.price_currency, hm.entry_fx_rate, hm.entry_fx_date, hm.entry_fx_pair,
+           'opening', we.name, we.asset_id, hm.is_external, hm.asset_type, hm.regions_json,
+           hm.sectors_json, hm.themes_json, we.added_at
+    FROM holding_metadata hm
+    JOIN watchlist_entries we ON we.entry_id = hm.entry_id
+    WHERE hm.quantity > 0 AND NOT EXISTS (
+        SELECT 1 FROM transactions t WHERE t.profile_id = we.profile_id AND t.symbol = we.symbol)
+"""
+
+
 def init_db() -> None:
     global _fts5_available
     with get_connection() as connection:
@@ -404,6 +453,7 @@ def init_db() -> None:
                 connection.execute(stmt)
             except sqlite3.OperationalError:
                 pass  # Column already exists — safe to skip.
+        connection.execute(OPENING_BUYS_SQL)
         # FTS5 virtual table for fast catalog search (Phase 3 — skipped in Phase 1).
         # When FTS5 is enabled, search_catalog() will use it; until then LIKE is used.
         _fts5_available = False
@@ -882,7 +932,18 @@ class AppRepository:
         )
 
     def remove_from_watchlist(self, profile_id: str, symbol: str) -> bool:
+        """Remove a watched or held asset. Removing a holding means it was never owned, so its
+        transactions go too; an asset sold earlier and only watched keeps its history."""
         with get_connection() as connection:
+            connection.execute(
+                """
+                DELETE FROM transactions WHERE profile_id = ? AND symbol = ? AND EXISTS (
+                    SELECT 1 FROM watchlist_entries we
+                    JOIN holding_metadata hm ON hm.entry_id = we.entry_id
+                    WHERE we.profile_id = transactions.profile_id AND we.symbol = transactions.symbol)
+                """,
+                (profile_id, symbol),
+            )
             cursor = connection.execute(
                 "DELETE FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
                 (profile_id, symbol),
@@ -1541,6 +1602,7 @@ class AppRepository:
                     "SELECT * FROM holding_metadata"
                 ).fetchall()
             ]
+            transactions = connection.execute("SELECT * FROM transactions ORDER BY tx_id").fetchall()
             alerts = [
                 dict(row)
                 for row in connection.execute(
@@ -1588,6 +1650,7 @@ class AppRepository:
             "profiles": profiles,
             "watchlist_entries": watchlist,
             "holding_metadata": holding_metadata,
+            "transactions": transactions,
             "alert_events": alerts,
             "recommendation_snapshots": snapshots,
             "virtual_portfolios": virtual_portfolios,
@@ -1599,6 +1662,7 @@ class AppRepository:
             "profiles": 0,
             "watchlist_entries": 0,
             "holding_metadata": 0,
+            "transactions": 0,
             "alert_events": 0,
             "recommendation_snapshots": 0,
             "virtual_portfolios": 0,
@@ -1619,8 +1683,12 @@ class AppRepository:
                 )
                 counts["profiles"] += 1
 
+            # An asset with a history here keeps it: merging two histories would count trades twice.
+            known = {(r["profile_id"], r["symbol"]) for r in connection.execute(
+                "SELECT DISTINCT profile_id, symbol FROM transactions").fetchall()}
             entry_id_map: dict[str, int] = {}
             for row in data.get("watchlist_entries", []):
+                has_history = (row["profile_id"], row["symbol"]) in known
                 try:
                     cursor = connection.execute(
                         """
@@ -1642,7 +1710,7 @@ class AppRepository:
                     )
                     counts["watchlist_entries"] += 1
                     # track mapping from exported entry_id to new entry_id
-                    if "entry_id" in row:
+                    if "entry_id" in row and not has_history:
                         entry_id_map[str(row["entry_id"])] = int(cursor.lastrowid)
                 except sqlite3.IntegrityError:
                     # Symbol already on the watchlist: attach the imported holding to that entry.
@@ -1650,7 +1718,7 @@ class AppRepository:
                         "SELECT entry_id FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
                         (row["profile_id"], row["symbol"]),
                     ).fetchone()
-                    if existing and "entry_id" in row:
+                    if existing and "entry_id" in row and not has_history:
                         entry_id_map[str(row["entry_id"])] = existing["entry_id"]
 
             for row in data.get("holding_metadata", []):
@@ -1686,6 +1754,20 @@ class AppRepository:
                     counts["holding_metadata"] += 1
                 except sqlite3.IntegrityError:
                     pass
+
+            columns = [r["name"] for r in connection.execute(
+                "PRAGMA table_info(transactions)").fetchall() if r["name"] != "tx_id"]
+            for row in data.get("transactions", []):
+                if (row["profile_id"], row["symbol"]) in known:
+                    continue
+                present = [c for c in columns if c in row]
+                cursor = connection.execute(
+                    f"INSERT OR IGNORE INTO transactions ({', '.join(present)}) "
+                    f"VALUES ({', '.join('?' * len(present))})",
+                    [row[c] for c in present],
+                )
+                counts["transactions"] += cursor.rowcount
+            connection.execute(OPENING_BUYS_SQL)
 
             for row in data.get("alert_events", []):
                 try:

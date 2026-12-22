@@ -18,15 +18,16 @@ from investapp.models import (
     SuitabilityProfile,
     TradingStyle,
     UserProfile,
+    WatchlistAddRequest,
 )
-from investapp.routers.prices import ensure_price
+from investapp.routers.transactions import save
+from investapp.routers.watchlist import first_buy
 from investapp.services import yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.platforms import NOT_SOLD_LABEL, TradingPlatformService
-from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import (
     AGE_RANGE_OPTIONS,
     ASSET_OPTIONS,
@@ -343,6 +344,28 @@ def add_to_watchlist_from_ui(
     sym = symbol.strip().upper()
     if not _repository.is_on_watchlist(DEFAULT_PROFILE_ID, sym):
         sym = canonical_symbol(sym)
+    qty: float | None = None
+    if quantity.strip():
+        try:
+            qty = float(quantity.strip())
+        except ValueError:
+            pass
+    buy = None
+    if qty is not None:
+        buy = first_buy(WatchlistAddRequest(
+            symbol=sym,
+            name=name.strip(),
+            asset_id=asset_id.strip(),
+            entry_price=price,
+            price_currency=price_currency.strip() or None,
+            quantity=qty,
+            purchase_date=purchase_date.strip() or None,
+            is_external=is_external.lower() in {"true", "1", "yes"},
+            asset_type=asset_type.strip(),
+            regions=[r.strip() for r in regions.split(",") if r.strip()],
+            sectors=[s.strip() for s in sectors.split(",") if s.strip()],
+            themes=[t.strip() for t in themes.split(",") if t.strip()],
+        ))
     entry = _repository.add_to_watchlist(
         profile_id=DEFAULT_PROFILE_ID,
         symbol=sym,
@@ -352,29 +375,13 @@ def add_to_watchlist_from_ui(
         price_currency=price_currency.strip() or None,
         notes=notes.strip(),
     )
-    if entry is None:
+    if buy is not None:
+        save(add=[buy])  # adds to the holding when the asset is owned already
+        msg = f"{sym} added to your portfolio."
+    elif entry is None:
         msg = f"{sym} is already on your watchlist."
     else:
         msg = f"{sym} added to watchlist."
-        qty: float | None = None
-        if quantity.strip():
-            try:
-                qty = float(quantity.strip())
-            except ValueError:
-                pass
-        if qty is not None:
-            _repository.save_holding_metadata(
-                entry_id=entry.entry_id,
-                quantity=qty,
-                purchase_date=purchase_date.strip() or None,
-                is_external=is_external.lower() in {"true", "1", "yes"},
-                asset_type=asset_type.strip(),
-                regions=[r.strip() for r in regions.split(",") if r.strip()],
-                sectors=[s.strip() for s in sectors.split(",") if s.strip()],
-                themes=[t.strip() for t in themes.split(",") if t.strip()],
-            )
-            ensure_price(sym)
-            record_entry_fx(_repository, entry.entry_id)
 
     query = urlencode({"message": msg})
     return RedirectResponse(url=f"/?{query}", status_code=303)

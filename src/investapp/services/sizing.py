@@ -33,7 +33,7 @@ from investapp.services.caps import (
     asset_cap_key,
     tag_cap,
 )
-from investapp.services.portfolio import _MINOR_UNIT_CURRENCIES
+from investapp.services.fx import MINOR_UNIT_CURRENCIES
 
 RISK_FACTOR = {"conservative": 0.6, "balanced": 0.8, "growth": 0.9, "aggressive": 1.0}
 _RATING_WEIGHT = {"Buy": 1.0, "Overweight": 0.6}
@@ -92,7 +92,7 @@ def suggest(
     base = portfolio.base_currency
     notes: list[str] = []
     cur = asset.price_currency
-    cur = _MINOR_UNIT_CURRENCIES.get(cur, cur) if cur else None
+    cur = MINOR_UNIT_CURRENCIES.get(cur, cur) if cur else None
     if cur and cur.upper() != base.upper():
         notes.append(f"currency risk: {cur.upper()}")
 

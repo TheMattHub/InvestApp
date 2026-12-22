@@ -38,7 +38,7 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
   ETFs, bonds, funds, and indices by type, sector, region, index membership, distribution
   policy (accumulating/distributing), and match score against your profile.
 - **Watchlist & portfolio tracking.** Add real holdings with live price, cost basis, and
-  unrealized P&L; or build **virtual portfolios** and run historical **what-if
+  unrealized P&L; record buys, sells and dividends and correct them later; or build **virtual portfolios** and run historical **what-if
   simulations** against real price history.
 - **Investment strategy guidance**, not just a ranked list — lump-sum vs. PAC
   (cost-averaging) vs. hybrid vs. wait, based on trend position, volatility, and your
