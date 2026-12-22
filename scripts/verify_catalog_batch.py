@@ -31,19 +31,20 @@ def verify_batch(
     """Verify one batch of unverified catalog symbols via Yahoo Finance.
 
     ``_provider`` is an optional pre-built QuoteProvider (used in tests).
-    Returns counts: ``{"checked": N, "verified": V, "failed": F, "dead": D}``."""
+    Returns counts: ``{"checked": N, "verified": V, "failed": F, "dead": D, "unanswered": U}``.
+    Unanswered symbols (Yahoo refused or was unreachable) keep their state and are tried again."""
     symbols = repo.get_symbols_to_verify(limit=batch_size, cooldown_days=cooldown_days)
     if not symbols:
-        return {"checked": 0, "verified": 0, "failed": 0, "dead": 0}
+        return {"checked": 0, "verified": 0, "failed": 0, "dead": 0, "unanswered": 0}
 
     if _provider is None:
         from investapp.services.providers import YahooBatchedQuoteProvider
         _provider = YahooBatchedQuoteProvider()
     try:
-        quotes = _provider.fetch_quotes(symbols)
+        quotes, unanswered = _provider.fetch_quotes_checked(symbols)
     except Exception as exc:
         logger.warning("verify_batch: quote fetch failed (%s) — skipping", exc)
-        quotes = {}
+        quotes, unanswered = {}, set(symbols)
 
     verified = failed = dead = 0
     for symbol in symbols:
@@ -51,7 +52,7 @@ def verify_batch(
         if q is not None and q.latest_price is not None:
             repo.mark_catalog_verified(symbol)
             verified += 1
-        else:
+        elif symbol not in unanswered:
             is_dead = repo.mark_verification_attempt_failed(symbol)
             if is_dead:
                 dead += 1
@@ -59,10 +60,11 @@ def verify_batch(
                 failed += 1
 
     logger.info(
-        "verify_batch: checked=%d verified=%d failed=%d dead=%d",
-        len(symbols), verified, failed, dead,
+        "verify_batch: checked=%d verified=%d failed=%d dead=%d unanswered=%d",
+        len(symbols), verified, failed, dead, len(unanswered),
     )
-    return {"checked": len(symbols), "verified": verified, "failed": failed, "dead": dead}
+    return {"checked": len(symbols), "verified": verified, "failed": failed, "dead": dead,
+            "unanswered": len(unanswered)}
 
 
 if __name__ == "__main__":

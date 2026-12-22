@@ -22,6 +22,7 @@ from investapp.models import (
     FundProfile,
     PeriodFigures,
 )
+from investapp.services import yahoo_health
 from investapp.services.providers import YahooAuth
 
 logger = logging.getLogger(__name__)
@@ -197,7 +198,8 @@ class YahooFundamentalsProvider:
         self._transport = transport  # tests inject httpx.MockTransport
 
     def _get(self, client: httpx.Client, url: str, params: dict) -> dict | None:
-        """GET with the crumb; a 401 refreshes auth once. None on any failure."""
+        """GET with the crumb; a 401 refreshes auth once. None on a failure; YahooRefused when
+        Yahoo will not serve us, which says nothing about the symbol."""
         for attempt in (0, 1):
             try:
                 response = client.get(
@@ -207,19 +209,26 @@ class YahooFundamentalsProvider:
                 )
                 if response.status_code == 401 and attempt == 0 and self._auth.ensure(client, force=True):
                     continue
+                if response.status_code in yahoo_health.REFUSAL_STATUS:
+                    raise yahoo_health.YahooRefused(response.status_code)
                 if response.status_code != 200:
                     return None
                 return response.json()
+            except yahoo_health.YahooRefused:
+                raise
             except Exception:
                 logger.debug("Yahoo fundamentals request failed: %s", url, exc_info=True)
                 return None
         return None
 
     def fetch(self, symbol: str) -> FundamentalsSnapshot | None:
-        """Snapshot for one symbol; None on 404 or when Yahoo returns nothing usable."""
+        """Snapshot for one symbol; None on 404 or when Yahoo returns nothing usable.
+        Raises YahooRefused rather than return half a snapshot, which would replace a full one."""
         now = int(time.time())
         with httpx.Client(timeout=15.0, follow_redirects=True, transport=self._transport) as client:
             if not self._auth.ensure(client):
+                if (status := yahoo_health.token_refusal()) is not None:
+                    raise yahoo_health.YahooRefused(status)
                 return None
             summary_payload = self._get(client, _SUMMARY_URL.format(symbol=symbol), {"modules": _MODULES})
             ts_payload = self._get(
@@ -267,9 +276,17 @@ class FundamentalsService:
         stale = self._repo.get_stale_fundamentals_symbols(symbols, max_age_days)
         report = FundamentalsRefreshReport(skipped_fresh=len(symbols) - len(stale))
 
+        refusals: list[int] = []
+
         def fetch(symbol: str) -> FundamentalsSnapshot | None:
+            if yahoo_health.TOO_MANY_REQUESTS in refusals:  # more requests would prolong it
+                refusals.append(yahoo_health.TOO_MANY_REQUESTS)
+                return None
             try:
                 return self._provider.fetch(symbol)
+            except yahoo_health.YahooRefused as exc:
+                refusals.append(exc.status)
+                return None
             except Exception:
                 logger.warning("Fundamentals fetch failed for %s", symbol, exc_info=True)
                 return None
@@ -283,12 +300,16 @@ class FundamentalsService:
             report.fetched += 1
             if self._repo.upsert_fundamentals(snapshot):
                 report.changed += 1
+        report.refused = len(refusals)
+        if refusals or report.fetched:
+            yahoo_health.report(yahoo_health.FUNDAMENTALS, refusals[0] if refusals else None,
+                                refused=len(refusals), total=len(stale))
         return report
 
     def run_weekly(self) -> FundamentalsRefreshReport:
         report = self.refresh(self.default_symbols())
         logger.info(
-            "refresh_fundamentals: fetched=%d changed=%d failed=%d skipped_fresh=%d",
-            report.fetched, report.changed, len(report.failed), report.skipped_fresh,
+            "refresh_fundamentals: fetched=%d changed=%d failed=%d refused=%d skipped_fresh=%d",
+            report.fetched, report.changed, len(report.failed), report.refused, report.skipped_fresh,
         )
         return report

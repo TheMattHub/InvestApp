@@ -122,6 +122,9 @@ INVESTAPP_AUTH_PASSWORD=
 The default provider is **multi** — Yahoo Finance (batched) as the primary quote source,
 cross-validated against Stooq / Twelve Data. Change it on the Config page at any time.
 
+Yahoo sometimes refuses a computer's requests for a while. The Dashboard then says so, and prices
+come from Yahoo's price history service until live quotes work again.
+
 | Provider | Description |
 |---|---|
 | `demo` | Offline, deterministic fake data |
@@ -155,6 +158,8 @@ pip install -e ".[ai]"
 - **Analysts:** three investor-style analysts for stocks (quality compounder, deep value,
   GARP) and a holdings-based look-through for ETFs; a weekly run keeps views of your holdings
   and watchlist fresh, sent as one half-price Batch API request.
+- **Scorecard:** once a view's horizon has passed, it is scored against its regional benchmark;
+  the System page shows hit rate and excess return per source.
 - **Portfolio assessment:** a monthly review of the whole portfolio against your profile and
   the market, with scores, rebalancing ideas and proposed position caps.
 - **Guardrails:** amounts are computed locally within caps (single stock, sector/theme fund,

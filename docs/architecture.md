@@ -71,6 +71,7 @@ Installed with the `ai` extra; the app runs unchanged without it.
 - `services/ai_budget.py` reserves the worst-case cost before every call against a monthly cap and settles real usage after.
 - `services/ai_payload.py` builds prompts from allow-listed fields only; `services/ai_privacy.py` blocks any cloud prompt that contains the user's amounts.
 - `services/analysis/` holds the stock analysts, the ETF look-through, the 5-step blend and the segment runner; every view goes to an append-only decision log.
+- `services/analysis/scorecard.py` settles each logged view once at its horizon against its regional benchmark and reports hit rate and excess return per source.
 - `services/sizing.py` and `services/caps.py` turn ratings into amounts locally, within caps the AI may tighten but never loosen without approval.
 - `services/portfolio_assessment.py` runs the monthly whole-portfolio review.
 

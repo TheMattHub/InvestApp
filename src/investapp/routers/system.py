@@ -115,6 +115,9 @@ def initialize_catalog(
                     )
                     if result["checked"] == 0:
                         break
+                    if result["unanswered"] == result["checked"]:
+                        _log.warning("catalog_init: Yahoo is not answering; the 2-hourly job continues")
+                        break
                     time.sleep(1)
                 _log.info("catalog_init: verification loop complete")
         finally:
