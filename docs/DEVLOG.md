@@ -298,3 +298,11 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   profile, names one fund for each, and "I bought it" opens the purchase dialog.
 - Ruling: only the three core parts count, not the satellite themes, because those overlap with shares.
 - Ruling: bond and cash ideas prefer the user's own currency. The ranking seldom holds bonds, so ideas also come from the active list.
+
+### 2026-12-22 (savings goal)
+- Portfolio page: one goal with an amount and a date, and whether saving as planned gets there: ahead, on track or behind,
+  with the extra monthly amount that would close the gap.
+- Ruling: growth after inflation is fixed at 4.5% for shares, 1% for bonds and 0% for cash, below the US record since 1900
+  (6.6%, 1.6% and 0.5%, UBS Yearbook 2026), because the US did better than most countries. The yearly swings (17%, 7%, 1%)
+  are round estimates. Cost if wrong: the date or the monthly amount is off, so the card calls it an average, not a promise.
+- Limit: the whole portfolio counts towards the one goal.
