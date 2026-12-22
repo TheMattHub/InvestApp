@@ -38,8 +38,10 @@ class Position:
 
 
 def _order(t: Transaction) -> tuple[str, bool, int]:
-    # Undated opening buys come first, and a day's buys before its sells.
-    return (t.traded_at or "", t.kind == "sell", t.tx_id)
+    # Undated opening buys come first, and a day's buys before its sells. Entries with a time keep
+    # their order; a sale known only by its day comes after them.
+    when, is_sell = t.traded_at or "", t.kind == "sell"
+    return (f"{when}T99" if is_sell and len(when) == 10 else when, is_sell, t.tx_id)
 
 
 def position(transactions: Iterable[Transaction]) -> Position:

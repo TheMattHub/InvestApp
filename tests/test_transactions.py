@@ -63,6 +63,13 @@ def test_selling_keeps_the_average_and_a_full_sale_keeps_the_history(repo):
     assert held(repo) == (1, 200, "2026-04-01")
 
 
+def test_a_sale_known_by_its_day_follows_that_days_timed_buys(repo):
+    service = TransactionService()
+    service.apply(add=[tx(day="2026-01-10T09:30:00+00:00")])
+    service.apply(add=[tx("sell", 4, 150, "2026-01-10")])
+    assert held(repo)[0] == 6
+
+
 def test_dividends_do_not_change_the_holding(repo):
     TransactionService().apply(add=[tx(), tx("dividend", day="2026-05-01", amount=12.5)])
     assert held(repo) == (10, 100, "2026-01-10")
