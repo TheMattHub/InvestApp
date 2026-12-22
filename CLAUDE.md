@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**675 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**683 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -12,7 +12,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT`
 - `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
 - `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
-- `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`.
+- `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`. `canonical_symbol("AAPL")` → `AAPL.US`: both add endpoints use it, and `by_symbol()` lets US listings answer to the plain ticker.
 - `services/universe_loader.py` — reads `data/universes/*.csv`, thread-safe; `_slugify(symbol) = re.sub(r"[^a-z0-9]+", "-", symbol.lower())`
 - `services/providers.py` — `YahooBatchedQuoteProvider` (100/batch, 4 workers), `YahooQuoteProvider`, `ScreeningEngine`, `_CANDIDATE_LIMIT=400`
 - `services/yahoo_health.py` — last Yahoo refusal (401/403/429) per area (`quotes`, `prices`, `fundamentals`), in memory; `warnings()` feeds the Dashboard and Provider Stack card; 15 min pause after a refused crumb. Batched quotes with no answer fall back to the chart endpoint (one request per symbol, 20 s limit, answers shared 5 min). `fetch_quotes_checked(symbols) → (quotes, unanswered)`: unanswered says nothing about the symbol, so `verify_batch` never counts it as a failure
@@ -107,6 +107,8 @@ TIERS (cost partition)
 | `database_backup` | daily 05:00, only if `INVESTAPP_DB_BACKUP_KEEP` > 0 (Docker: 7) |
 
 `schedule_missed_jobs()` records the weekly/monthly jobs in `job_runs` and runs a missed one after start-up (`_CATCH_UP_JOBS`); never on a first start.
+
+First start: the start-up thread calls `MonitoringWorkflow.prepare_first_start()` before the first cycle. It loads the built-in lists when the catalog is empty and fetches a price for active assets that never had one. The first ranking also recomputes the tiers. Saving a holding calls `routers/prices.ensure_price(symbol)`, so its value is right at once.
 
 ### Scripts (`scripts/`)
 

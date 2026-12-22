@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import lru_cache
 
-from investapp.catalog import load_catalog
+from investapp.catalog import by_symbol, load_catalog
 from investapp.models import (
     AllocationBreakdown,
     AllocationBucket,
@@ -37,7 +37,7 @@ def _catalog_index() -> dict[str, AssetCandidate]:
 @lru_cache(maxsize=1)
 def _catalog_by_symbol() -> dict[str, AssetCandidate]:
     """Catalog symbol (uppercase) → AssetCandidate, lazy-built from the full catalog."""
-    return {a.symbol.upper(): a for a in load_catalog()}
+    return by_symbol(load_catalog())
 
 
 def _utc_now() -> str:

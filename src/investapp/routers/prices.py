@@ -136,6 +136,16 @@ def daily_history(symbol: str, horizon_key: str) -> list[AssetPriceSnapshot]:
     return stored
 
 
+def ensure_price(symbol: str) -> None:
+    """Called when a holding is saved: fetch its recent closes if no price is stored, so its value
+    is right at once instead of standing at cost until the next refresh. Never raises."""
+    try:
+        if _repository.get_latest_price_snapshot(symbol) is None:
+            daily_history(symbol, "1m")
+    except Exception:
+        logger.warning("No first price for %s; the next refresh will retry", symbol, exc_info=True)
+
+
 @router.get("/{symbol}")
 def get_prices(
     symbol: str,
