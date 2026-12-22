@@ -9,11 +9,14 @@ from investapp.models import (
     IsinLookupResult,
     PortfolioSummary,
     PortfolioValueHistory,
+    TransactionInput,
 )
 from investapp.routers.prices import daily_history
+from investapp.routers.transactions import save
 from investapp.services import company_exposure
 from investapp.services.isin_lookup import IsinLookupService
-from investapp.services.portfolio import PortfolioService, record_entry_fx
+from investapp.services.portfolio import PortfolioService
+from investapp.services.transactions import TransactionService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
@@ -88,12 +91,13 @@ def update_holding_metadata(
     watchlist = repo.get_watchlist(profile_id)
     if not any(e.entry_id == entry_id for e in watchlist):
         raise HTTPException(status_code=404, detail=f"Watchlist entry {entry_id} not found.")
-    repo.save_holding_metadata(
-        entry_id=entry_id,
-        quantity=quantity,
-        purchase_date=purchase_date,
-        is_external=is_external,
-        asset_type=asset_type,
-    )
-    record_entry_fx(repo, entry_id, profile_id)
+    symbol = next(e.symbol for e in watchlist if e.entry_id == entry_id)
+    trades = [t for t in TransactionService().list(profile_id, symbol) if t.kind in ("buy", "sell")]
+    if len(trades) != 1:
+        raise HTTPException(status_code=409, detail="Correct the buys and sells of this asset instead.")
+    old = trades[0]
+    save(profile_id, correct={old.tx_id: TransactionInput(
+        symbol=symbol, kind="buy", quantity=quantity, traded_at=purchase_date, price=old.price,
+        fee=old.fee, currency=old.currency, note=old.note,
+        is_external=is_external, asset_type=asset_type)})
     return repo.get_holding_metadata(entry_id)

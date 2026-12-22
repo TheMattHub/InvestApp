@@ -19,7 +19,7 @@ import httpx
 
 from investapp.services import fx
 from investapp.services.analysis.blend import rating_for
-from investapp.services.portfolio import _MINOR_UNIT_CURRENCIES
+from investapp.services.fx import MINOR_UNIT_CURRENCIES
 from investapp.services.providers import YahooQuoteProvider
 from investapp.storage import AppRepository
 
@@ -180,7 +180,7 @@ class SettlementService:
         closes = {date.fromisoformat(b["recorded_at"]): b["price"] for b in bars if b["price"] > 0}
         # Minor units (GBp) differ from the major one by a constant, which cancels in a return.
         currency = bars[-1]["price_currency"] if bars else None
-        currency = fx.normalize_currency(_MINOR_UNIT_CURRENCIES.get(currency, currency))
+        currency = fx.normalize_currency(MINOR_UNIT_CURRENCIES.get(currency, currency))
         self._series[symbol] = (closes, currency)
         return self._series[symbol]
 

@@ -856,18 +856,44 @@
     }
   }
 
+  // One dialog for every trade. kind: buy | sell | dividend. first: the asset is not owned yet.
+  // tx: the recorded entry being corrected.
+  const _TRADE_WORDS = {
+    first: ['Shares owned', 'Purchase date', 'Add to portfolio'],
+    buy: ['Shares bought', 'Purchase date', 'Record purchase'],
+    sell: ['Shares sold', 'Sale date', 'Record sale'],
+    dividend: ['Amount received', 'Payment date', 'Record dividend'],
+    fee: ['Amount paid', 'Date', 'Record fee'],
+  };
   function openPortfolioModal(symbol, name, assetId, assetType, price, currency) {
-    _pamCurrent = { symbol, name, assetId, assetType, price, currency };
-    document.getElementById('pam-symbol').textContent = symbol;
-    document.getElementById('pam-name').textContent = name;
-    document.getElementById('pam-qty').value = '';
-    document.getElementById('pam-price').value = (price != null && price > 0) ? Number(Number(price).toPrecision(6)) : '';
-    document.getElementById('pam-date').value = '';
-    document.getElementById('pam-error').style.display = 'none';
-    const submitBtn = document.getElementById('pam-submit');
-    submitBtn.disabled = false; submitBtn.textContent = 'Add to portfolio';
-    document.getElementById('pam-backdrop').classList.add('open');
-    setTimeout(() => document.getElementById('pam-qty').focus(), 60);
+    openTradeModal({ kind: 'buy', first: true, symbol, name, assetId, assetType, price, currency });
+  }
+  function openTradeModal(t) {
+    _pamCurrent = t;
+    const el = id => document.getElementById(id);
+    const tx = t.tx, cash = t.kind === 'dividend' || t.kind === 'fee';
+    const [qty, date, submit] = _TRADE_WORDS[t.first ? 'first' : t.kind];
+    const unit = t.currency ? ` in ${t.currency}` : '';
+    const optional = ' <span class="text-muted" style="font-weight:400;">(optional)</span>';
+    el('pam-symbol').textContent = t.symbol;
+    el('pam-name').textContent = t.name || '';
+    el('pam-qty-label').textContent = qty + (cash ? unit : '');
+    el('pam-price-label').innerHTML = _esc('Price per share' + unit) + (t.first || tx ? optional : '');
+    el('pam-date-label').innerHTML = date + (t.first || tx ? optional : '');
+    document.querySelectorAll('.pam-trade').forEach(f => { f.hidden = cash; });
+    el('pam-qty').value = tx ? (cash ? tx.amount : tx.quantity) : '';
+    el('pam-price').value = tx ? (tx.price ?? '') : t.price > 0 ? Number(Number(t.price).toPrecision(6)) : '';
+    el('pam-fee').value = tx && tx.fee ? tx.fee : '';
+    const now = new Date();
+    const today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    el('pam-date').max = today;
+    el('pam-date').value = tx ? (tx.traded_at || '').slice(0, 10) : t.first ? '' : today;
+    el('pam-error').style.display = 'none';
+    el('pam-delete').style.display = tx ? '' : 'none';
+    el('pam-submit').disabled = false;
+    el('pam-submit').textContent = tx ? 'Save' : submit;
+    el('pam-backdrop').classList.add('open');
+    setTimeout(() => el('pam-qty').focus(), 60);
   }
 
   function closePortfolioModal() {
@@ -875,52 +901,113 @@
     _pamCurrent = null;
   }
 
-  async function submitPortfolioModal() {
+  function _tradeError(text) {
     const errEl = document.getElementById('pam-error');
-    errEl.style.display = 'none';
-    const qty = parseFloat(document.getElementById('pam-qty').value);
-    if (!qty || qty <= 0) {
-      errEl.textContent = 'Enter how many shares you own.';
-      errEl.style.display = '';
-      document.getElementById('pam-qty').focus();
-      return;
-    }
-    const { symbol, name, assetId, assetType, currency } = _pamCurrent;
-    const submitBtn = document.getElementById('pam-submit');
-    submitBtn.disabled = true; submitBtn.textContent = 'Adding…';
-    try {
-      const body = {
-        symbol, name,
-        asset_id: assetId || symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        asset_type: assetType || '',
-        quantity: qty,
-      };
-      const priceVal = parseFloat(document.getElementById('pam-price').value);
-      if (!isNaN(priceVal) && priceVal > 0) { body.entry_price = priceVal; body.price_currency = currency || ''; }
-      const dateVal = document.getElementById('pam-date').value;
-      if (dateVal) body.purchase_date = dateVal;
-      const resp = await fetch('/api/watchlist/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(body),
+    errEl.textContent = text;
+    errEl.style.display = '';
+  }
+  async function _sendTrade(method, path, body) {
+    const resp = await fetch('/api/transactions/' + path, {
+      method, credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+    });
+    if (resp.ok) return;
+    const detail = (await resp.json().catch(() => ({}))).detail;
+    throw new Error(Array.isArray(detail) ? detail.map(d => d.msg.replace(/^Value error, /, '')).join(' ')
+      : detail || 'That did not work. Try again.');
+  }
+  function _tradeSaved(message) {
+    closePortfolioModal();
+    showBuildToast(message, 'success');
+    _portfolioChanged();
+    if (document.getElementById('page-portfolio').classList.contains('active')) loadPortfolio();
+  }
+
+  async function submitPortfolioModal(event) {
+    event.preventDefault();
+    const t = _pamCurrent, tx = t.tx, cash = t.kind === 'dividend' || t.kind === 'fee';
+    const num = id => parseFloat(document.getElementById(id).value);
+    const qty = num('pam-qty'), price = num('pam-price');
+    let date = document.getElementById('pam-date').value;
+    if (!(qty > 0)) { _tradeError(cash ? 'Enter the amount.' : 'Enter how many shares.'); return; }
+    if (!cash && !t.first && !tx && isNaN(price)) { _tradeError('Enter the price per share.'); return; }
+    if (!t.first && !tx && !date) { _tradeError('Enter the date.'); return; }
+    // An exact time stays when only something else was corrected.
+    if (tx && tx.traded_at && tx.traded_at.slice(0, 10) === date) date = tx.traded_at;
+    const body = { symbol: t.symbol, kind: t.kind, traded_at: date || null, currency: t.currency || null };
+    if (cash) body.amount = qty;
+    else Object.assign(body, { quantity: qty, price: isNaN(price) ? null : price, fee: num('pam-fee') || 0 });
+    if (tx) body.note = tx.note;
+    if (t.first) {
+      Object.assign(body, {
+        name: t.name, asset_type: t.assetType || '',
+        asset_id: t.assetId || t.symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
       });
-      if (resp.status === 409) {
-        errEl.textContent = symbol + ' is already in your portfolio.';
-        errEl.style.display = '';
-        submitBtn.disabled = false; submitBtn.textContent = 'Add to portfolio';
-        return;
-      }
-      if (!resp.ok) throw new Error('http ' + resp.status);
-      closePortfolioModal();
-      showBuildToast(symbol + ' added to your portfolio', 'success');
-      // Owned now, so it leaves the watchlist (the server drops it on the next load).
-      document.querySelectorAll('#page-watchlist .arow').forEach(r => { if (r.dataset.symbol === symbol) r.remove(); });
-      _portfolioChanged();
-    } catch(e) {
-      submitBtn.disabled = false; submitBtn.textContent = 'Did not work, try again';
-      setTimeout(() => { submitBtn.textContent = 'Add to portfolio'; }, 2500);
     }
+    const submitBtn = document.getElementById('pam-submit');
+    submitBtn.disabled = true;
+    try {
+      await (tx ? _sendTrade('PUT', tx.tx_id, body) : _sendTrade('POST', '', [body]));
+      // Owned now, so it leaves the watchlist (the server drops it on the next load).
+      if (t.kind === 'buy') document.querySelectorAll('#page-watchlist .arow').forEach(r => { if (r.dataset.symbol === t.symbol) r.remove(); });
+      _tradeSaved(tx ? `${t.symbol} entry corrected` : t.first ? `${t.symbol} added to your portfolio`
+        : `${t.symbol} ${_TRADE_WORDS[t.kind][2].replace('Record ', '')} recorded`);
+    } catch (e) {
+      _tradeError(e.message);
+      submitBtn.disabled = false;
+    }
+  }
+
+  // First press asks, second does it; it forgets by itself after 4 seconds.
+  function _armed(btn, question) {
+    if (btn.dataset.armed) return true;
+    const label = btn.innerHTML;
+    btn.dataset.armed = '1';
+    btn.textContent = question;
+    setTimeout(() => { delete btn.dataset.armed; btn.innerHTML = label; }, 4000);
+    return false;
+  }
+  async function deleteTrade(btn) {
+    if (!_armed(btn, 'Press again to delete')) return;
+    const { symbol, tx } = _pamCurrent;
+    try {
+      await _sendTrade('DELETE', tx.tx_id);
+      _tradeSaved(`${symbol} entry deleted`);
+    } catch (e) { _tradeError(e.message); }
+  }
+
+  let _trades = [];
+  const _TRADE_NAMES = { buy: 'Bought', sell: 'Sold', dividend: 'Dividend', fee: 'Fee' };
+  const _TRADES_SHOWN = 8;
+  async function loadTrades() {
+    const box = document.getElementById('portfolio-trades');
+    try {
+      const resp = await fetch('/api/transactions/');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      _trades = await resp.json();
+    } catch (e) { box.innerHTML = '<p class="text-sm text-muted">Could not load your trades.</p>'; return; }
+    document.getElementById('trades-panel').style.display = _trades.length ? '' : 'none';
+    box.innerHTML = '<div class="arows">' + _trades.map((t, i) => {
+      const cur = _esc(t.currency || '');
+      const units = t.kind === 'buy' || t.kind === 'sell';
+      const total = units ? (t.price != null ? t.price * t.quantity : null) : t.amount;
+      const what = units ? ` ${Number(t.quantity).toLocaleString(undefined, { maximumFractionDigits: 8 })}${t.price != null ? ' at ' + _fmt(t.price) : ''}` : '';
+      return `<div class="arow"${i >= _TRADES_SHOWN ? ' hidden' : ''}><div class="arow-main is-trade" onclick="editTrade(${i})">
+        <div class="arow-id"><span class="arow-sym">${_esc(t.symbol)}</span><span class="arow-name">${_TRADE_NAMES[t.kind]}${what}</span></div>
+        <div class="arow-num">${total != null ? `${_fmt(total)} <span class="text-subtle">${cur}</span>` : ''}
+          <span class="text-xs text-muted">${_day(t.traded_at) || 'No date'}</span></div>
+        <button class="icon-btn" aria-label="Correct this ${_esc(t.symbol)} entry" title="Correct">${_ic('pencil')}</button>
+      </div></div>`;
+    }).join('') + '</div>' + (_trades.length > _TRADES_SHOWN
+      ? `<button class="btn btn-ghost btn-sm" style="margin-top:12px;" onclick="showAllTrades(this)">Show all ${_trades.length}</button>` : '');
+  }
+  function showAllTrades(btn) {
+    document.querySelectorAll('#portfolio-trades .arow').forEach(r => { r.hidden = false; });
+    btn.remove();
+  }
+  function editTrade(i) {
+    const tx = _trades[i];
+    openTradeModal({ kind: tx.kind, tx, symbol: tx.symbol, name: tx.name, currency: tx.currency });
   }
 
   let _portfolioInitialized = false;
@@ -1114,6 +1201,7 @@
 
     renderAllocation(allocation);
     renderCurrencyExposure(summary);
+    loadTrades();
     loadLookThrough();
     loadDeepDiveSuggestions();
     loadAssessmentLatest();
@@ -1146,21 +1234,18 @@
         ${h.cost_at_today_fx ? '<p>No exchange rate is stored for the purchase date, so the cost uses today\'s rate.</p>' : ''}
         <div class="btn-row">
           <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}Price chart</button>
+          ${[['buy', 'Buy more', 'plus'], ['sell', 'Sell', 'minus'], ['dividend', 'Dividend', 'coins']].map(([kind, label, icon]) =>
+            `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify({ kind, symbol: h.symbol, name: h.name, currency: h.price_currency || '' }))})">${_ic(icon)}${label}</button>`).join('')}
           ${_deepDiveBtn(h.symbol, h.name)}
           <button class="btn btn-danger btn-sm" onclick="removeHolding(this)">${_ic('trash-2')}Remove</button></div>
       </div>
     </div>`;
   }
 
-  // Two presses: the first asks, the second removes. It forgets by itself after 4 seconds.
+  // For something entered by mistake; a sale goes through Sell.
   async function removeHolding(btn) {
     const symbol = btn.closest('[data-symbol]').dataset.symbol;
-    if (!btn.dataset.armed) {
-      btn.dataset.armed = '1';
-      btn.textContent = `Press again to remove ${symbol}`;
-      setTimeout(() => { delete btn.dataset.armed; btn.innerHTML = _ic('trash-2') + 'Remove'; }, 4000);
-      return;
-    }
+    if (!_armed(btn, `Press again to delete ${symbol} and its trades`)) return;
     try {
       const r = await fetch('/api/watchlist/' + encodeURIComponent(symbol), { method: 'DELETE' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
