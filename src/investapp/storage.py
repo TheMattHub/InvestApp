@@ -226,6 +226,12 @@ _SCHEMA_STATEMENTS: list[str] = [
         prices_fixed INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (symbol, split_on)
     )""",
+    # A company's main business, from Yahoo; '' when it has none for the symbol.
+    """CREATE TABLE IF NOT EXISTS asset_industries (
+        symbol TEXT PRIMARY KEY,
+        industry TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS savings_goals (
         profile_id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -1410,6 +1416,18 @@ class AppRepository:
         if row is None or row["oldest"] is None:
             return None
         return str(row["oldest"])[:10]
+
+    def save_industries(self, industries: dict[str, str]) -> None:
+        now = datetime.now(UTC).isoformat()
+        with get_connection() as connection:
+            connection.executemany(
+                "INSERT OR REPLACE INTO asset_industries (symbol, industry, fetched_at) VALUES (?, ?, ?)",
+                [(symbol, industry, now) for symbol, industry in industries.items()])
+
+    def get_industries(self, since: str = "") -> dict[str, str]:
+        with get_connection() as connection:
+            return {r["symbol"]: r["industry"] for r in connection.execute(
+                "SELECT symbol, industry FROM asset_industries WHERE fetched_at >= ?", (since,)).fetchall()}
 
     def save_splits(self, symbol: str, splits: dict[str, tuple[float, float]]) -> None:
         """{day: (new units, old units)}; a split that is known already stays as it is."""

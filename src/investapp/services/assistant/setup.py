@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from investapp.models import UserProfile
+from investapp.services import exclusions
 from investapp.services.profile import AGE_RANGE_OPTIONS, REGION_OPTIONS
 
 
@@ -45,10 +46,11 @@ _GOALS = {
     "inflation_protection": "Keep up with prices",
 }
 _EXPERIENCE = {"beginner": "New to it", "intermediate": "Some experience", "advanced": "Very experienced"}
-# Only tags the asset lists carry: leaving out anything else would do nothing.
+# Only what the app can recognise: leaving out anything else would do nothing.
 _EXCLUDABLE = {
     "energy": "Energy", "financials": "Banks and insurers", "healthcare": "Healthcare",
     "materials": "Materials and mining", "real-estate": "Real estate", "technology": "Technology",
+    **exclusions.TOPIC_LABELS,
 }
 _CURRENCIES = ("EUR", "USD", "GBP", "CHF", "SEK", "DKK", "NOK", "PLN", "CAD", "AUD", "HKD", "JPY")
 
@@ -110,6 +112,7 @@ def steps(profile: UserProfile | None) -> list[Step]:
                      options=[Option(value=r, label=r) for r in REGION_OPTIONS],
                      value=p.preferred_regions if p else []),
             Question(id="exclude", label="Anything to leave out?", type="many",
+                     help=exclusions.HOW_TOPICS_WORK,
                      options=_options(_EXCLUDABLE),
                      value=[s for s in p.excluded_sectors if s in _EXCLUDABLE] if p else []),
             Question(id="likes", label="Anything you prefer?", type="many",

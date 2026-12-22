@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from investapp.catalog import load_catalog
 from investapp.models import EnrichedHolding, InvestmentHorizon, RiskTolerance
-from investapp.services import caps, share_splits
+from investapp.services import caps, exclusions, share_splits
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.profile import ProfileService
@@ -134,12 +134,18 @@ def _profile(profile, holdings: list[EnrichedHolding], repo: AppRepository) -> l
             key="short-and-bold", title="A short horizon and a high risk level don't fit together",
             detail="A fall in the market may not recover before you need the money.",
             send="less risk", action="Lower the risk"))
-    left_out = {s.lower() for s in profile.excluded_sectors}
-    held = [h.symbol for h in holdings if left_out & {s.lower() for s in h.sectors[:1]}]
+    held = [h.symbol for h in holdings if exclusions.matches(profile, h, main_only=True)]
     if held:
         out.append(Finding(
-            key=f"excluded:{','.join(sorted(held))}", title=f"You own {_names(held)}, from a sector you left out",
+            key=f"excluded:{','.join(sorted(held))}", title=f"You own {_names(held)}, which you wanted to leave out",
             detail="Either the profile or the holding is out of date.", page="profile", action="Open your profile"))
+    unknown = exclusions.unknown(profile)
+    if unknown:
+        out.append(Finding(
+            key=f"unknown-exclusion:{','.join(sorted(unknown))}",
+            title="Part of what you want to leave out can't be checked",
+            detail=f"No data in InvestApp says which companies have to do with {', '.join(unknown)}, so nothing "
+                   "is left out for it.", page="profile", action="Open your profile"))
     if profile.monthly_budget > 0 and not repo.list_reminders():
         out.append(Finding(
             key="no-reminder", title="You plan to invest every month but have no reminder for it",

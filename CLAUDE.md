@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1173 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1187 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -29,6 +29,7 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`, AI keys (`ai_provider=none|anthropic|local`, `anthropic_api_key`, `ai_local_base_url`, `ai_local_model`, `ai_model_default`, `ai_model_thorough`, `ai_monthly_budget_usd=90`, `ai_tier3_share_pct=0`, `ai_share_portfolio_weights=0`)
 - `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
 - `services/transactions.py` — `TransactionService`: the record of buys, sells, dividends and fees, and the source of truth for what is owned. `apply(add=, correct=, delete=, restore=, unlist=) → TransactionChange` is the only way to change it: all or none, then `position()` replays each touched asset at average cost (buying fees included) and stores quantity, average price, first purchase date and the cost-weighted purchase FX rate in `holding_metadata` / `watchlist_entries`, where everything else reads them. Never write those two for an owned asset directly: the next trade would overwrite it. `undo(change)` reverses one call; `remove_holding(symbol)` forgets a mistake, a sale is a `sell` entry. A known `import_ref` is skipped and listed. Holdings without entries become one opening buy (`OPENING_BUYS_SQL`, at start-up and before each change). Request handlers use `routers/transactions.save()`, which also fetches the price and FX rate
+- `services/exclusions.py` — what the profile leaves out (`excluded_sectors`): asset-list sector tags, and topics (tobacco, weapons, gambling, alcohol, fossil fuels) by Yahoo's industry for a company (`asset_industries`; search endpoint, no crumb). `matches(profile, asset)` is the only test for it: used by screening (never brought back by the fallback), scoring and the check-up. Industries are looked up only while a topic is left out: after saving a profile (about a minute, in the background) and by the daily job `refresh_industries`; kept 180 days. Funds are not checked, and `unknown()` / `unchecked()` say on the profile page what can't be. Never add topics as sector tags: caps and allocation read those
 - `services/share_splits.py` — splits of followed assets from Yahoo (`asset_splits`; job `check_splits`, and after each change to the record). A holding never changes by itself, because a broker shows old purchases in today's shares: `pending()` asks how many shares the broker shows now (Portfolio, Holdings; the check-up), and the answer becomes one `split` entry per split (`quantity` = new shares per old one, 1 = already counted). `import_ref` `split:SYMBOL:DAY` keeps it from counting twice; deleting the entry brings the question back. Stored closes from before a split are downloaded again (`replace_prices_before`), never multiplied. An asset with an open question is left out of the true returns. Practice portfolios have no splits
 - `services/true_returns.py` — `true_returns(repo)`: money-weighted return of the recorded trades (yearly rate, or growth so far under a year) next to the same money in `DEFAULT_BENCHMARK` on the same days; dividends per year. Index and FX closes come dividend-adjusted from Yahoo into memory (6 h), never into the database. An asset with an undated or unpriced trade is left out whole and listed
 - `services/money_split.py` — `split_money(repo, profile, amount)`: new money divided between the plan's core parts (`CORE_ALLOCATIONS`: shares, bonds, cash) by how far each is below target, never selling; one idea per part (largest broad fund held, else a broad fund that fits: `_best`). No AI. With no cash recorded, cash takes its plain share, because bank balances are not in the app. Gold and crypto funds are outside the plan (`part_of_plan` → None)
@@ -128,6 +129,7 @@ TIERS (cost partition)
 | `collect_ai_batches` | every 15 min, and at start-up |
 | `settle_ai_views` | daily 01:30, and at start-up |
 | `check_splits` | at start-up, then daily |
+| `refresh_industries` | at start-up, then daily (only while the profile leaves out a topic) |
 | `trading_check` | every 5 min, and at start-up (loss caps, unfinished orders, expired requests) |
 | `practice_values` | hourly, and at start-up (prices and today's value of each practice portfolio) |
 | `assistant_reminders` | hourly, sends from 08:00: due reminders, and once a week the check-up |
@@ -281,7 +283,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 | Region match | +14 |
 | Primary sector (`sectors[0]`) | +12 |
 | Secondary/cross-tag sector | +6 |
-| Excluded sector | −25 |
+| Excluded sector or topic | −25 |
 | Risk alignment (dist 0/1/2/3+) | +18/+10/+2/−10 |
 | Investment objectives (per hit, max 3) | +6 |
 | ESG pref + ESG theme | +8 |

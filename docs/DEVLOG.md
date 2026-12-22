@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1173 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1187 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22 (leaving out tobacco, weapons and the like)
+
+- "Tobacco, weapons" was the example on the profile page, but no asset carried such a label, so nothing was left out. Tobacco, weapons, gambling, alcohol and fossil fuels now work, by the industry Yahoo gives for each company. Its search answers without the crumb that fundamentals need. Tried on the built-in lists: 930 of 950 shares have an industry.
+- Ruling: weapons means the whole aerospace and defence industry, since Yahoo has no finer one. That also leaves out aircraft makers such as Airbus. Leaving out too much is the safer mistake here.
+- The app says what it can't check: words it has no data for, shares without an industry, and funds, which may hold such companies.
+- Fixed on the way: when nothing fitted the profile, the ranking fell back to a list that included what had been left out. Sectors now match in any spelling ("Real Estate", "real-estate").
+- Known limits: a company is judged by its main business only; other makers of weapons parts in mixed groups are not found; analysing a segment by hand still shows everything in it.
 
 ### 2026-12-22 (share splits)
 

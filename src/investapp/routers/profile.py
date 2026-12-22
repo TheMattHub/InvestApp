@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from investapp.models import ProfileFitSummary, SavedProfileResponse, UserProfile
+from investapp.services import exclusions
 from investapp.services.profile import ProfileService
 from investapp.storage import AppRepository
 
@@ -17,6 +18,7 @@ def profile_fit(profile: UserProfile) -> ProfileFitSummary:
 @router.put("/default", response_model=SavedProfileResponse)
 def save_default_profile(profile: UserProfile) -> SavedProfileResponse:
     updated_at = repository.save_profile(profile)
+    exclusions.refresh_soon(repository)
     fit_summary = profile_service.summarize_fit(profile)
 
     return SavedProfileResponse(

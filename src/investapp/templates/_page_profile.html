@@ -154,8 +154,15 @@
           </div>
 
           <div class="form-group" style="margin-bottom:14px;">
-            <label class="form-label">Excluded sectors</label>
-            <input type="text" name="excluded_sectors" value="{{ profile.excluded_sectors|join(', ') }}" placeholder="e.g. tobacco, weapons" />
+            <label class="form-label" for="excluded-sectors">Leave out</label>
+            <input type="text" id="excluded-sectors" name="excluded_sectors" value="{{ profile.excluded_sectors|join(', ') }}" placeholder="e.g. energy, tobacco, weapons" />
+            <div class="text-xs text-muted" style="margin-top:4px;">Sectors, or one of these topics. {{ exclusion_help }}</div>
+            {% if exclusions_unknown %}
+            <div class="text-xs text-amber" style="margin-top:4px;">Nothing is left out for {{ exclusions_unknown|join(', ') }}: no data says which companies that means.</div>
+            {% endif %}
+            {% if exclusions_unchecked %}
+            <div class="text-xs text-amber" style="margin-top:4px;">{{ exclusions_unchecked }} shares could not be checked, so they may still appear.</div>
+            {% endif %}
           </div>
 
           <div class="section-title">Other preferences</div>
