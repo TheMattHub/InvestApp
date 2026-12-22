@@ -69,7 +69,7 @@ def test_a_positions_file_with_a_preamble_totals_and_italian_numbers(repo) -> No
 
 def test_trades_are_netted_newest_first_and_other_lines_are_named(repo) -> None:
     text = ("Action,Time,ISIN,Ticker,Name,No. of shares,Price / share,Currency (Price / share)\n"
-            "Dividend,2024-06-01 10:00,IE00BK5BQT80,VWCE,Vanguard,10,0.5,EUR\n"
+            "Interest,2024-06-01 10:00,IE00BK5BQT80,VWCE,Vanguard,10,0.5,EUR\n"
             "Market sell,2024-05-01 10:00,IE00BK5BQT80,VWCE,Vanguard,5,130,EUR\n"
             "Market buy,2024-03-02 10:00,IE00BK5BQT80,VWCE,Vanguard,10,120,EUR\n"
             "Market buy,2024-01-15 10:00,IE00BK5BQT80,VWCE,Vanguard,10,100,EUR\n"
@@ -77,7 +77,7 @@ def test_trades_are_netted_newest_first_and_other_lines_are_named(repo) -> None:
             "Market buy,2024-01-01 10:00,,ENEL,Enel,5,6.0,EUR\n")
     reply = _read(repo, text)
     assert _rows(reply) == {"VWCE.DE": (15, 110, "EUR", "2024-01-15")}
-    assert reply.left_out == ["1 line of type “Dividend”", "Enel, which you have sold completely"]
+    assert reply.left_out == ["1 line of type “Interest”", "Enel, which you have sold completely"]
     assert "splits" in reply.text
 
 
@@ -164,6 +164,141 @@ def test_trades_typed_by_hand_and_sold_are_not_recorded_twice(repo) -> None:
     assert _rows(_read(repo, text))["ENEL.MI"][:2] == (4, 6.2)
     _apply(repo, text)
     assert [t[0] for t in _recorded("ENEL.MI")] == ["buy", "sell", "buy"]
+
+
+FULL = ("date;type;isin;shares;price;amount;fee;tax;currency\n"
+        "2024-01-15;Buy;IE00BK5BQT80;10;100,00;-1.000,00;-1,00;;EUR\n"
+        "2024-03-02;Buy;IE00BK5BQT80;10;120,00;-1.200,00;-1,00;;EUR\n"
+        "2024-05-01;Sell;IE00BK5BQT80;5;130,00;650,00;-1,00;;EUR\n"
+        "2024-06-03;Dividend;IE00BK5BQT80;15;0,50;7,50;;1,50;EUR\n"
+        "2024-06-30;Fee;IE00BK5BQT80;;;-2,00;;;EUR\n"
+        "2024-06-30;Custody fee;;;;-3,00;;;EUR\n")
+
+
+def _all(symbol="VWCE.DE"):
+    return [(t.kind, t.traded_at, t.amount or t.price, t.fee, t.currency)
+            for t in TransactionService().list(symbol=symbol)[::-1]]
+
+
+def test_fees_and_dividends_are_recorded_once_and_undone(repo) -> None:
+    reply = _read(repo, FULL)
+    assert "1 holding with 3 trades, 1 dividend and 1 fee" in reply.text
+    assert reply.left_out == ["1 line with a fee or dividend of no particular asset"]
+    lines = [x.after for x in reply.change_set.changes[0].lines]
+    assert "Dividend of 6 EUR, 3 Jun 2024" in lines and "Fee of 2 EUR, 30 Jun 2024" in lines and "3 EUR" in lines
+    found = _apply(repo, FULL)
+    assert _all() == [
+        ("buy", "2024-01-15", 100, 1, "EUR"), ("buy", "2024-03-02", 120, 1, "EUR"), ("sell", "2024-05-01", 130, 1, "EUR"),
+        ("dividend", "2024-06-03", 6, 0, "EUR"), ("fee", "2024-06-30", 2, 0, "EUR")]
+    assert repo.get_asset_row("VWCE.DE")["entry_price"] == pytest.approx(110.1)
+    assert _read(repo, FULL).text == "There is nothing new in this list."
+    longer = _read(repo, FULL + "2024-09-03;Dividend;IE00BK5BQT80;15;0,60;9,00;;1,80;EUR\n")
+    assert "1 holding with 1 dividend." in longer.text
+    service_module.AssistantService(repo).log.undo(found.set_id)
+    assert _all() == []
+
+
+def test_a_file_taken_in_before_fees_were_read_gets_only_its_fees(repo) -> None:
+    trades = "".join(line + "\n" for line in FULL.splitlines()[:4])
+    _apply(repo, trades.replace("-1,00", ""))
+    assert [t[3] for t in _all()] == [0, 0, 0]
+    (change,) = _read(repo, trades).change_set.changes
+    assert not change.trade.add and len(change.trade.correct) == 3
+    assert "to 3 trades recorded without them" in [x.after for x in change.lines]
+    found = _apply(repo, trades)
+    assert [t[3] for t in _all()] == [1, 1, 1] and _read(repo, trades).change_set is None
+    service_module.AssistantService(repo).log.undo(found.set_id)
+    assert [t[3] for t in _all()] == [0, 0, 0]
+
+
+def test_a_trade_typed_by_hand_keeps_its_price_and_gets_no_second_fee(repo) -> None:
+    TransactionService().apply(add=[TransactionInput(
+        symbol="VWCE.DE", kind="buy", quantity=10, price=100.1, traded_at="2024-01-15", currency="EUR")])
+    assert _read(repo, "".join(line + "\n" for line in FULL.splitlines()[:2])).change_set is None
+
+
+PAID = "Date,Type,Ticker,Amount,Currency\n"
+
+
+@pytest.mark.parametrize(("day", "amount", "known", "held_back"), [
+    ("2024-06-03", 6.0, True, False), ("2024-06-05", 6.04, True, False),  # booked later, rounded
+    ("2024-06-05", 7.5, False, True),  # before tax
+    ("2024-07-03", 6.0, False, False)])  # next month's
+def test_a_dividend_typed_by_hand_is_not_recorded_twice(repo, day, amount, known, held_back) -> None:
+    _apply(repo, FIRST)
+    TransactionService().apply(add=[
+        TransactionInput(symbol="VWCE.DE", kind="dividend", amount=amount, traded_at=day, currency="EUR")])
+    reply = _read(repo, PAID + "2024-06-03,Dividend,VWCE,6.00,EUR\n")
+    assert (reply.change_set is None) == (known or held_back)
+    assert any("another amount" in x for x in reply.left_out) == held_back
+
+
+def test_two_equal_dividends_on_one_day_are_two(repo) -> None:
+    _apply(repo, FIRST)
+    text = PAID + "2024-06-03,Dividend,VWCE,6.00,EUR\n" * 2
+    _apply(repo, PAID + "2024-06-03,Dividend,VWCE,6.00,EUR\n")
+    _apply(repo, text)
+    assert [t[0] for t in _all()].count("dividend") == 2 and _read(repo, text).change_set is None
+
+
+def test_dividends_need_a_recorded_buy_from_before(repo) -> None:
+    _apply(repo, FIRST)
+    reply = _read(repo, PAID + "2023-06-03,Dividend,VWCE,6.00,EUR\n2024-06-03,Dividend,ENEL,5.00,EUR\n")
+    assert reply.change_set is None
+    assert any("from before 15 Jan 2024" in x for x in reply.left_out)
+    assert any(x.startswith("ENEL, a dividend or fee of something") for x in reply.left_out)
+
+
+def test_a_dividend_after_everything_was_sold(repo) -> None:
+    full = HEAD + "Buy,2024-01-15,VWCE,10,100\nSell,2024-05-01,VWCE,10,130\n"
+    _apply(repo, HEAD + "Buy,2024-01-15,VWCE,10,100\n")
+    _apply(repo, full)
+    before = repo.get_asset_row("VWCE.DE")
+    text = full + "Dividend,2024-05-10,VWCE,10,0.5\n"
+    assert "1 asset with 1 dividend" in _read(repo, text).text
+    _apply(repo, text)
+    assert _all()[-1] == ("dividend", "2024-05-10", 5, 0, "EUR") and repo.get_asset_row("VWCE.DE") == before
+    assert _read(repo, text).change_set is None
+
+
+def test_whether_tax_is_already_off_is_worked_out_or_asked(repo) -> None:
+    _apply(repo, FIRST)
+    head = "Date,Type,Ticker,Quantity,Price,Total,Tax,Currency\n"
+    for each, total in (("0.50", "10.00"), ("0.50", "8.00")):  # 20 shares: before tax, after tax
+        (change,) = _read(repo, f"{head}2024-06-03,Dividend,VWCE,20,{each},{total},2.00,EUR\n").change_set.changes
+        assert change.trade.add[0].amount == 8
+    unclear = f"{head}2024-06-03,Dividend,VWCE,,,10.00,2.00,EUR\n"
+    assert _keys(_read(repo, unclear)) == ["tax_is_off"]
+    for answer, amount in (("yes", 10), ("no", 8)):
+        assert _read(repo, unclear, tax_is_off=answer).change_set.changes[0].trade.add[0].amount == amount
+    net = unclear.replace("Total", "Net amount")
+    assert _read(repo, net).change_set.changes[0].trade.add[0].amount == 10
+
+
+def test_fees_and_amounts_in_another_currency(repo) -> None:
+    text = ("Action,Time,Ticker,No. of shares,Price / share,Currency (Price / share),Total,Currency (Total),"
+            "Withholding tax,Currency (Withholding tax),Currency conversion fee,Currency (Currency conversion fee)\n"
+            "Market buy,2024-01-15 10:00,IWDA.L,10,100.00,USD,920.15,EUR,,,0.15,EUR\n"
+            "Dividend (Ordinary),2024-06-03 10:00,IWDA.L,10,0.50,USD,3.90,EUR,0.75,USD,,\n")
+    assert _keys(_read(repo, text)) == ["tax_is_off"]
+    assert "tax is in another currency" in _read(repo, text, tax_is_off="no").left_out[0]
+    _apply(repo, text, tax_is_off="yes")
+    assert _all("IWDA.L") == [("buy", "2024-01-15", 100, 0, "USD"), ("fee", "2024-01-15", 0.15, 0, "EUR"),
+                              ("dividend", "2024-06-03", 3.9, 0, "EUR")]
+    assert _read(repo, text, tax_is_off="yes").change_set is None
+
+
+def test_a_price_in_pence_with_a_fee_in_pounds(repo) -> None:
+    text = "Date,Type,Ticker,Quantity,Price,Commission,Currency\n2024-01-15,Buy,IWDA.L,10,500,5.00,GBX\n"
+    (entry,) = _read(repo, text).change_set.changes[0].trade.add
+    assert (entry.price, entry.fee, entry.currency) == (500, 500, "GBX")
+
+
+def test_what_the_broker_gave_back(repo) -> None:
+    text = FULL + "2024-06-10;Dividend;IE00BK5BQT80;15;0,50;-7,50;;1,50;EUR\n2024-07-01;Fee;IE00BK5BQT80;;;2,00;;;EUR\n"
+    reply = _read(repo, text)
+    assert {t.kind for t in reply.change_set.changes[0].trade.add} == {"buy", "sell"}
+    assert sum("given back" in x for x in reply.left_out) == 2
 
 
 def test_trades_without_a_day_become_one_position(repo) -> None:

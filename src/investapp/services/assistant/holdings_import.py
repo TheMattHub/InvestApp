@@ -9,7 +9,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 
@@ -20,14 +20,19 @@ from investapp.models import AssetCandidate
 from investapp.services.assistant import commands, holding_changes
 from investapp.services.assistant.assets import find_assets, similar_assets
 from investapp.services.assistant.changes import (
+    Change,
     ChangeSet,
     InvalidChange,
     Line,
     day_text,
+    number_text,
 )
+from investapp.services.assistant.holding_changes import FilePayment, FileTrade
 from investapp.services.assistant.service import (
     AssistantService,
 )
+from investapp.services.fx import MINOR_UNIT_CURRENCIES, normalize_money
+from investapp.services.transactions import TransactionService
 from investapp.storage import AppRepository
 
 MAX_TEXT = 2_000_000
@@ -64,6 +69,32 @@ COLUMN_OF = {title: column for column, titles in _TITLES.items() for title in ti
 _BUY = frozenset("buy|b|bought|purchase|savings plan|savings plan execution|market buy|limit buy|acquisto|compra|a|kauf"
                  "|sparplan|sparplanausfuhrung|achat|suscripcion|sottoscrizione|sottoscrizioni".split("|"))
 _SELL = frozenset("sell|s|sold|sale|market sell|limit sell|stop sell|vendita|v|verkauf|vente|venta|rimborso".split("|"))
+# Money columns, read only in a file of trades. They say nothing about whether a line holds titles.
+_MONEY_TITLES: dict[str, str] = {
+    "net": "net amount|net total|net value|net proceeds|net dividend|netto|nettobetrag|importo netto|totale netto"
+           "|dividendo netto|montant net|importe neto|total neto",
+    "gross": "gross amount|gross total|gross value|gross|gross dividend|brutto|bruttobetrag|importo lordo|lordo"
+             "|dividendo lordo|montant brut|importe bruto",
+    "amount": "amount|total|total amount|value|total value|cash amount|importo|totale|controvalore|betrag|gesamtbetrag|wert"
+              "|summe|montant|montant total|importe|importe total|valor",
+    "all_fees": "total fees|total fee|total commission|totale commissioni|gesamtgebuhren|frais totaux|comisiones totales",
+    "fee": "fee|fees|commission|commissions|comm|comm fee|trading fee|trading fees|transaction fee|transaction fees"
+           "|transaction cost|transaction costs|transaction and or third party fees|currency conversion fee|fx fee"
+           "|broker fee|brokerage|charges|commissione|commissioni|spese|costi di transazione|gebuhr|gebuhren|provision"
+           "|provisionen|transaktionskosten|fremdkosten|frais|frais de courtage|frais de transaction|courtage"
+           "|comision|comisiones|gastos",
+    "tax": "tax|taxes|tax amount|withholding tax|withheld tax|tassa|tasse|imposta|imposte|ritenuta|ritenuta fiscale|ritenute"
+           "|steuer|steuern|quellensteuer|impot|impots|taxe|taxes|retenue a la source|retencion|impuesto|impuestos",
+}
+_MONEY_OF = {title: column for column, titles in _MONEY_TITLES.items() for title in titles.split("|")}
+_DIVIDEND = frozenset(
+    "dividend|dividends|cash dividend|ordinary dividend|qualified dividend|dividend payment|dividend received|distribution"
+    "|distributions|coupon|coupon payment|dividendo|dividendi|accredito dividendi|stacco dividendo|cedola|cedole|provento"
+    "|proventi|distribuzione|dividende|dividenden|ausschuttung|dividendenzahlung|kupon|dividendes|versement de dividendes"
+    "|dividendos|pago de dividendos|cupon".split("|"))
+_FEE = frozenset(
+    "fee|fees|commission|transaction fee|custody fee|platform fee|service fee|adr fee|charge|charges|commissione|commissioni"
+    "|spese|gebuhr|gebuhren|depotgebuhr|provision|frais|frais de courtage|droits de garde|comision|comisiones".split("|"))
 _CURRENCIES = frozenset(c for c in commands.CURRENCIES.values()) | {
     "GBX", "PLN", "CZK", "HUF", "CAD", "AUD", "NZD", "SGD", "ZAR", "ILS", "TRY", "BRL", "MXN", "INR", "KRW", "CNY"}
 _ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
@@ -77,6 +108,7 @@ class Answers(BaseModel):
     quantity_column: str | None = Field(default=None, max_length=200)
     asset_column: str | None = Field(default=None, max_length=200)
     price_is_paid: Literal["yes", "no"] | None = None
+    tax_is_off: Literal["yes", "no"] | None = None
     held: Literal["replace", "add", "keep"] | None = None
     assets: dict[str, str] = Field(default_factory=dict)  # asset as written -> symbol, "" to leave it out
 
@@ -113,6 +145,18 @@ class _Row:
     currency: str = ""
     date: str = ""
     side: str = ""
+    amount: str = ""
+    amount_currency: str = ""
+    amount_is: str = ""  # "net" | "gross" | "amount", which leaves open whether tax is off
+    amount_title: str = ""
+    fees: list[tuple[str, str]] = field(default_factory=list)  # (number, currency)
+    taxes: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def pays(self) -> str:
+        """"dividend" or "fee" for a line that is no trade but money in or out."""
+        side = plain(self.side)
+        return "dividend" if side in _DIVIDEND else "fee" if side in _FEE else ""
 
     @property
     def label(self) -> str:
@@ -132,7 +176,9 @@ class _Position:
     bought: str | None = None
     problem: str = ""
     oversold: bool = False  # more sold than bought in this file, which may continue an earlier one
-    trades: list[tuple[str, float, float]] | None = None  # (day, shares, price) when the file has them all
+    trades: list[FileTrade] | None = None  # when the file has the day and price of each
+    payments: list[FilePayment] = field(default_factory=list)
+    only_paid: bool = False  # dividends and fees, no trade
 
 
 class _Asks(Exception):
@@ -188,6 +234,11 @@ def _find_header(text: str, answers: Answers) -> tuple[list[str], list[list[str]
         return None
     _, titles, lines, columns = best
     asks = []
+    if "quantity" not in columns and columns.keys() >= {"side", "date"} and _find_money(titles):
+        # A file of dividends alone has no shares to ask about.
+        types = {plain(line[columns["side"]]) for line in lines if len(line) > columns["side"]}
+        if types & _DIVIDEND and not types & (_BUY | _SELL):
+            columns["quantity"] = len(titles)
     choices = [Option(value=t, label=t) for t in dict.fromkeys(titles) if t]
     if "quantity" not in columns:
         asks.append(Question(key="quantity_column", text="Which column has the number of shares?", options=choices))
@@ -198,11 +249,36 @@ def _find_header(text: str, answers: Answers) -> tuple[list[str], list[list[str]
     return titles, lines, columns
 
 
+def _find_money(titles: list[str]) -> dict[str, list[int]]:
+    """The columns with amounts, fees and taxes, best first."""
+    found: dict[str, list[int]] = {}
+    for j, title in enumerate(titles):
+        if kind := _MONEY_OF.get(plain(title)):
+            found.setdefault(kind, []).append(j)
+    if "all_fees" in found:
+        found["fee"] = found.pop("all_fees")[:1]
+    return found
+
+
+def _money_currency(titles: list[str], line: list[str], column: int) -> str:
+    """The currency of one amount: in its title, in a column "Currency (title)", beside the number or
+    in an untitled column after it. "" when nothing says so."""
+    in_title = next((c for c in re.findall(r"[A-Z]{3}", titles[column]) if c in _CURRENCIES), "")
+    if in_title:
+        return in_title
+    own = re.sub(r"\W+", " ", f"currency {titles[column]}").strip().lower()
+    beside = next((j for j, t in enumerate(titles) if re.sub(r"\W+", " ", t).strip().lower() == own), None)
+    if beside is None and column + 1 < len(titles) and not titles[column + 1]:
+        beside = column + 1
+    written = line[beside] if beside is not None and beside < len(line) else line[column]
+    return _currency(_Row(currency=written))
+
+
 def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, int],
                 answers: Answers) -> tuple[list[_Row], int]:
     """The rows, and how many lines had no asset or no quantity (cash, totals, footnotes)."""
     has_trades = "side" in columns and any(
-        plain(line[columns["side"]]) in _BUY | _SELL for line in lines if len(line) > columns["side"])
+        plain(line[columns["side"]]) in _BUY | _SELL | _DIVIDEND | _FEE for line in lines if len(line) > columns["side"])
     if not has_trades:
         columns = {k: v for k, v in columns.items() if k != "side"}  # "Type: ETF" says nothing about trades
     paid = columns.get("paid")
@@ -219,6 +295,8 @@ def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, in
     for column in (paid, columns.get("cost")):
         found = re.findall(r"[A-Z]{3}", titles[column]) if column is not None else []
         in_title = in_title or next((c for c in found if c in _CURRENCIES), "")
+    money = _find_money(titles) if has_trades else {}
+    amount_is = next((kind for kind in ("net", "gross", "amount") if kind in money), "")
     rows, empty = [], 0
     for line in lines:
         if not any(line):
@@ -229,9 +307,16 @@ def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, in
                    quantity=cell(columns.get("quantity")), price=cell(paid), cost=cell(columns.get("cost")),
                    currency=cell(columns.get("currency")) or in_title, date=cell(columns.get("date")),
                    side=cell(columns.get("side")))
+        def amounts(kind: str, line: list[str] = line) -> list[tuple[str, str]]:
+            return [(line[j], _money_currency(titles, line, j)) for j in money.get(kind, ())
+                    if j != columns["quantity"] and j < len(line) and re.search(r"[1-9]", line[j])]
+        row.fees, row.taxes = amounts("fee"), amounts("tax")
+        if found := amounts(amount_is):
+            (row.amount, row.amount_currency), row.amount_is = found[0], amount_is
+            row.amount_title = titles[money[amount_is][0]]
         isin = _ISIN.search(cell(columns.get("isin")).upper()) or _ISIN.search(" ".join(line).upper())
         row.isin = isin.group() if isin else ""
-        if row.key and re.search(r"\d", row.quantity):
+        if row.pays or row.key and re.search(r"\d", row.quantity):
             rows.append(row)
         else:
             empty += 1
@@ -381,13 +466,15 @@ class _Dates:
 
 # --- From lines to positions -----------------------------------------------------------------
 
-def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Counter]:
+def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Counter, list[str]]:
     """One position per asset. Buys average the price, sells lower the number of shares; the trades
-    themselves are kept too when each has its day and price. Lines of any other type (dividends,
-    fees) are counted, not used."""
+    themselves are kept too when each has its day and price. Dividends and fees go with their asset;
+    lines of any other type are counted, not used."""
     questions: list[Question] = []
     try:
-        numbers = _Numbers((t for r in rows for t in (r.quantity, r.price, r.cost) if t), answers.decimal)
+        numbers = _Numbers((t for r in rows for t in (
+            r.quantity, r.price, r.cost, r.amount if r.pays else "", *(f for f, _ in r.fees),
+            *(x for x, _ in r.taxes if r.pays)) if t), answers.decimal)
     except _Asks as ask:
         questions += ask.questions
     try:
@@ -398,8 +485,11 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         raise _Asks(*questions)
 
     other: Counter = Counter()
+    paid, taken_back = _payments(rows, numbers, dates, answers, other)
     lines = []
     for row in rows:
+        if row.pays:
+            continue
         quantity = numbers.read(row.quantity)
         if not quantity:
             other["with no shares"] += 1
@@ -421,6 +511,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         lines.sort(key=lambda x: x[0])
 
     found: dict[str, _Position] = {}
+    kept_fees: list[tuple[str, FilePayment]] = []
     incomplete: set[str] = set()
     for day, quantity, row in lines:
         p = found.setdefault(row.key, _Position(row=row))
@@ -429,7 +520,10 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
             price = cost / quantity
         price = round(abs(price), 6) if price else None
         if day and price and row.side:
-            p.trades = [*(p.trades or []), (day, quantity, price)]
+            # A price worked out from the total cost usually holds the fee already.
+            fee, elsewhere = _fees(row.fees, numbers, _currency(row)) if row.price else (0.0, {})
+            p.trades = [*(p.trades or []), FileTrade(day, quantity, price, fee)]
+            kept_fees += [(row.key, FilePayment("fee", day, amount, currency)) for currency, amount in elsewhere.items()]
         else:
             incomplete.add(row.key)
         currency = _currency(row)
@@ -450,7 +544,124 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         p.quantity = round(p.quantity + quantity, 8)
     for key in incomplete:
         found[key].trades = None
-    return list(found.values()), other
+    for row, payment in paid:
+        found.setdefault(row.key, _Position(row=row, only_paid=True)).payments.append(payment)
+    for key, payment in kept_fees:
+        if found[key].trades:
+            found[key].payments.append(payment)
+    return list(found.values()), other, taken_back
+
+
+def _fees(fees: list[tuple[str, str]], numbers: _Numbers, currency: str) -> tuple[float, dict[str, float]]:
+    """A trade's fees in the currency of its price, and what was charged in other currencies: the
+    record has one currency per trade, so that part stands on its own."""
+    here, elsewhere = 0.0, Counter()
+    for written, theirs in fees:
+        amount = abs(numbers.read(written) or 0.0)
+        theirs = theirs or _major(currency)
+        same = _convert(amount, theirs, currency)
+        if same is None:
+            elsewhere[theirs] += amount
+        else:
+            here += same
+    return round(here, 4), {c: round(a, 4) for c, a in elsewhere.items() if a}
+
+
+def _major(currency: str) -> str:
+    """Prices may be in pence, but a broker writes amounts in pounds."""
+    return MINOR_UNIT_CURRENCIES.get(currency, currency)
+
+
+def _convert(amount: float, currency: str, into: str) -> float | None:
+    """Between a currency and its hundredths only; None for two different currencies."""
+    value, major = normalize_money(amount, currency)
+    unit, wanted = normalize_money(1.0, into)
+    return value / unit if major == wanted else None
+
+
+def _payments(rows: list[_Row], numbers: _Numbers, dates: _Dates, answers: Answers,
+              other: Counter) -> tuple[list[tuple[_Row, FilePayment]], list[str]]:
+    """The dividends as received and the fees that have a line of their own, and what the broker took
+    back. Lines that can't be used are counted in `other`."""
+    # Where money paid out has a minus, a fee without one was given back.
+    signed = any((numbers.read(r.amount) or 0) < 0 for r in rows if r.pays == "fee" or plain(r.side) in _BUY)
+    found: list[tuple[_Row, FilePayment]] = []
+    back: list[tuple[_Row, FilePayment]] = []
+    for row in rows:
+        if not row.pays:
+            continue
+        if not row.key:
+            other["with a fee or dividend of no particular asset"] += 1
+            continue
+        if not (day := dates.read(row.date)):
+            other["with a dividend or fee but no date I can read"] += 1
+            continue
+        amount = numbers.read(row.amount) or 0.0
+        currency = row.amount_currency or _major(_currency(row))
+        returned = amount < 0 if row.pays == "dividend" else amount > 0 and signed
+        amount = abs(amount)
+        if row.pays == "fee":
+            if not amount:
+                charged, elsewhere = _fees(row.fees, numbers, currency)
+                if len(elsewhere) == 1 and not charged:
+                    (currency, charged), = elsewhere.items()
+                amount = charged
+        else:
+            amount = _received(row, amount, currency, numbers, answers, day)
+            if amount is None:
+                other["with a dividend whose tax is in another currency"] += 1
+                continue
+        amount = round(amount, 4)
+        if amount <= 0:
+            other[f"of type “{row.side}” without an amount"] += 1
+            continue
+        (back if returned else found).append((row, FilePayment(row.pays, day, amount, currency)))
+    for row, payment in back:
+        # It cancels an earlier line of this file, if there is one.
+        same = next((x for x in found if x[0].key == row.key and replace(x[1], day="") == replace(payment, day="")), None)
+        if same:
+            found.remove(same)
+    return found, [
+        f"{row.label}, a {p.kind} of {number_text(p.amount)} {p.currency}".rstrip()
+        + f" given back on {day_text(p.day)}. If you had recorded it before, delete it there" for row, p in back]
+
+
+def _received(row: _Row, amount: float, currency: str, numbers: _Numbers, answers: Answers, day: str) -> float | None:
+    """What a dividend brought in, after tax and fees. None when the tax can't be taken off."""
+    shares, each = numbers.read(row.quantity), numbers.read(row.price)
+    priced_in = _currency(row)
+    by_share = _convert(abs(shares * each), priced_in, currency) if shares and each else None
+    if by_share and amount and priced_in != currency and abs(amount / (by_share * 100) - 1) < 0.005:
+        amount /= 100  # the amount is in pence, like the price
+    is_net = row.amount_is == "net" and bool(amount)
+    if not amount:
+        amount = by_share or 0.0
+        if not amount:
+            return 0.0
+    elif is_net:
+        return amount
+    tax: float | None = 0.0
+    for written, theirs in row.taxes:
+        same = _convert(abs(numbers.read(written) or 0.0), theirs or currency, currency)
+        tax = None if tax is None or same is None else tax + same
+    if row.taxes and row.amount and row.amount_is == "amount":
+        # "Amount" can be before or after tax. Shares and the dividend per share settle it.
+        slack = max(0.011, 0.002 * amount)
+        before = by_share is not None and abs(by_share - amount) <= slack
+        after = by_share is not None and tax is not None and abs(by_share - tax - amount) <= slack
+        if before == after:
+            if answers.tax_is_off is None:
+                raise _Asks(Question(
+                    key="tax_is_off", text=f"Is the tax already taken off the dividends under “{row.amount_title}”?",
+                    help=f"For example {row.label}, {day_text(day)}: {row.amount}, with a tax of {row.taxes[0][0]}.",
+                    options=_options(yes="Yes, it is what I received", no="No, it is before tax")))
+            after = answers.tax_is_off == "yes"
+        if after:
+            tax = 0.0
+    if tax is None:
+        return None
+    fees = _fees(row.fees, numbers, currency)[0]
+    return amount - tax - fees
 
 
 def _currency(row: _Row) -> str:
@@ -493,14 +704,17 @@ class HoldingsImport:
         if not rows:
             raise InvalidChange("I found no holdings in this. Each line needs an asset and a number of shares, "
                                 "for example “10 VWCE at 110”.")
-        positions, other = _positions(rows, answers)
-        left_out += [f"{_lines(n)} {what}" for what, n in other.items()]
+        positions, other, taken_back = _positions(rows, answers)
+        left_out += [*(f"{_lines(n)} {what}" for what, n in other.items()), *taken_back]
         if len(positions) > MAX_ASSETS:
             raise InvalidChange(f"This list has {len(positions)} assets. Please split it into parts of {MAX_ASSETS}.")
 
-        open_ = []
+        open_: list[_Position] = []
+        paid: list[_Position] = []  # their buys are not in this file, or not used
         for p in positions:
-            if p.problem:
+            if p.only_paid:
+                paid.append(p)
+            elif p.problem:
                 left_out.append(f"{p.row.label}, because {p.problem}")
             elif p.quantity > 0 and not p.oversold or self._continues(p):
                 open_.append(p)
@@ -508,8 +722,21 @@ class HoldingsImport:
                 left_out.append(f"{p.row.label}, because more shares are sold than bought in this list")
             else:
                 left_out.append(f"{p.row.label}, which you have sold completely")
-        matched, questions = self._match(open_, answers, left_out)
+        followed = self._service.followed()
+        matched, questions = self._match(
+            open_, [*load_catalog(), *followed], followed, answers, left_out, "which is not in InvestApp's lists")
+        # Dividends and fees need an asset with a buy, recorded before or in this file.
+        used = {id(p) for p in open_}
+        recorded = {t.symbol.upper() for t in TransactionService().list() if t.kind == "buy"}
+        bought = [*(a for a in followed if a.symbol.upper() in recorded), *(a for _, a in matched)]
+        bought = list({a.symbol: a for a in bought}.values())
+        payers, more = self._match(paid, bought, bought, answers, left_out,
+                                   "a dividend or fee of something you have no recorded buy of")
+        questions += more
+        named = [p for p in positions if p.payments and not p.only_paid and id(p) not in used]
+        payers += self._match(named, bought, bought, Answers(), [], "")[0]  # already in left_out
         changes, clash = self._changes(matched, answers, left_out)
+        self._add_payments([*matched, *payers], changes, clash, left_out)
         if clash and answers.held is None:
             questions.append(Question(
                 key="held", text=f"You already have {_names(clash)} here. What should happen to the number of shares?",
@@ -518,15 +745,21 @@ class HoldingsImport:
             return ImportReply(questions=questions)
         reply = self._service.offer(
             "Import holdings", changes, "import",
-            unchanged="There is nothing new in this list." if open_ else "Nothing in this list is still owned.")
+            unchanged="There is nothing new in this list." if open_ or payers else "Nothing in this list is still owned.")
         said = reply.text
         if changes:
+            kinds = Counter("trade" if t.kind in ("buy", "sell") else t.kind for c in changes for t in c.trade.add)
             count = len(changes)
-            trades = sum(len(c.trade.add) for c in changes)
-            said = f"I read {count} holding{'s' if count != 1 else ''}{f' with {trades} trades' if trades > count else ''}. " \
+            parts = [f"{n} {kind}{'s' if n != 1 else ''}" for kind in ("trade", "dividend", "fee")
+                     if (n := kinds[kind]) and (kind != "trade" or n > count)]
+            what = "asset" if any(not c.after["holding"] for c in changes) else "holding"
+            said = f"I read {count} {what}{'s' if count != 1 else ''}{' with ' if parts else ''}" \
+                   f"{' and '.join(x for x in (', '.join(parts[:-1]), *parts[-1:]) if x)}. " \
                    "Please check the names and numbers."
             if any(r.side for r in rows):
                 said += " Share splits are not taken into account."
+            if any(r.taxes and not r.pays for r in rows):
+                said += " Taxes on sales are not recorded."
             if any(c.after["holding"] and c.after["entry_price"] is None for c in changes):
                 said += " Without a purchase price, a holding's return can't be shown."
         return ImportReply(text=said, change_set=reply.change_set, left_out=left_out)
@@ -542,10 +775,10 @@ class HoldingsImport:
                 by_isin.setdefault(a.isin.upper(), {})[a.symbol] = a
         return _candidates(p, mine, by_isin, {a.symbol for a in mine})[0] is not None
 
-    def _match(self, positions: list[_Position], answers: Answers,
-               left_out: list[str]) -> tuple[list[tuple[_Position, AssetCandidate]], list[Question]]:
-        followed = self._service.followed()
-        pool = [*load_catalog(), *followed]
+    def _match(self, positions: list[_Position], pool: list[AssetCandidate], followed: list[AssetCandidate],
+               answers: Answers, left_out: list[str],
+               unknown: str) -> tuple[list[tuple[_Position, AssetCandidate]], list[Question]]:
+        """Which asset of the pool each one is, what to ask, and in left_out what is `unknown`."""
         by_isin: dict[str, dict[str, AssetCandidate]] = {}
         for a in pool:
             if a.isin:
@@ -577,7 +810,7 @@ class HoldingsImport:
                              Option(value="", label="Leave it out")]))
             else:
                 isin = f" ({p.row.isin})" if p.row.isin and p.row.isin != p.row.label else ""
-                left_out.append(f"{p.row.label}{isin}, which is not in InvestApp's lists")
+                left_out.append(f"{p.row.label}{isin}, {unknown}")
         return matched, questions
 
     def _changes(self, matched: list[tuple[_Position, AssetCandidate]], answers: Answers,
@@ -595,9 +828,14 @@ class HoldingsImport:
             before = self._repo.get_asset_row(asset.symbol)
             listed = (p.quantity, p.price, p.currency or None, p.bought or None)
             held = before and before["holding"]
-            fresh, others, alike = holding_changes.new_trades(asset.symbol, p.trades) if p.trades else ([], [], [])
-            if p.trades and not fresh:
-                continue
+            new = holding_changes.new_trades(asset.symbol, p.trades or [])
+            others = new.others
+            for tx_id in [i for i in new.fees if p.currency not in ("", (before or {}).get("price_currency"))]:
+                del new.fees[tx_id]  # recorded in another currency since
+            if p.trades and not new.fresh:
+                if not new.fees:
+                    continue
+                others = []
             if p.trades and held and others and answers.held != "add":
                 if holding_changes.is_recorded(before, *listed):
                     if len(others) > 1:
@@ -619,18 +857,52 @@ class HoldingsImport:
                     continue
             try:
                 changes.append(
-                    holding_changes.record(asset, before, fresh, p.currency or None, others) if p.trades else
+                    holding_changes.record(asset, before, new.fresh, p.currency or None, others, new.fees) if p.trades else
                     holding_changes.correct(asset, before, *listed)
                     if held and answers.held == "replace" else
                     holding_changes.buy(asset, before, *listed, source="import"))
             except InvalidChange as exc:
                 left_out.append(f"{asset.symbol}. {exc}")
                 continue
-            if alike and not (held and answers.held == "replace"):
-                days = ", ".join(day_text(d) for d in sorted(set(alike))[:3])
+            if new.alike and not (held and answers.held == "replace"):
+                days = ", ".join(day_text(d) for d in sorted(set(new.alike))[:3])
                 changes[-1].lines.append(Line(
                     label="Please check", after=f"The same number of shares is already recorded on {days}, at another price"))
         return changes, clash
+
+    def _add_payments(self, matched: list[tuple[_Position, AssetCandidate]], changes: list[Change],
+                      clash: list[str], left_out: list[str]) -> None:
+        """Add the dividends and fees to the changes of their assets."""
+        by_asset: dict[str, tuple[AssetCandidate, list[FilePayment]]] = {}
+        for p, asset in matched:
+            asset = self._service.as_followed(asset)
+            if p.payments:
+                by_asset.setdefault(asset.symbol, (asset, []))[1].extend(p.payments)
+        change_of = {c.target: c for c in changes}
+        for symbol, (asset, payments) in by_asset.items():
+            before, change = self._repo.get_asset_row(symbol), change_of.get(symbol)
+            since = holding_changes.first_buy(symbol, change)
+            if since is None:
+                if symbol not in clash:
+                    left_out.append(f"{_kinds(payments)} of {symbol}, because no buy of it is recorded")
+                continue
+            early = [p for p in payments if p.day < since]
+            if early:
+                left_out.append(f"{_kinds(early)} of {symbol} from before {day_text(since)}, its first recorded buy")
+            fresh, held_back = holding_changes.new_payments(symbol, [p for p in payments if p.day >= since])
+            if held_back:
+                days = ", ".join(day_text(d) for d in sorted({p.day for p in held_back})[:3])
+                left_out.append(f"{_kinds(held_back)} of {symbol} ({days}), because another amount is recorded around "
+                                "the same day. If both are right, add it on the Portfolio page")
+            if fresh:
+                done = holding_changes.add_payments(asset, before, change, fresh)
+                if change is None:
+                    changes.append(done)
+
+
+def _kinds(payments: list[FilePayment]) -> str:
+    count = Counter(p.kind for p in payments)
+    return " and ".join(f"{n} {kind}{'s' if n != 1 else ''}" for kind, n in count.items())
 
 
 def _candidates(p: _Position, pool: list[AssetCandidate], by_isin: dict[str, dict[str, AssetCandidate]],
