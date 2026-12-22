@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**563 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**564 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -160,6 +160,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 - `quickAddToWatchlist(...)` — POST `/api/watchlist/`; success → btn becomes "★ Watching" (green, disabled); 409 handled.
 - `openPortfolioModal(symbol, name, assetId, assetType, price, currency)` — opens `#pam-backdrop` (`.pam-backdrop`). Fields: shares (required, Enter submits), entry price (optional, pre-filled), purchase date (optional). 409 inline error; success → toast + invalidates `_portfolioInitialized`.
+- Arguments inside a double-quoted `onclick` need escaping: `{{ x|tojson|forceescape }}` in Jinja, `_esc(JSON.stringify(x))` in JS.
 - `showBuildToast(message, type='success'|'error')` — `#build-toast`, auto-hides 8 s.
 
 ### System page

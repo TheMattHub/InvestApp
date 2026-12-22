@@ -121,4 +121,4 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Ruling: the judge's confidence is mapped into its rating's conviction band. Taken as a free number it could contradict the rating, and the scorecard reads the conviction.
 - Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.
 - Not tried with a real AI provider; tests use a fake one.
-- Found (open, not fixed here): the card buttons "Watch" and "+ Portfolio" do nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cuts the handler off.
+- Fixed: the card buttons "Watch", "+ Portfolio" and "Load prices" did nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cut the handler off. Arguments are now escaped (`tojson|forceescape`, `_esc(JSON.stringify(v))`).

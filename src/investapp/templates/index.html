@@ -1741,9 +1741,9 @@
                     </div>
                     <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
                       <button class="btn btn-ghost btn-sm"
-                              onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆ Watch</button>
+                              onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, this)">☆ Watch</button>
                       <button class="btn btn-ghost btn-sm"
-                              onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋ Portfolio</button>
+                              onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, {{ c.latest_price|tojson|forceescape }}, {{ (c.price_currency or '')|tojson|forceescape }})">＋ Portfolio</button>
                       <button class="btn btn-ghost btn-sm" data-dd-symbol="{{ c.symbol }}" data-dd-name="{{ c.name }}"
                               onclick="event.stopPropagation(); openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">🔬 Deep dive</button>
                     </div>
@@ -2119,9 +2119,9 @@
                       {% endif %}
                       <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap;">
                         <button class="btn btn-ghost btn-sm btn-xs"
-                                onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆ Watch</button>
+                                onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, this)">☆ Watch</button>
                         <button class="btn btn-ghost btn-sm btn-xs"
-                                onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋ Portfolio</button>
+                                onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, {{ c.latest_price|tojson|forceescape }}, {{ (c.price_currency or '')|tojson|forceescape }})">＋ Portfolio</button>
                         <button class="btn btn-ghost btn-sm btn-xs" data-dd-symbol="{{ c.symbol }}" data-dd-name="{{ c.name }}"
                                 onclick="event.stopPropagation(); openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">🔬 Deep dive</button>
                       </div>
@@ -2188,10 +2188,10 @@
                           {% endif %}
                           <div style="display:flex;gap:4px;margin-top:5px;">
                             <button class="btn btn-ghost btn-sm btn-xs"
-                                    onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆</button>
+                                    onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, this)">☆</button>
                             <button class="btn btn-ghost btn-sm btn-xs"
                                     title="Add to Portfolio"
-                                    onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋</button>
+                                    onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, {{ c.latest_price|tojson|forceescape }}, {{ (c.price_currency or '')|tojson|forceescape }})">＋</button>
                           </div>
                         </div>
                         <button class="chart-btn" aria-label="Show price chart" title="Show price chart" onclick="event.stopPropagation(); openTrendModal(this.closest('[data-symbol]'))">📈</button>
@@ -4156,12 +4156,14 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       const linksHtml = extLinks.map(l =>
         `<a href="${l.url}" target="_blank" rel="noopener noreferrer" class="text-xs" style="color:var(--blue);text-decoration:none;white-space:nowrap;">${l.label}</a>`
       ).join(' &nbsp;');
-      const sym   = JSON.stringify(r.symbol);
-      const name  = JSON.stringify(r.name);
-      const aid   = JSON.stringify((r.symbol || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
-      const atype = JSON.stringify(r.asset_type || '');
+      // JSON holds double quotes, which would end the onclick attribute unless escaped.
+      const arg = v => _esc(JSON.stringify(v));
+      const sym   = arg(r.symbol);
+      const name  = arg(r.name);
+      const aid   = arg((r.symbol || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+      const atype = arg(r.asset_type || '');
       const price = r.latest_price != null ? r.latest_price : null;
-      const cur   = JSON.stringify(r.price_currency || '');
+      const cur   = arg(r.price_currency || '');
       const actionBtns = `
         <button class="btn btn-ghost btn-sm" style="font-size:0.75rem;padding:4px 10px;"
           onclick="event.stopPropagation(); quickAddToWatchlist(${sym},${name},${aid},${atype},this)">☆ Watch</button>
@@ -4217,7 +4219,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
               <span style="color:var(--border2);">|</span>
               ${linksHtml}
               <button class="btn btn-primary" style="font-size:0.75rem;padding:4px 10px;"
-                onclick="loadCatalogPrices(${JSON.stringify(r.symbol)}, ${JSON.stringify(r.name)}, ${JSON.stringify(r.isin||'')}, ${JSON.stringify(r.asset_type||'')}, this)">📈 Load prices</button>
+                onclick="loadCatalogPrices(${sym}, ${name}, ${arg(r.isin || '')}, ${atype}, this)">📈 Load prices</button>
             </div>
           </div>`;
       }
