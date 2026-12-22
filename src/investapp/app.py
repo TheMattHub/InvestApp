@@ -32,6 +32,7 @@ from investapp.services import company_exposure, portfolio_assessment
 from investapp.services import portfolio as portfolio_service
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.analysis import scorecard
+from investapp.services.assistant import reminders as assistant_reminders
 from investapp.services.db_backup import create_backup
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
@@ -235,6 +236,16 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         days=1,
         next_run_time=datetime.now(UTC),
         id="backfill_entry_fx",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        lambda: assistant_reminders.run_hourly(),
+        trigger="interval",
+        hours=1,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=2),
+        id="assistant_reminders",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

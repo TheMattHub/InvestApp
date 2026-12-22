@@ -384,6 +384,15 @@ _SCHEMA_STATEMENTS: list[str] = [
         status TEXT NOT NULL CHECK (status IN ('proposed', 'applied', 'dismissed', 'undone')),
         changes_json TEXT NOT NULL
     )""",
+    # "day" is the wanted day of the month for monthly, quarterly and yearly repeats.
+    """CREATE TABLE IF NOT EXISTS assistant_reminders (
+        reminder_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        text TEXT NOT NULL,
+        due TEXT NOT NULL,
+        repeat TEXT CHECK (repeat IN ('day', 'week', 'month', 'quarter', 'year')),
+        day INTEGER NOT NULL
+    )""",
 ]
 
 
@@ -1563,6 +1572,26 @@ class AppRepository:
         with get_connection() as conn:
             conn.execute("UPDATE assistant_changes SET status = ?, updated_at = ? WHERE set_id = ?",
                          (status, _utc_now(), set_id))
+
+    def add_reminder(self, text: str, due: str, repeat: str | None, day: int) -> int:
+        with get_connection() as conn:
+            return int(conn.execute(
+                "INSERT INTO assistant_reminders (created_at, text, due, repeat, day) VALUES (?, ?, ?, ?, ?)",
+                (_utc_now(), text, due, repeat, day)).lastrowid)
+
+    def list_reminders(self) -> list[dict[str, Any]]:
+        with get_connection() as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM assistant_reminders ORDER BY due, reminder_id").fetchall()]
+
+    def move_reminder(self, reminder_id: int, due: str) -> None:
+        with get_connection() as conn:
+            conn.execute("UPDATE assistant_reminders SET due = ? WHERE reminder_id = ?", (due, reminder_id))
+
+    def delete_reminder(self, reminder_id: int) -> bool:
+        with get_connection() as conn:
+            return conn.execute(
+                "DELETE FROM assistant_reminders WHERE reminder_id = ?", (reminder_id,)).rowcount > 0
 
     def get_asset_entry_id(self, symbol: str, profile_id: str = DEFAULT_PROFILE_ID) -> int | None:
         with get_connection() as conn:

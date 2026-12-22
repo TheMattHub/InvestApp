@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**776 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**804 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -40,7 +40,9 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `AiClient.converse()` / `tool_results()` — one round of a tool conversation, Anthropic or local, budgeted like `complete()` plus $0.01 per web search
 - **Voice** (`toggleListening`, `_listen` in `_script.html`): browser speech recognition, on the device where the browser offers it, otherwise only after the person agrees to the browser maker's service. The text lands in the box to check, never sent by itself; `spoken: true` makes every change ask first and repeat symbol, name and ISIN, in `full` mode too. Needs HTTPS or localhost
 - `services/assistant/holdings_import.py` — `HoldingsImport.run(text, answers)`: a pasted list or a broker's CSV (titles in en/it/de/fr/es in `_TITLES`), positions or trades (netted to one position, average price). Stateless: it returns questions (decimal sign, day or month first, today's price or price paid, which listing, what to do with holdings already here) or the finished change set; the page sends the same text again with the `Answers`. Always proposed, in `full` mode too; lines it can't use are named in `left_out`. No AI sees the list. Above `changes.FX_AT_ONCE` assets the entry exchange rates come from the backfill
-- `routers/assistant.py` — `/api/assistant/` (state), `/message` ({text, spoken, conversation} → reply with `choices`, `sources`, `cost_usd`, `also`), `/conversations/{id}` (DELETE), `/import` ({text, answers} → {questions} or {change_set, left_out}; 422 when unreadable), `/setup`, `/mode`, `/changes/{id}/apply|dismiss|undo`
+- `services/assistant/checkup.py` — `check(repo) → list[Finding]`: missing prices and dates, two listings of one product, limits, contradictions in the profile; rules only. Titles hold no amounts and no percentages, since they are sent by email or Telegram and read by the AI
+- `services/assistant/reminders.py` — `run_hourly()` (job `assistant_reminders`): sends due reminders (table `assistant_reminders`; also an alert in the app; a failed send is retried the same day) and the weekly check-up (setting `assistant_weekly_checkup`, once a week from Monday 08:00, only what is new since the last run in `job_runs`). It looks at what is due, so it needs no entry in `_CATCH_UP_JOBS`. `NotificationService.deliver_text()` sends to the channels that are on
+- `routers/assistant.py` — `/api/assistant/` (state), `/message` ({text, spoken, conversation} → reply with `choices`, `sources`, `cost_usd`, `also`), `/conversations/{id}` (DELETE), `/import` ({text, answers} → {questions} or {change_set, left_out}; 422 when unreadable), `/upkeep` ({findings, reminders, weekly}), `/reminders/{id}` (DELETE), `/weekly`, `/setup`, `/mode`, `/changes/{id}/apply|dismiss|undo`
 - `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`, `/deep-dive/*`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
@@ -107,6 +109,7 @@ TIERS (cost partition)
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
 | `settle_ai_views` | daily 01:30, and at start-up |
+| `assistant_reminders` | hourly, sends from 08:00: due reminders, and once a week the check-up |
 | `backfill_entry_fx` | at start-up, then daily (50 holdings/run) |
 | `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |

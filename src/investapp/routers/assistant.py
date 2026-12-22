@@ -4,10 +4,12 @@ import threading
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from investapp.routers.prices import ensure_price
+from investapp.services import portfolio as portfolio_service
 from investapp.services.ai_budget import AiBudget
 from investapp.services.ai_client import AiClient
 from investapp.services.app_settings import AppSettingsService
-from investapp.services.assistant import chat
+from investapp.services.assistant import chat, checkup, reminders
 from investapp.services.assistant.changes import (
     FX_AT_ONCE,
     MODE_ASK,
@@ -25,7 +27,6 @@ from investapp.services.assistant.holdings_import import (
 )
 from investapp.services.assistant.service import EXAMPLES, AssistantService, Reply
 from investapp.services.assistant.setup import SetupAnswers, steps
-from investapp.services.portfolio import backfill_entry_fx
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.storage import AppRepository
 
@@ -61,19 +62,33 @@ def refresh_ranking() -> None:
         _ranking.release()
 
 
+def _ensure_prices(symbols: list[str]) -> None:
+    """A new holding gets a price now instead of at the next scheduled check."""
+    for symbol in symbols:
+        ensure_price(symbol)
+
+
 def _after(found: ChangeSet | None, tasks: BackgroundTasks) -> None:
     if found and found.status in ("applied", "undone") \
             and any(c.kind in ("profile", "new_profile") for c in found.changes):
         tasks.add_task(refresh_ranking)
-    if found and found.status == "applied" and len(found.changes) > FX_AT_ONCE \
-            and any(c.kind == "asset" for c in found.changes):
-        tasks.add_task(backfill_entry_fx)
+    if found and found.status == "applied":
+        symbols = [c.target for c in found.changes if c.kind == "asset" and c.after]
+        if len(symbols) > FX_AT_ONCE:  # a long list is not worth waiting for
+            tasks.add_task(portfolio_service.backfill_entry_fx)
+            tasks.add_task(_ensure_prices, symbols)
+        else:
+            _ensure_prices(symbols)
 
 
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     spoken: bool = False
     conversation: str = Field(default="default", pattern=r"^[\w-]{1,64}$")
+
+
+class WeeklyRequest(BaseModel):
+    on: bool
 
 
 class ImportRequest(BaseModel):
@@ -103,6 +118,30 @@ def state(repo: AppRepository = Depends(get_repository)) -> dict:
 def set_mode(request: ModeRequest, repo: AppRepository = Depends(get_repository)) -> dict:
     AppSettingsService(repo).save({"assistant_mode": request.mode})
     return {"mode": request.mode}
+
+
+@router.get("/upkeep")
+def upkeep(repo: AppRepository = Depends(get_repository)) -> dict:
+    """What is worth a look, and the reminders. Apart from the page's state: it values the portfolio."""
+    return {
+        "findings": checkup.check(repo),
+        "reminders": [{"id": r["reminder_id"], "text": r["text"], "when": reminders.describe(r)}
+                      for r in repo.list_reminders()],
+        "weekly": AppSettingsService(repo).get("assistant_weekly_checkup") != "0",
+    }
+
+
+@router.put("/weekly")
+def set_weekly(request: WeeklyRequest, repo: AppRepository = Depends(get_repository)) -> dict:
+    AppSettingsService(repo).save({"assistant_weekly_checkup": "1" if request.on else "0"})
+    return {"weekly": request.on}
+
+
+@router.delete("/reminders/{reminder_id}")
+def remove_reminder(reminder_id: int, repo: AppRepository = Depends(get_repository)) -> dict:
+    if not repo.delete_reminder(reminder_id):
+        raise HTTPException(status_code=404, detail="This reminder is gone already.")
+    return {"ok": True}
 
 
 @router.post("/message")

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from investapp.catalog import load_catalog
 from investapp.models import AssetCandidate
 from investapp.services.app_settings import AppSettingsService
-from investapp.services.assistant import commands
+from investapp.services.assistant import checkup, commands, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
 from investapp.services.assistant.changes import (
     Change,
@@ -51,6 +51,7 @@ class Reply(BaseModel):
     show: str | None = None  # a page to open
     start_setup: bool = False
     start_import: bool = False
+    done: bool = False  # something was set that is not a change to the records, such as a reminder
     sources: list[Source] = Field(default_factory=list)
     cost_usd: float | None = None  # set when an AI answered
     also: list["Reply"] = Field(default_factory=list)  # changes and questions that came up on the way
@@ -86,7 +87,7 @@ class AssistantService:
         try:
             intent = commands.parse(text)
             if self._talk and (intent is None or text.endswith("?") or self._is_about_an_unknown_tag(intent)):
-                if intent is None or intent.kind not in ("show", "help", "import"):
+                if intent is None or intent.kind not in ("show", "help", "import", "remind", "reminders", "checkup"):
                     return self._talk(text)
             if intent is None:
                 return Reply(text="I didn't understand that. I read short requests like these:",
@@ -208,6 +209,35 @@ class AssistantService:
 
     def _do_import(self, text: str) -> Reply:
         return Reply(text="", start_import=True)
+
+    def _do_remind(self, text: str, what: str, due: str, repeat: str | None, day: int) -> Reply:
+        what, row = what[0].upper() + what[1:], {"due": due, "repeat": repeat}
+        if self._always_ask:
+            return Reply(text=f"Shall I remind you on {reminders.describe(row)}: {what}?",
+                         choices=[Choice(label="Set this reminder", send=text)])
+        if len(self._repo.list_reminders()) >= reminders.MAX_REMINDERS:
+            raise InvalidChange(f"You have {reminders.MAX_REMINDERS} reminders already. Remove one first.")
+        self._repo.add_reminder(what, due, repeat, day)
+        where = "in the app and through your alerts" if self._has_channel() else \
+            "in the app. For an email or Telegram message, turn one on under Notifications"
+        return Reply(text=f"I will remind you on {reminders.describe(row)}: {what}. You will see it {where}.", done=True)
+
+    def _has_channel(self) -> bool:
+        prefs = self._saved_or_default().notification_preferences
+        return prefs.email_enabled or prefs.telegram_enabled
+
+    def _do_reminders(self, text: str) -> Reply:
+        rows = self._repo.list_reminders()
+        if not rows:
+            return Reply(text="You have no reminders. For example: remind me every month to invest.")
+        return Reply(text="\n".join(["Your reminders:", *(f"- {reminders.describe(r)}: {r['text']}" for r in rows)]))
+
+    def _do_checkup(self, text: str) -> Reply:
+        found = checkup.check(self._repo)
+        if not found:
+            return Reply(text="Everything looks in order.")
+        return Reply(text="\n".join(["This is worth a look:", *(f"- **{f.title}.** {f.detail}" for f in found)]),
+                     choices=[Choice(label=f.action, send=f.send) for f in found if f.send][:MAX_MATCHES])
 
     def _do_show(self, text: str, page: str) -> Reply:
         return Reply(text="", show=page)

@@ -2272,7 +2272,42 @@
     }
     _drawAssistantSide();
     _drawAssistantLog();
+    _loadUpkeep();
     if (!_asState.has_profile && !_asAnswers && !_setupPutOff && !_asTurns.length) startAssistantSetup();
+  }
+
+  // What is worth a look, and the reminders. Loaded on its own: it values the portfolio.
+  let _upkeep = null;
+  async function _loadUpkeep() {
+    const box = document.getElementById('as-findings');
+    try { _upkeep = await _asFetch('/upkeep'); }
+    catch (e) { box.innerHTML = `<p class="text-sm text-muted">The check did not work. ${_esc(e.message)}</p>`; return; }
+    box.innerHTML = _upkeep.findings.length ? _upkeep.findings.map((f, i) => `
+      <details class="as-past"><summary><span><b>${_esc(f.title)}</b></span>${_ic('chevron-down')}</summary>
+        <p class="text-sm text-muted">${_esc(f.detail)}</p>
+        ${f.action ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_doFinding(${i})">${_esc(f.action)}</button>` : ''}</details>`).join('')
+      : '<p class="text-sm text-muted">Everything looks in order.</p>';
+    document.getElementById('as-weekly').checked = _upkeep.weekly;
+    document.getElementById('as-reminders').innerHTML = _upkeep.reminders.length ? _upkeep.reminders.map(r => `
+      <div class="as-reminder"><span><b>${_esc(r.text)}</b><small>${_esc(r.when)}</small></span>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="Remove the reminder: ${_esc(r.text)}" onclick="_removeReminder(${r.id})">Remove</button></div>`).join('')
+      : '<p class="text-sm text-muted">None yet. For example: remind me every month to invest.</p>';
+  }
+  function _doFinding(i) {
+    const f = _upkeep.findings[i];
+    if (f.page) { showPage(f.page); return; }
+    if (f.send) { sendToAssistant(f.send); return; }
+    const input = document.getElementById('as-input');
+    input.value = f.fill;
+    input.focus();
+  }
+  async function _removeReminder(id) {
+    try { await _asFetch('/reminders/' + id, null, 'DELETE'); } catch (e) { /* gone already */ }
+    _loadUpkeep();
+  }
+  async function setWeeklyCheckup(box) {
+    try { await _asFetch('/weekly', { on: box.checked }, 'PUT'); }
+    catch (e) { box.checked = !box.checked; showBuildToast(e.message, 'error'); }
   }
 
   function _asLines(set) {
@@ -2305,7 +2340,7 @@
     try { sessionStorage.setItem('investapp-assistant', JSON.stringify(_asTurns.slice(-30))); } catch (e) { /* not kept */ }
     const log = document.getElementById('as-log');
     const empty = `<div class="as-turn"><p>${_asState && _asState.can_talk ? 'Ask me about a strategy, a product or the markets, or tell me what you own.' : 'Tell me about what you own, what you want to follow, or how much risk you want.'} I can't place trades.</p>
-      <div class="as-choices">${(_asState ? _asState.examples : []).map((e, i) =>
+      <div class="as-choices">${_asState && _asState.can_talk ? '<button class="chip-label" onclick="sendToAssistant(\'What should I look at, given my portfolio and the news?\')">What should I look at?</button>' : ''}${(_asState ? _asState.examples : []).map((e, i) =>
         `<button class="chip-label" onclick="fillAssistant(${i})">${_esc(e)}</button>`).join('')}</div></div>`;
     log.innerHTML = _asTurns.length ? _asTurns.map((t, i) =>
       t.me ? `<div class="as-me">${_esc(t.me)}</div>` : _asReply(t.reply, i)).join('') + (_asBusy ? '<p class="as-wait">Thinking…</p>' : '') : empty;
@@ -2382,6 +2417,7 @@
     const parts = [reply, ...(reply.also || [])];
     parts.forEach(p => { if (p.change_set) _syncChange(p.change_set); _asTurns.push({ reply: p }); });
     _drawAssistantLog();
+    if (parts.some(p => p.done)) _loadUpkeep();
     if (parts.some(p => p.change_set && p.change_set.status !== 'proposed')) await _refreshAssistantSide();
   }
   // The same list can stand in the talk more than once: all copies follow its state.
@@ -2390,7 +2426,7 @@
     if (set.status === 'applied' || set.status === 'undone') _assistantChanged = true;
   }
   async function _refreshAssistantSide() {
-    try { _asState = await _asFetch('/'); _drawAssistantSide(); } catch (e) { /* the talk itself is up to date */ }
+    try { _asState = await _asFetch('/'); _drawAssistantSide(); _loadUpkeep(); } catch (e) { /* the talk itself is up to date */ }
   }
 
   async function decideChange(id, action, force) {

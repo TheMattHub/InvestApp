@@ -3,6 +3,7 @@
 `parse(text)` returns an Intent or None. It reads one request at a time, in English. It never
 guesses a figure: "1.250" can be 1250 or 1.25, so it raises AmbiguousNumber and the person picks.
 """
+import calendar
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -93,7 +94,7 @@ _DATE_PATTERNS = [
 ]
 
 
-def _take_date(text: str, today: date) -> tuple[str, str | None, bool]:
+def _take_date(text: str, today: date, future: bool = False) -> tuple[str, str | None, bool]:
     """(text without the date, ISO date, whether the day was assumed)."""
     for pattern in _DATE_PATTERNS:
         m = re.search(r"(?:,?\s*\b(?:on|in|since)\s+)?(?<![\w.,/-])" + pattern + r"(?![\w/-])",
@@ -111,7 +112,7 @@ def _take_date(text: str, today: date) -> tuple[str, str | None, bool]:
                 found = date(int(g["y"]), month, int(g.get("d") or 1))
             except ValueError as exc:
                 raise CommandError(f"{m.group().strip()} is not a date. Write it as 2024-03-31.") from exc
-        if found > today:
+        if found > today and not future:
             raise CommandError("The purchase date is in the future.")
         return (text[:m.start()] + " " + text[m.end():]).strip(), found.isoformat(), assumed
     return text, None, False
@@ -156,11 +157,79 @@ def parse(text: str, today: date | None = None) -> Intent | None:
     t = re.sub(r",?\s+please$", "", t, flags=re.IGNORECASE)
     if not t:
         return None
-    for reader in (_general, _profile, _cap, _watch, _correct, _trade):
+    for reader in (_general, _remind, _profile, _cap, _watch, _correct, _trade):
         intent = reader(t, today)
         if intent is not None:
             return intent
     return None
+
+
+_WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
+_REPEATS = {"daily": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year"}
+
+
+def _add_months(day: date, months: int) -> date:
+    index = day.year * 12 + day.month - 1 + months
+    year, month = index // 12, index % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _remind(t: str, today: date) -> Intent | None:
+    """"remind me to rebalance on 1 March 2027", "remind me every month on the 5th to invest"."""
+    m = _m(r"(?:set (?:a |me a )?reminder|remind me)\b[:,]? ?(.*)", t)
+    if m is None:
+        return None
+    text, due, repeat, day = m[1], None, None, None
+
+    def take(pattern: str) -> re.Match | None:
+        nonlocal text
+        found = re.search(rf"(?:^|(?<=\s))(?:{pattern})(?=\s|,|$)", text, re.IGNORECASE)
+        if found:
+            text = f"{text[:found.start()]} {text[found.end():]}".strip(" ,")
+        return found
+
+    if found := take(r"(?:every|each) (day|week|month|quarter|year)|(daily|weekly|monthly|quarterly|yearly)"):
+        repeat = (found[1] or _REPEATS[found[2].lower()]).lower()
+    if found := take(rf"(every|each|on|next) ({'|'.join(_WEEKDAYS)})"):
+        due = today + timedelta(days=(_WEEKDAYS.index(found[2].lower()) - today.weekday() - 1) % 7 + 1)
+        if found[1].lower() in ("every", "each"):
+            repeat = "week"
+    elif found := take(r"on the (\d{1,2})(?:st|nd|rd|th)?(?: of (?:every|each|the) month)?"):
+        day = int(found[1])
+        if not 1 <= day <= 31:
+            raise CommandError("The day of the month goes from 1 to 31.")
+        due = today.replace(day=1)
+        while (candidate := due.replace(day=min(day, calendar.monthrange(due.year, due.month)[1]))) <= today:
+            due = _add_months(due, 1)
+        due = candidate
+        if "every" in found[0].lower() or "each" in found[0].lower():
+            repeat = "month"
+    elif take(r"tomorrow"):
+        due = today + timedelta(days=1)
+    elif found := take(r"in (\d{1,3}|an?|one|two|three|six) (day|week|month|year)s?"):
+        count = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "six": 6}.get(found[1].lower()) or int(found[1])
+        unit = found[2].lower()
+        due = today + timedelta(days=count * (7 if unit == "week" else 1)) if unit in ("day", "week") \
+            else _add_months(today, count * (12 if unit == "year" else 1))
+    elif found := take(r"next (week|month|year)"):
+        due = {"week": today + timedelta(days=7 - today.weekday()), "month": _add_months(today.replace(day=1), 1),
+               "year": date(today.year + 1, 1, 1)}[found[1].lower()]
+    else:
+        text, iso, _ = _take_date(text, today, future=True)
+        due = date.fromisoformat(iso) if iso else None
+    text = re.sub(r"^(?:(?:to|about|that|of) )+", "", re.sub(r"\s+", " ", text).strip(" ,:"), flags=re.IGNORECASE)
+    if not text:
+        raise CommandError("What should I remind you of? For example: remind me every month to invest.")
+    if due is None and repeat is None:
+        raise CommandError("When should I remind you? For example: tomorrow, in two weeks, every month, "
+                           "or on 1 March 2027.")
+    if due is None:
+        due = {"day": today + timedelta(days=1), "week": today + timedelta(days=7 - today.weekday()),
+               "month": _add_months(today.replace(day=1), 1), "quarter": _add_months(today.replace(day=1), 3),
+               "year": _add_months(today, 12)}[repeat]
+    if due <= today:
+        raise CommandError("That day has passed. Choose a later one.")
+    return Intent("remind", {"what": text[:200], "due": due.isoformat(), "repeat": repeat, "day": day or due.day})
 
 
 def _general(t: str, today: date) -> Intent | None:
@@ -171,6 +240,10 @@ def _general(t: str, today: date) -> Intent | None:
         return Intent("setup")
     if _m(r"(?:import|upload|paste|load)(?: (?:my|a|the))?(?: (?:holdings|portfolio|list|file|csv|csv file|broker file))?", t):
         return Intent("import")
+    if _m(r"(?:show |list )?(?:my |all )?reminders|what are my reminders", t):
+        return Intent("reminders")
+    if _m(r"(?:run |do )?(?:a |the |my )?(?:weekly )?check[- ]?up|check my (?:records|portfolio|data)|what needs (?:my )?attention", t):
+        return Intent("checkup")
     if _m(r"(?:help|what can you do)", t):
         return Intent("help")
     if _m(r"how am i doing|how is my portfolio(?: doing)?|what do i own", t):

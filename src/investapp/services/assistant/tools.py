@@ -13,7 +13,7 @@ from typing import Any
 from investapp.catalog import load_catalog
 from investapp.services import market_context
 from investapp.services.ai_payload import profile_view, weights_view
-from investapp.services.assistant import commands
+from investapp.services.assistant import checkup, commands
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
 from investapp.services.assistant.masking import Vault
 from investapp.services.assistant.service import AssistantService, Reply
@@ -53,11 +53,11 @@ TOOLS = [
           command="One short request in this form: 'I own [N1] VWCE.DE at [N2] on [D1]', 'bought [N1] AAPL at [N2]', "
                   "'sold [N1] AAPL', 'sold half of my AAPL', 'remove AAPL', 'watch ENEL.MI', 'stop watching ENEL.MI', "
                   "'correct the price of AAPL to [N1]', 'less risk', 'risk to growth', 'monthly budget [N1]', "
-                  "'no energy stocks', 'prefer technology', 'max 4% per stock'"),
+                  "'no energy stocks', 'prefer technology', 'max 4% per stock', 'remind me every month to invest', 'remind me to rebalance on [D1]'"),
 ]
 
 _CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
-            "remove", "sell", "own", "buy"}
+            "remove", "sell", "own", "buy", "remind"}
 
 
 # Results built from the person's own data. The others hold public facts only, where a chance match
@@ -148,6 +148,7 @@ class ToolBox:
                 out["weights"] = {k: {n: f"{v}%" for n, v in part.items()} for k, part in weights.items()}
             else:
                 out["weights"] = "not shared; the person can allow percentages under Settings"
+            out["to_check"] = [f.title for f in checkup.check(self._repo)][:6]
         else:
             out["holdings"] = "none recorded"
         return compact(out)
@@ -187,6 +188,9 @@ class ToolBox:
         # Text from the web could talk the AI into a change, so after reading any the person confirms.
         reply = AssistantService(self._repo, from_ai=True, always_ask=self.outside_text,
                                  spoken=self._spoken).handle(text)
+        if reply.done:
+            self.replies.append(reply)
+            return "Done and shown to the person."
         if reply.change_set is None and not reply.choices:
             return f"not done: {self._vault.mask(reply.text)}"
         self.replies.append(reply)

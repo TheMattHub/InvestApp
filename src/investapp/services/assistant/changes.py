@@ -103,7 +103,7 @@ def _number(value: float) -> str:
     return f"{value:,.4f}".rstrip("0").rstrip(".")
 
 
-def _day(iso: str) -> str:
+def day_text(iso: str) -> str:
     """An ISO date as "1 Mar 2024"; anything else as it is."""
     try:
         d = date.fromisoformat(iso[:10])
@@ -140,7 +140,7 @@ def _asset_line(row: dict | None) -> str:
     if row["entry_price"] is not None:
         text += f" at {_number(row['entry_price'])} {row['price_currency'] or ''}".rstrip()
     if holding["purchase_date"]:
-        text += f", bought {_day(holding['purchase_date'])}"
+        text += f", bought {day_text(holding['purchase_date'])}"
     return text
 
 

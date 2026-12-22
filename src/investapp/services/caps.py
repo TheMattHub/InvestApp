@@ -101,6 +101,11 @@ def tag_cap(caps: dict[str, float], dimension: str, tag: str) -> tuple[float, st
     return caps[dimension], dimension
 
 
+def ignored_tags(dimension: str) -> frozenset[str]:
+    """Tags no limit applies to (diversified, Global, ...), in lower case."""
+    return frozenset(_IGNORED_BY_DIMENSION[dimension])
+
+
 def canonical_label_key(repo: AppRepository, key: str) -> str | None:
     """The key spelled as the catalog spells the label, or None when it is not a valid override.
 

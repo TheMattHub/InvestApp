@@ -39,7 +39,8 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Done: conversation with an AI about strategies and products, with a small set of functions so each message stays cheap. Typed amounts are replaced by labels before a cloud AI sees them; web results carry a link and a date.
    - Done: voice in browsers that support it; the asset heard is matched to the catalog and shown for a check, and a spoken request always asks first.
    - Done: import from a pasted list or a broker's CSV file. To do once the record of buys and sells exists: store each trade instead of one position per asset.
-   - Suggestions, a weekly check-up, notifications and reminders.
+   - Done: check-up of the records, a weekly message about anything new, and reminders, by email or Telegram.
+   - Suggestions from the portfolio, markets and news come from the conversation, on request. A regular AI message is left out for now, as each one costs money.
    - A connection (MCP) for other AI assistants, off by default, never returning amounts.
 6. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 

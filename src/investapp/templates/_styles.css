@@ -308,6 +308,8 @@ p + .seg-row { margin-top: 14px; }
 .as-past summary b { font-weight: 500; } .as-past summary small { display: block; font-size: 0.79rem; color: var(--subtle); }
 .as-past summary .ic { color: var(--subtle); transition: transform var(--trans); } .as-past[open] summary .ic { transform: rotate(180deg); }
 .as-past .btn { margin-top: 8px; }
+.as-reminder { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; font-size: 0.89rem; border-top: 1px solid var(--border); }
+.as-reminder:first-child { border-top: 0; } .as-reminder b { font-weight: 500; overflow-wrap: anywhere; } .as-reminder small { display: block; font-size: 0.79rem; color: var(--subtle); }
 
 /* ── Settings: what it is on the left, the fields on the right ── */
 .setting { display: grid; grid-template-columns: minmax(0, 270px) minmax(0, 1fr); gap: 16px 48px; }
