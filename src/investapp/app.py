@@ -1,16 +1,16 @@
-import base64
-import secrets
+import logging
+import mimetypes
 import threading
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
+from fastapi.staticfiles import StaticFiles
 
+from investapp.auth import AuthMiddleware, check_auth_config
 from investapp.config import get_settings
 from investapp.routers.ai import router as ai_router
 from investapp.routers.alerts import router as alerts_router
@@ -31,49 +31,34 @@ from investapp.services import portfolio as portfolio_service
 from investapp.services import portfolio_assessment
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.analysis import scorecard
+from investapp.services.db_backup import create_backup
 from investapp.services.fundamentals import FundamentalsService
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.scout import AlphaVantageScoutService
 from investapp.storage import AppRepository, init_db
 
+logger = logging.getLogger(__name__)
 
-class _BasicAuthMiddleware(BaseHTTPMiddleware):
-    """HTTP Basic Auth gate. Bypassed when credentials are not configured (local dev)."""
-
-    _PUBLIC_PATHS = {"/health"}
-
-    def __init__(self, app, username: str, password: str) -> None:
-        super().__init__(app)
-        self._username = username
-        self._password = password
-        self._enabled = bool(username and password)
-
-    async def dispatch(self, request: Request, call_next) -> Response:
-        if not self._enabled or request.url.path in self._PUBLIC_PATHS:
-            return await call_next(request)
-
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Basic "):
-            try:
-                decoded = base64.b64decode(auth[6:]).decode("utf-8")
-                user, _, pwd = decoded.partition(":")
-                user_ok = secrets.compare_digest(user, self._username)
-                pass_ok = secrets.compare_digest(pwd, self._password)
-                if user_ok and pass_ok:
-                    return await call_next(request)
-            except Exception:
-                pass
-
-        return Response(
-            "Authentication required",
-            status_code=401,
-            headers={"WWW-Authenticate": 'Basic realm="InvestApp"'},
-        )
+# Weekly and monthly jobs that run at start-up when the app was down at their time: waiting for the
+# next slot would cost a week or a month. Daily jobs simply run the next day. In this order, 5 min
+# apart, because the AI jobs read the fundamentals and share one slot.
+_CATCH_UP_JOBS = (
+    "refresh_cold_tier",
+    "build_catalog",
+    "refresh_fundamentals",
+    "weekly_ai_analysis",
+    "monthly_portfolio_assessment",
+)
+_CATCH_UP_SPACING = timedelta(minutes=5)
 
 
 def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
     settings = get_settings()
-    scheduler = BackgroundScheduler(timezone=settings.timezone)
+    scheduler = BackgroundScheduler(
+        timezone=settings.timezone,
+        # The library default (1 s) silently drops a run whenever the machine is briefly busy.
+        job_defaults={"misfire_grace_time": 3600},
+    )
     scheduler.add_job(
         workflow.run_monitoring_cycle,
         trigger="interval",
@@ -241,7 +226,57 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         coalesce=True,
         replace_existing=True,
     )
+    if settings.db_backup_keep > 0:
+        scheduler.add_job(
+            lambda: create_backup(settings.db_backup_keep),
+            trigger="cron",
+            hour=5,
+            minute=0,
+            id="database_backup",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
     return scheduler
+
+
+def _recorded(repo: AppRepository, job_id: str, func: Callable) -> Callable:
+    """Log the run in `job_runs`. The start is written first, so a job that takes the app down
+    is not caught up again and again."""
+
+    def run() -> None:
+        run_id = repo.start_job_run(job_id)
+        try:
+            func()
+        except Exception as exc:
+            repo.finish_job_run(run_id, status="failed", error_message=str(exc))
+            raise
+        repo.finish_job_run(run_id, status="success")
+
+    return run
+
+
+def schedule_missed_jobs(scheduler: BackgroundScheduler, repo: AppRepository) -> list[str]:
+    """Record the weekly/monthly jobs and bring forward those missed while the app was down.
+    A job that never ran waits for its normal time, so a first start triggers no AI spending."""
+    now = datetime.now(UTC)
+    missed: list[str] = []
+    for job_id in _CATCH_UP_JOBS:
+        job = scheduler.get_job(job_id)
+        if job is None:
+            continue
+        job.modify(func=_recorded(repo, job_id, job.func))
+        last = repo.get_last_job_run(job_id)
+        if last is None:
+            continue
+        # +1 s: started_at has whole seconds, so the run itself must not count as the next one.
+        after = datetime.fromisoformat(last.started_at) + timedelta(seconds=1)
+        due = job.trigger.get_next_fire_time(None, after)
+        if due is not None and due <= now:
+            missed.append(job_id)
+            job.modify(next_run_time=now + _CATCH_UP_SPACING * len(missed))
+            logger.info("%s was due at %s while the app was down; running it soon", job_id, due)
+    return missed
 
 
 def start_fundamentals_bootstrap(repo: AppRepository, service, enabled: bool) -> threading.Thread | None:
@@ -258,6 +293,7 @@ def start_fundamentals_bootstrap(repo: AppRepository, service, enabled: bool) ->
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     workflow = MonitoringWorkflow()
     scheduler = _build_scheduler(workflow)
+    schedule_missed_jobs(scheduler, AppRepository())
     scheduler.start()
     # Run first monitoring cycle in background so the server is ready immediately.
     threading.Thread(target=workflow.run_monitoring_cycle, daemon=True, name="startup-cycle").start()
@@ -271,6 +307,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    check_auth_config(settings)
     init_db()
     app = FastAPI(
         title=settings.app_name,
@@ -279,10 +316,13 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
     app.add_middleware(
-        _BasicAuthMiddleware,
+        AuthMiddleware,
         username=settings.auth_username,
         password=settings.auth_password,
+        app_name=settings.app_name,
     )
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(ui_router)
     app.include_router(health_router)
     app.include_router(news_router)

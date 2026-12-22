@@ -2,8 +2,8 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback; 549 tests.
-- Next, in order: U3 (phone alone), upkeep, deep dive. See `docs/roadmap.md`.
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups); 584 tests.
+- Next, in order: upkeep, deep dive; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3, and whether to keep the working choice for the deep dive now that TradingAgents 1.0 has left Python.
 
 ## Bug register
@@ -19,6 +19,13 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
+| U3-1 | fixed | JSON export left out `entry_id`: importing a backup dropped every holding |
+| U3-2 | fixed | JSON import could attach virtual holdings to the wrong portfolio when one of the same name existed |
+| U3-3 | fixed | Docker image lacked `data/universes` and `scripts`: empty universe, catalog jobs failed |
+| U3-4 | fixed | Failed Telegram sends stored the bot token in `notification_deliveries.error_message` |
+| U3-5 | fixed | A password with non-ASCII characters never matched; one of username/password alone silently disabled the login |
+| U3-6 | fixed | Other websites could post to the app with the browser's saved login |
+| U3-7 | fixed | In Docker, a made-up `X-Forwarded-For` address per attempt got around the sign-in limit; only the host's proxy is trusted now |
 | R2-7 | fixed | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
 | U2-3 | fixed | 641–960 px icon rail still unlabelled |
 | D3-1 | fixed | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
@@ -53,6 +60,16 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22
+- U3, host-independent part ([plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)), bugs U3-1 to U3-6 above.
+  - `auth.py` replaces the inline Basic Auth: sign-in page, signed 30-day cookie keyed on the credentials
+    (no session table), limit on failed attempts, cross-site check in every mode. Basic still works for scripts.
+  - Weekly/monthly jobs are recorded in `job_runs`; one missed during downtime runs after the restart. A job
+    that never ran waits for its normal time, so a first start triggers no AI spending.
+  - `db_backup.py`: full compressed copy without secrets; nightly in Docker.
+  - Checked in a real container: refuses to start without a login; data survives replacing the container;
+    Chromium reports the page installable. Not checked: a real iPhone or Android phone.
 
 ### 2026-10-30
 - Phase A merged into `feature/ai-tier` (commits 0b77d00..ae2eb95); final review clean.

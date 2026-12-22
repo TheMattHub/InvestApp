@@ -1,12 +1,14 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**549 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**584 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
 ## Architecture (`src/investapp/`)
 
 - `app.py` — FastAPI app, routers, APScheduler jobs
+- `auth.py` — `AuthMiddleware` (sign-in page `/login`, signed cookie, Basic for scripts, cross-site POST refusal even with no login set), `check_auth_config()` (no start in production without a login). Public paths: `/health`, `/login`, `/static/*` only
+- `static/` — manifest, icons, vendored Chart.js (no CDN); everything here is public
 - `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT`
 - `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
 - `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
@@ -20,6 +22,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/trend.py` — `analyze_all()` bulk history + per-symbol analysis
 - `services/history_backfill.py` — `HistoryBackfillService.backfill_symbols(symbols, years=10, max_workers=4)` daemon-thread post-monitoring. Env: `INVESTAPP_BACKFILL_ENABLED=1`, `_TOP_N=400`, `_YEARS=10`, `_MAX_WORKERS=4`.
 - `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`, AI keys (`ai_provider=none|anthropic|local`, `anthropic_api_key`, `ai_local_base_url`, `ai_local_model`, `ai_model_default`, `ai_model_thorough`, `ai_monthly_budget_usd=90`, `ai_tier3_share_pct=0`, `ai_share_portfolio_weights=0`)
+- `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
@@ -94,6 +97,9 @@ TIERS (cost partition)
 | `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |
 | `verify_catalog` | every 2h |
+| `database_backup` | daily 05:00, only if `INVESTAPP_DB_BACKUP_KEEP` > 0 (Docker: 7) |
+
+`schedule_missed_jobs()` records the weekly/monthly jobs in `job_runs` and runs a missed one after start-up (`_CATCH_UP_JOBS`); never on a first start.
 
 ### Scripts (`scripts/`)
 
@@ -266,6 +272,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 `.env` at repo root (see `.env.example` for the full list):
 - `INVESTAPP_MARKET_PROVIDER` (default `multi`)
 - `INVESTAPP_DATABASE_PATH`
+- `INVESTAPP_ENV` (`production` requires the login), `INVESTAPP_AUTH_USERNAME`, `INVESTAPP_AUTH_PASSWORD` (both or neither)
+- `INVESTAPP_DB_BACKUP_KEEP` (default 0 = off)
 - `INVESTAPP_ALPHA_VANTAGE_KEY` (optional, daily scout only)
 - `INVESTAPP_TWELVE_DATA_KEY` (optional)
 - `INVESTAPP_FUNDAMENTALS_ENABLED` (default on; `0` disables fundamentals job)

@@ -16,7 +16,7 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
 ## Next, in order
 
 1. **Scorecard** (Phase C, part 1). Done ([pull request 1](https://github.com/TheMattHub/InvestApp/pull/1)). Tier 3 depends on its results.
-2. **Use from the phone alone** (U3). Home-screen install and login checks can start now; hosting waits for the owner's choice. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused.
+2. **Use from the phone alone** (U3). Login, home-screen install, Docker and backups are done ([pull request 3](https://github.com/TheMattHub/InvestApp/pull/3)); hosting waits for the owner's choice. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused.
 3. **Upkeep.** Small items from the source review:
    - Run the weekly AI batch once against the real API and check how many replies are cut off or unreadable. The DEVLOG lists it as untried, and persona replies are limited to 600 tokens, which also has to cover the model's thinking.
    - Add Claude Opus 5.6 and Sonnet 5.6 to the price table in `services/ai_budget.py`, then compare them with the 5.5 defaults. Prices are the same. Until they are listed, their usage is booked at the highest known price.
@@ -52,7 +52,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 ### B2 — Deferred items and phone · [plan](superpowers/plans/2026-10-31-ai-tier-b2-deferred-and-phone.md) · done
 
 - Batch API for the weekly analysis, AI-written ETF thesis, per-region and per-sector caps, cost basis at the purchase-date exchange rate.
-- Phone layout with a bottom tab bar. Next (U3): use the app from the phone alone (always-on host, login, home-screen install).
+- Phone layout with a bottom tab bar. Next (U3, [plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)): use the app from the phone alone. Login, home-screen install, Docker and backup fixes are built; the host choice is on hold until the user wants to deploy.
 
 ### Phase C — Scorecard and deep dive · [plan](superpowers/plans/2026-12-22-ai-tier-phase-c-scorecard-deep-dive.md) · in progress
 

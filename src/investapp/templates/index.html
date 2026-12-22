@@ -5,9 +5,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>{{ app_name }}</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
+  <!-- Home-screen install. iOS reads the apple-* tags, Android the manifest. -->
+  <meta name="theme-color" content="#070c18" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="{{ app_name }}" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials" />
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
+  <script src="/static/chart-4.4.0.umd.js" defer></script>
   <style>
     :root {
       --bg:        #070c18;
@@ -42,6 +51,9 @@
       color: var(--text);
       min-height: 100vh;
       display: flex;
+      /* Keeps content clear of the notch when an installed app is turned sideways. */
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
     }
 
     /* ── Scrollbar ── */
@@ -1615,6 +1627,7 @@
       <div class="status-dot"></div>
       <span class="sidebar-footer-text">{{ provider_status.provider_name|upper }} · {{ provider_status.mode }}</span>
     </div>
+    {% if login_enabled %}<form method="post" action="/logout" style="padding:0 16px 8px;"><button class="btn btn-ghost btn-sm" type="submit">Sign out</button></form>{% endif %}
     <div class="sidebar-disclaimer">Not financial advice — a personal research tool.</div>
   </nav>
 
@@ -3250,13 +3263,18 @@
         <div class="card">
           <h2>Export backup</h2>
           <p class="text-sm text-muted" style="margin-bottom:16px;">
-            Downloads a <code>.json</code> file containing your profile, watchlist, alert history,
+            Downloads a <code>.json</code> file containing your profile, watchlist, holdings, alert history,
             and the last 20 recommendation snapshots. Price snapshots and job logs are excluded —
             they are re-fetched automatically.
           </p>
           <a href="/api/data/export" class="btn btn-primary" download>
             ↓ Download backup
           </a>
+          <p class="text-sm text-muted" style="margin:18px 0 12px;">
+            <strong>Full copy:</strong> everything, including AI history, caps and prices, but no API keys
+            or passwords. For moving or repairing an installation; restore it with the steps in the README.
+          </p>
+          <a href="/api/data/full-copy" class="btn btn-ghost" download>↓ Download full copy</a>
         </div>
 
         <!-- Import -->
@@ -3568,12 +3586,24 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
     <button class="more-row" data-tab="system"><em class="tab-icon">⚙</em>System</button>
     <button class="more-row" data-tab="data"><em class="tab-icon">⬆</em>Data</button>
     <button class="more-row" data-tab="config"><em class="tab-icon">🔧</em>Config</button>
+    {% if login_enabled %}<form method="post" action="/logout"><button class="more-row" type="submit"><em class="tab-icon">🚪</em>Sign out</button></form>{% endif %}
   </div>
 
   <!-- ═══════════════════════════════════════
        JAVASCRIPT
   ═══════════════════════════════════════ -->
   <script>
+    // An installed app can outlive its session: go to the sign-in page instead of failing silently.
+    const _nativeFetch = window.fetch;
+    window.fetch = async (input, init = {}) => {
+      // Tells a login proxy such as Cloudflare Access to answer 401, not redirect to another site.
+      const headers = new Headers(init.headers);
+      headers.set('X-Requested-With', 'XMLHttpRequest');
+      const response = await _nativeFetch(input, { ...init, headers });
+      if (response.status === 401) location.href = '/login';
+      return response;
+    };
+
     // ── Page navigation ──────────────────────
     let _pageHistoryReady = false;
     const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
@@ -3628,7 +3658,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       s.classList.remove('open');
       document.getElementById('more-backdrop').classList.remove('open');
     }
-    document.querySelectorAll('.tab-btn, .more-row').forEach(b =>
+    document.querySelectorAll('.tab-btn, .more-row[data-tab]').forEach(b =>
       b.addEventListener('click', () => {
         if (b.dataset.tab !== 'more') { showPage(b.dataset.tab); window.scrollTo(0, 0); return; }
         const s = document.getElementById('more-sheet');

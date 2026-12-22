@@ -111,6 +111,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
     return {
         "request": request,
         "app_name": settings.app_name,
+        "login_enabled": bool(settings.auth_username and settings.auth_password),
         "profile": profile,
         "profile_updated_at": updated_at,
         "fit_summary": _profile_service.summarize_fit(profile),

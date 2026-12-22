@@ -1502,7 +1502,7 @@ class AppRepository:
                 dict(row)
                 for row in connection.execute(
                     """
-                    SELECT profile_id, symbol, asset_id, name,
+                    SELECT entry_id, profile_id, symbol, asset_id, name,
                            entry_price, price_currency, notes, added_at
                     FROM watchlist_entries
                     """
@@ -1618,7 +1618,13 @@ class AppRepository:
                     if "entry_id" in row:
                         entry_id_map[str(row["entry_id"])] = int(cursor.lastrowid)
                 except sqlite3.IntegrityError:
-                    pass  # symbol already on watchlist for this profile
+                    # Symbol already on the watchlist: attach the imported holding to that entry.
+                    existing = connection.execute(
+                        "SELECT entry_id FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
+                        (row["profile_id"], row["symbol"]),
+                    ).fetchone()
+                    if existing and "entry_id" in row:
+                        entry_id_map[str(row["entry_id"])] = existing["entry_id"]
 
             for row in data.get("holding_metadata", []):
                 old_entry_id = str(row.get("entry_id", ""))
@@ -1713,9 +1719,15 @@ class AppRepository:
                             row.get("strategy_notes", ""),
                         ),
                     )
-                    counts["virtual_portfolios"] += 1
+                    counts["virtual_portfolios"] += cursor.rowcount
                     if "portfolio_id" in row:
-                        portfolio_id_map[str(row["portfolio_id"])] = int(cursor.lastrowid)
+                        # Not lastrowid: it is stale when the portfolio already existed.
+                        saved = connection.execute(
+                            "SELECT portfolio_id FROM virtual_portfolios "
+                            "WHERE profile_id = ? AND name = ?",
+                            (row["profile_id"], row["name"]),
+                        ).fetchone()
+                        portfolio_id_map[str(row["portfolio_id"])] = saved["portfolio_id"]
                 except sqlite3.IntegrityError:
                     pass
 
