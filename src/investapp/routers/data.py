@@ -72,7 +72,18 @@ async def import_data(file: UploadFile = File(...)) -> JSONResponse:
         )
 
     counts = _repository.import_data(data)
-    return JSONResponse({"ok": True, "imported": counts})
+    return JSONResponse({"ok": True, "imported": counts, "warning": _lost_holdings(data)})
+
+
+def _lost_holdings(data: dict) -> str | None:
+    """Files exported before 22 December 2026 don't say which asset a holding belongs to."""
+    entries = {row.get("entry_id") for row in data.get("watchlist_entries", [])}
+    lost = sum(row.get("entry_id") not in entries for row in data.get("holding_metadata", []))
+    if not lost:
+        return None
+    return (f"This file is from an older version and does not say which asset {lost} of your holdings "
+            "belong to, so their share counts were not restored. If you still have the old copy, "
+            "copy its data folder instead, or export again after updating it.")
 
 
 # ── GitHub backup ─────────────────────────────────────────────────────
@@ -134,4 +145,4 @@ def git_import(
         )
 
     counts = _repository.import_data(data)
-    return JSONResponse({"ok": True, "imported": counts})
+    return JSONResponse({"ok": True, "imported": counts, "warning": _lost_holdings(data)})

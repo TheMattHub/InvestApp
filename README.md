@@ -85,18 +85,28 @@ You need [Python](https://www.python.org/downloads/) 3.11 or later and [Git](htt
 ```
 git clone https://github.com/TheMattHub/InvestApp.git
 cd InvestApp
-python -m venv .venv
 ```
 
-Turn the environment on: `.venv\Scripts\activate` on Windows, `source .venv/bin/activate` on macOS and Linux. Then:
+On Windows:
 
 ```
-pip install -e .
-investapp open
+py -m venv .venv
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\investapp open
 ```
 
-Your browser opens **http://127.0.0.1:8765** with a few questions about you. `investapp stop` stops the app.
-For the AI features, run `pip install -e ".[ai]"` as well.
+On macOS and Linux:
+
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/investapp open
+```
+
+Your browser opens **http://127.0.0.1:8765** with a few questions about you. The first start can take a minute.
+`investapp stop`, typed the same way, stops the app. For the AI features, install `".[ai]"` instead of `.`
+
+Already using InvestApp? See [Update](docs/guide.md#update).
 
 To run it on a server, or use it from your phone, see the guide:
 [Docker](docs/guide.md#run-on-an-always-on-host-docker), [phone](docs/guide.md#use-from-a-phone).

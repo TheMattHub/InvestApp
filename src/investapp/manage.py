@@ -14,6 +14,7 @@ Commands
 
 import argparse
 import ctypes
+import http.client
 import json
 import os
 import signal
@@ -23,10 +24,10 @@ import sys
 import time
 from ctypes import wintypes
 from datetime import UTC, datetime
-from urllib.error import URLError
-from urllib.request import urlopen
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
 
-from investapp.config import PROJECT_ROOT, get_settings
+from investapp.config import PROJECT_ROOT, Settings, get_settings
 from investapp.storage import init_db
 
 STATE_FILE = PROJECT_ROOT / "data" / "runtime" / "services.json"
@@ -109,7 +110,9 @@ def _wait_for_stop(pid: int, timeout: float = 8.0) -> bool:
 
 def _port_available(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # On Windows SO_REUSEADDR lets a second program bind a port that is in use.
+        option = socket.SO_EXCLUSIVEADDRUSE if os.name == "nt" else socket.SO_REUSEADDR
+        s.setsockopt(socket.SOL_SOCKET, option, 1)
         try:
             s.bind((host, port))
             return True
@@ -130,33 +133,75 @@ def _wait_port_available(host: str, port: int, timeout: float = 5.0) -> bool:
     return _port_available(host, port)
 
 
-def _wait_ready(host: str, port: int, timeout: float = 30.0) -> bool:
-    url = f"http://{host}:{port}/health"
+def _local_url(settings: Settings) -> str:
+    """Where this computer reaches the app. 0.0.0.0 means "every address": Windows can't open it."""
+    host = "127.0.0.1" if settings.web_host in ("", "0.0.0.0", "::") else settings.web_host
+    return f"http://{host}:{settings.web_port}"
+
+
+def _answers(settings: Settings) -> bool:
+    """True when an InvestApp, of any version, answers on the port."""
+    try:
+        # No proxy: one set up in Windows would otherwise get this request too.
+        with build_opener(ProxyHandler({})).open(f"{_local_url(settings)}/health", timeout=2) as r:
+            data = json.load(r)
+        return isinstance(data, dict) and data.get("status") == "ok" and "provider" in data
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+
+
+def _wait_ready(settings: Settings, proc: subprocess.Popen, timeout: float = 120.0) -> bool:
+    # The first start after an install can take a minute while Windows scans the new files.
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            with urlopen(url, timeout=1) as r:
-                if r.status == 200:
-                    return True
-        except (OSError, URLError):
-            time.sleep(0.3)
+        if proc.poll() is not None:
+            return False
+        if _answers(settings):
+            return True
+        time.sleep(0.3)
     return False
 
 
 def _get_pid_on_port(port: int) -> int | None:
     """Windows: find the PID listening on a TCP port via netstat."""
+    if os.name != "nt":
+        return None
     result = subprocess.run(
         ["netstat", "-ano", "-p", "tcp"],
-        check=False, capture_output=True, text=True,
+        check=False, capture_output=True, text=True, errors="replace",
     )
-    for line in result.stdout.splitlines():
+    return _listener_in(result.stdout, port)
+
+
+def _listener_in(netstat: str, port: int) -> int | None:
+    for line in netstat.splitlines():
         parts = line.split()
-        if len(parts) >= 5 and parts[0] == "TCP" and parts[1].endswith(f":{port}") and parts[3] == "LISTENING":
-            try:
-                return int(parts[4])
-            except ValueError:
-                pass
+        # A listening socket has no other side. The state's name is translated in some Windows
+        # languages, so it can't be used.
+        if (len(parts) >= 5 and parts[0] == "TCP" and parts[1].endswith(f":{port}")
+                and parts[2] in ("0.0.0.0:0", "[::]:0") and parts[-1].isdigit()):
+            return int(parts[-1])
     return None
+
+
+def _server_pid(state: dict, port: int) -> int:
+    """The recorded server if it still runs, else 0. After a restart of the computer its number
+    can belong to any other program, which must be neither trusted nor stopped."""
+    pid = int(state.get("pid") or 0)
+    if not _is_running(pid):
+        return 0
+    if os.name == "nt":
+        return pid if _get_pid_on_port(int(state.get("port") or port)) == pid else 0
+    ps = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                        check=False, capture_output=True, text=True, errors="replace")
+    return pid if "investapp.app" in ps.stdout else 0
+
+
+def _code_stamp() -> str:
+    """Changes when an update brings new files. A running server keeps its old code but would read
+    the new page templates, and the two don't fit together."""
+    files = [p for p in Path(__file__).parent.rglob("*") if p.suffix in (".py", ".html", ".css")]
+    return f"{len(files)}-{max(p.stat().st_mtime_ns for p in files)}"
 
 
 def _tail_log(lines: int = 20) -> str:
@@ -169,23 +214,28 @@ def _tail_log(lines: int = 20) -> str:
 # ── Commands ─────────────────────────────────────────────────────────────────
 
 def cmd_start() -> int:
-    init_db()
     settings = get_settings()
     state = _load_state()
 
-    existing_pid = state.get("pid")
-    if existing_pid and _is_running(int(existing_pid)):
+    existing_pid = _server_pid(state, settings.web_port)
+    if existing_pid and state.get("code") == _code_stamp():
         print(f"Already running (pid {existing_pid}).")
-        print(f"Open: http://{settings.web_host}:{settings.web_port}")
+        print(f"Open: {_local_url(settings)}")
         return 0
+    if existing_pid:
+        print("InvestApp has been updated since it was started. Restarting it.")
+        cmd_stop()
 
     if not _wait_port_available(settings.web_host, settings.web_port):
-        squatter = _get_pid_on_port(settings.web_port)
-        hint = f"  Run: investapp stop   (will kill pid {squatter})" if squatter else "  Run: investapp stop"
-        print(f"Port {settings.web_port} is already in use.")
-        print(hint)
+        if _answers(settings):
+            print("Another copy of InvestApp is running, perhaps from a different folder.")
+            print("  Run: investapp stop" + ("" if os.name == "nt" else "   (in that folder)"))
+        else:
+            print(f"Port {settings.web_port} is used by another program.")
+            print("  Close it, or set INVESTAPP_WEB_PORT in a .env file to another number.")
         return 1
 
+    init_db()
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, "-m", "investapp.app"]
     kwargs: dict = (
@@ -196,6 +246,7 @@ def cmd_start() -> int:
         else {"start_new_session": True}
     )
 
+    code = _code_stamp()
     with LOG_FILE.open("a", encoding="utf-8") as log:
         proc = subprocess.Popen(
             cmd,
@@ -203,44 +254,47 @@ def cmd_start() -> int:
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
+            # Windows would write the log in its own code page and fail on other characters.
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             **kwargs,
         )
 
-    print("Starting… ", end="", flush=True)
-    if not _wait_ready(settings.web_host, settings.web_port):
+    print("Starting... ", end="", flush=True)
+    if not _wait_ready(settings, proc):
+        proc.terminate()
         print("failed.")
         print("Check the log:")
         print(_tail_log(30))
         return 1
     print("ready.")
 
-    pid = proc.pid
-    if os.name == "nt":
-        pid = _get_pid_on_port(settings.web_port) or proc.pid
-
-    _save_state({"pid": pid, "started_at": _utc_now(), "log": str(LOG_FILE)})
-    print(f"Open: http://{settings.web_host}:{settings.web_port}")
+    pid = _get_pid_on_port(settings.web_port) or proc.pid
+    _save_state({"pid": pid, "port": settings.web_port, "started_at": _utc_now(),
+                 "code": code, "log": str(LOG_FILE)})
+    print(f"Open: {_local_url(settings)}")
     print("Stop: investapp stop   |   Logs: investapp logs")
     return 0
 
 
 def cmd_stop() -> int:
     settings = get_settings()
-    state = _load_state()
-    pid = int(state.get("pid", 0)) if state else 0
+    pid = _server_pid(_load_state(), settings.web_port)
 
-    # If no state (or stale state), fall back to the process owning the web port.
-    if not _is_running(pid):
+    # No usable record: take the process on the web port, but only when it is an InvestApp.
+    if not pid and _answers(settings):
         pid = _get_pid_on_port(settings.web_port) or 0
 
-    if pid and _is_running(pid):
+    if pid:
         _terminate(pid)
         if not _wait_for_stop(pid):
             _force_kill(pid)
             _wait_for_stop(pid, timeout=3)
         print("Stopped.")
+    elif _answers(settings):
+        print("InvestApp is running, but it was started from another folder. Stop it there.")
+        return 1
     else:
-        print("Nothing running on port", settings.web_port)
+        print("InvestApp is not running.")
 
     _clear_state()
     return 0
@@ -253,18 +307,17 @@ def cmd_status() -> int:
         print("Not running (no state file).")
         return 1
 
-    pid = int(state.get("pid", 0))
-    running = _is_running(pid)
-    status = "running" if running else "stopped (crashed?)"
-    print(f"Status : {status}")
-    print(f"PID    : {pid}")
-    print(f"URL    : http://{settings.web_host}:{settings.web_port}")
+    pid = _server_pid(state, settings.web_port)
+    print(f"Status : {'running' if pid else 'stopped (crashed, or the computer was restarted)'}")
+    print(f"PID    : {pid or '-'}")
+    print(f"URL    : {_local_url(settings)}")
     print(f"Log    : {state.get('log', LOG_FILE)}")
-    return 0 if running else 1
+    return 0 if pid else 1
 
 
 def cmd_restart() -> int:
-    cmd_stop()
+    if cmd_stop() != 0:
+        return 1
     return cmd_start()
 
 
@@ -275,17 +328,11 @@ def cmd_logs(lines: int = 40) -> int:
 
 def cmd_open() -> int:
     import webbrowser
-    settings = get_settings()
-    url = f"http://{settings.web_host}:{settings.web_port}"
+    rc = cmd_start()  # says so when it already runs
+    if rc != 0:
+        return rc
 
-    state = _load_state()
-    pid = int(state.get("pid", 0)) if state else 0
-    if not _is_running(pid):
-        rc = cmd_start()
-        if rc != 0:
-            return rc
-
-    webbrowser.open(url)
+    webbrowser.open(_local_url(get_settings()))
     return 0
 
 

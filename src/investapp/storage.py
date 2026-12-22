@@ -962,6 +962,14 @@ class AppRepository:
                 (finished_at, status, result_json, error_message, job_run_id),
             )
 
+    def close_interrupted_job_runs(self) -> None:
+        """At start-up: a job still marked as running ended with the previous process."""
+        with get_connection() as connection:
+            connection.execute(
+                "UPDATE job_runs SET status = 'interrupted', finished_at = ?, "
+                "error_message = 'The app stopped before this job finished.' "
+                "WHERE status = 'running'", (_utc_now(),))
+
     def list_job_runs(self, limit: int = 20) -> list[JobRunRecord]:
         with get_connection() as connection:
             rows = connection.execute(

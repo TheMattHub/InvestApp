@@ -8,9 +8,12 @@ __pycache__/
 *.pyd
 *.sqlite3
 *.db
+*.db-*
+*.db.*
 .env
 dist/
 build/
 *.egg-info/
-data/logs/
-data/runtime/
+# Personal data: only the built-in lists belong in the repository.
+data/*
+!data/universes/

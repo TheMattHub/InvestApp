@@ -25,7 +25,7 @@
   function _practiceTone(x) { return { '-1': 'down', 1: 'up' }[_practiceSign(x)] || ''; }
   function _practicePct(x) { return x == null ? '–' : `<span class="${_practiceTone(x)}">${_practiceSigned(x, v => v.toFixed(2))}%</span>`; }
   function _practiceMoney(x) { return x == null ? '–' : _practiceSigned(x, _fmt); }
-  function _practiceShares(x) { return Number(x).toLocaleString(undefined, { maximumFractionDigits: 4 }); }
+  function _practiceShares(x) { return Number(x).toLocaleString(_LOCALE, { maximumFractionDigits: 4 }); }
 
   // ── Showing ──
   function _practiceRender(d) {
@@ -299,7 +299,7 @@
     const waits = j.result.trades.some(t => t.status === 'waiting');
     _practiceAiSay(`<p class="text-sm">${_esc(j.result.comment)}</p>` + (j.result.trades.map(t => {
       const [color, text] = pill[t.status] || ['default', t.status];
-      return `<div class="mini-row"><div><span class="text-sm">${t.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(t.symbol)}</strong> with ${Number(t.percent).toLocaleString()}% of the ${t.side === 'buy' ? 'cash' : 'position'}</span><div class="text-xs text-subtle">${_esc(t.reason)}${t.status === 'filled' || t.status === 'waiting' ? '' : '. ' + _esc(t.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
+      return `<div class="mini-row"><div><span class="text-sm">${t.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(t.symbol)}</strong> with ${Number(t.percent).toLocaleString(_LOCALE)}% of the ${t.side === 'buy' ? 'cash' : 'position'}</span><div class="text-xs text-subtle">${_esc(t.reason)}${t.status === 'filled' || t.status === 'waiting' ? '' : '. ' + _esc(t.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
     }).join('') || '<p class="text-sm text-muted">It proposes no trades.</p>')
       + (waits ? '<p class="text-sm" style="margin-top:10px;"><a href="#trading">Approve or decline in Automatic trading</a></p>' : ''));
     if (!quiet) {

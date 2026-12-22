@@ -190,7 +190,7 @@
       return `<div class="trade-ask">
         <div><strong>${o.side === 'buy' ? 'Buy' : 'Sell'} ${_esc(v.name || v.symbol)}</strong> <span class="text-sm text-muted">${_esc(v.symbol)}${v.isin ? ', ' + _esc(v.isin) : ''}, in ${_esc(o.portfolio_name)}, pretend money</span>
         <dl class="facts">
-          <div><dt>Shares</dt><dd>${Number(v.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })}</dd></div>
+          <div><dt>Shares</dt><dd>${Number(v.quantity).toLocaleString(_LOCALE, { maximumFractionDigits: 4 })}</dd></div>
           <div><dt>Price</dt><dd>${_fmt(v.price)} ${_esc(v.price_currency)}</dd></div>
           <div><dt>Total</dt><dd>${_fmt(v.value)} ${_esc(v.currency)}</dd></div>
           <div><dt>Fee, about</dt><dd>${_fmt(v.fee)} ${_esc(v.currency)}</dd></div>
@@ -229,7 +229,7 @@
     }), 'No requests yet.');
 
     document.getElementById('trade-log').innerHTML = state.log.map(e =>
-      `<div class="mini-row"><div class="text-sm">${_tradeLogText(e)}</div><span class="text-xs text-subtle" style="white-space:nowrap;">${_day(e.created_at)} ${new Date(e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('');
+      `<div class="mini-row"><div class="text-sm">${_tradeLogText(e)}</div><span class="text-xs text-subtle" style="white-space:nowrap;">${_day(e.created_at)} ${new Date(e.created_at).toLocaleTimeString(_LOCALE, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('');
   }
 
   function _tradeLogText(e) {
