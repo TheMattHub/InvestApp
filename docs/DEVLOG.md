@@ -159,5 +159,13 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Not run against the live sites: the build environment blocks them. Tests use answers recorded on 2026-11-02 by the source project, ucits-etf-issuer-holdings (MIT).
 - Ruling: Xtrackers, Amundi and SPDR are left out for now. Amundi can publish a swap fund's collateral instead of its index, and only one of these issuers' funds that is not swap-based has an ISIN in the catalogue.
 - Known limit: 35 of the 75 UCITS ETFs in the catalogue can be read today. Six got their ISIN on 2026-12-22, each confirmed on BlackRock's or justETF's page for the fund and by looking the ISIN up on Yahoo. The wrong ISINs of `IMEU.L` and `EXW1.DE` were corrected too, and `DGTL.L` was renamed to its real name, Digitalisation. Six invalid ISINs in `etfs_us.csv` (SCHD, VYM, QUAL, MTUM, USMV, XLF) were replaced and confirmed on Yahoo; a test now checks every check digit.
-- Open (E-1): names in `etfs_ucits.csv` that belong to another fund than the ticker, going by Yahoo's name for it: `IUSE.L`, `IUMF.L`, `IPRP.L`, `SXR1.DE`, `SXRR.DE`, `SXRP.DE`, `SXRT.DE`, `SXR2.DE`, `ESGL.L`, `VDNR.L`, `EPRA.L`, `EUNH.DE`, `IBGS.L`, `GOVI.L`, `CHIP.L`, `LCJG.L`, `AIAI.L`, `JREU.L`. Their prices are those of the other fund. Yahoo has no data for `WAT.DE`, `IUSI.L`, `IUSQ.L`, `IUSM.L`, `EIMD.L`, `SUNL.L`, `IEAG.L`, `EMD.L`, `SX5E.L`, `AGGH.L`, `LCWD.L`, `LYFAS.PA`, `VHYD.AS`, `CS51.DE`, `SADV.L` and `UEQT.DE`. No ISIN was added to any of them. The stored ISINs of `XDWD.L`, `XEMC.DE` and `VAGS.L` look like another fund's or share class's.
+- E-1: names in `etfs_ucits.csv` that belonged to another fund than the ticker. See the next entry.
 - The AI look-through analyst still uses Yahoo's top 10.
+
+### 2026-12-22 (ETF names, E-1)
+- 18 entries of `etfs_ucits.csv` had the ticker of one fund and the name of another, so they showed the other fund's prices. The ticker was kept, and the name, regions, sectors, risk, themes, ISIN, fee and currency were replaced. Names and tickers were confirmed on justETF, or Trackinsight for `GOVI.L`, and on Yahoo.
+- Also corrected: the ISINs of `VAGS.L` and `XDWD.L`, and the index tags of `LCJG.L` (a Japan fund, not STOXX 600) and `XESC.DE` (EURO STOXX 50, not STOXX 600). A database filled earlier keeps the two old index tags.
+- Decided by the project coordinator while the owner was away, not by the owner: correct names rather than tickers, so holdings stay with their prices.
+- Risk levels and themes are judgement calls, made like those of similar funds in the file.
+- Left unchanged: `XEMC.DE`, because sources disagree on its name (Yahoo: MSCI Emerging Markets Climate Transition; justETF: Emerging Markets Equity Enhanced Active). Its ISIN is another fund's.
+- Left unchanged, no Yahoo data for the ticker: `WAT.DE`, `IUSI.L`, `IUSQ.L`, `IUSM.L`, `EIMD.L`, `SUNL.L`, `IEAG.L`, `EMD.L`, `SX5E.L`, `AGGH.L`, `LCWD.L`, `LYFAS.PA`, `VHYD.AS`, `CS51.DE`, `SADV.L`, `UEQT.DE`.

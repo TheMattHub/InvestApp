@@ -52,12 +52,12 @@ _SYMBOL_EXTRA_INDICES: dict[str, list[str]] = {
     "SX5E.L":   ["STOXX_50"],
     "EXW1.DE":  ["STOXX_50"],
     "CS51.DE":  ["STOXX_50"],
+    "SXRT.DE":  ["STOXX_50"],
+    "XESC.DE":  ["STOXX_50"],
     # STOXX 600 trackers
     "EXSA.DE":  ["STOXX_600"],
     "LYP6.DE":  ["STOXX_600"],
-    "LCJG.L":   ["STOXX_600"],
     "MEUD.PA":  ["STOXX_600"],
-    "XESC.DE":  ["STOXX_600"],
 }
 
 

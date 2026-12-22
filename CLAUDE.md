@@ -108,7 +108,7 @@ TIERS (cost partition)
 
 ### Scripts (`scripts/`)
 
-- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `SX5E.L`, `EXW1.DE`, `CS51.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `LCJG.L`, `MEUD.PA`, `XESC.DE`)
+- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `SX5E.L`, `EXW1.DE`, `CS51.DE`, `SXRT.DE`, `XESC.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `MEUD.PA`)
 - `scrape_wikipedia_indices.py` — `fetch_all_indices()` collects all wikitables, selects via `_select_constituents_table` + `_col_idx`. Covers FTSE_MIB / FTSE_100 / DAX / CAC_40 / AEX / IBEX_35 / SMI / STOXX_50 / NIKKEI_225 / HANG_SENG / OMX_30 / BEL_20.
 - `scrape_sec_edgar.py` — `fetch_all()` from SEC company_tickers.json
 - `verify_catalog_batch.py` — `verify_batch(repo, batch_size, cooldown_days, _provider=None)` (provider injection for tests)
