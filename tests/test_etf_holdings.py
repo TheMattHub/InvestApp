@@ -117,6 +117,14 @@ def test_unknown_fund_and_impossible_weights_are_reported(repo):
     assert repo.get_etf_holdings([INVESCO])[INVESCO].error == "The weights do not add up"
 
 
+def test_weights_that_are_not_numbers_are_dropped(repo):
+    rows = [{"name": n, "isin": "US0378331005", "weight": w}
+            for n, w in (("A", "NaN"), ("B", "Infinity"), ("C", None), ("D", 4.5))]
+    _refresh(repo, Sites({"dng-api.invesco.com": httpx.Response(200, json={"holdings": rows})}),
+             {INVESCO: FUNDS[INVESCO]})
+    assert [x.name for x in repo.get_etf_holdings([INVESCO])[INVESCO].lines] == ["D"]
+
+
 def test_only_one_refresh_at_a_time(repo):
     with EtfHoldingsService._lock:
         assert _refresh(repo, Sites()) is None
