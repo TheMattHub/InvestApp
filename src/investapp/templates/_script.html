@@ -72,7 +72,7 @@
     setTimeout(initAnimations, 30);
     if (target === 'news') initNewsPage();
     if (target === 'assistant') loadAssistant();
-    if (target === 'dashboard') loadValueHero();
+    if (target === 'dashboard') { loadValueHero(); _loadDashboardFindings(); }
     if (target === 'portfolio') initPortfolioPage();
     if (target === 'trading') initTradingPage();
     if (target === 'practice') initPracticePage();
@@ -90,7 +90,7 @@
   );
 
   // ── Tab bar + More sheet (≤960 px) ────────
-  // Phone-only behaviour (folds, folded filter bar): same breakpoint as the CSS ≤640 px block.
+  // Phone-only behaviour: same breakpoint as the CSS ≤640 px block.
   function _isPhone() { return window.matchMedia('(max-width: 640px)').matches; }
   function openMoreSheet() {
     document.getElementById('more-sheet').classList.add('open');
@@ -114,18 +114,14 @@
     closeMoreSheet(); closePortfolioModal(); closeHoldingModal(); closeWatchModal();
   });
 
-  // Folded cards (.fold <details>) start open for desktop; close them on phones.
-  if (_isPhone()) document.querySelectorAll('details.fold').forEach(d => { d.open = false; });
-  // Desktop summaries are not clickable, so widening past 640 px must reopen the folds.
-  window.matchMedia('(max-width: 640px)').addEventListener('change', e => {
-    if (!e.matches) document.querySelectorAll('details.fold').forEach(d => { d.open = true; });
-  });
-
   // ── Inner form tabs ───────────────────────
   document.querySelectorAll('.form-tab').forEach(tab => {
     tab.addEventListener('click', () => {
       const container = tab.closest('[data-form-tabs]');
-      container.querySelectorAll('.form-tab').forEach(t => t.classList.remove('active'));
+      container.querySelectorAll('.form-tab').forEach(t => {
+        t.classList.remove('active');
+        if (t.role) t.setAttribute('aria-selected', t === tab);
+      });
       container.querySelectorAll('.form-tab-pane').forEach(p => p.classList.remove('active'));
       tab.classList.add('active');
       const pane = document.getElementById('ftab-' + tab.dataset.formTab);
@@ -862,11 +858,11 @@
   // One dialog for every trade. kind: buy | sell | dividend. first: the asset is not owned yet.
   // tx: the recorded entry being corrected.
   const _TRADE_WORDS = {
-    first: ['Shares owned', 'Purchase date', 'Add to portfolio'],
-    buy: ['Shares bought', 'Purchase date', 'Record purchase'],
-    sell: ['Shares sold', 'Sale date', 'Record sale'],
-    dividend: ['Amount received', 'Payment date', 'Record dividend'],
-    fee: ['Amount paid', 'Date', 'Record fee'],
+    first: ['Shares owned', 'Purchase date', 'Add to portfolio', 'Add'],
+    buy: ['Shares bought', 'Purchase date', 'Record purchase', 'Buy more'],
+    sell: ['Shares sold', 'Sale date', 'Record sale', 'Sell'],
+    dividend: ['Amount received', 'Payment date', 'Record dividend', 'Dividend from'],
+    fee: ['Amount paid', 'Date', 'Record fee', 'Fee for'],
   };
   function openPortfolioModal(symbol, name, assetId, assetType, price, currency) {
     openTradeModal({ kind: 'buy', first: true, symbol, name, assetId, assetType, price, currency });
@@ -875,11 +871,12 @@
     _pamCurrent = t;
     const el = id => document.getElementById(id);
     const tx = t.tx, cash = t.kind === 'dividend' || t.kind === 'fee';
-    const [qty, date, submit] = _TRADE_WORDS[t.first ? 'first' : t.kind];
+    const [qty, date, submit, title] = _TRADE_WORDS[t.first ? 'first' : t.kind];
     const unit = t.currency ? ` in ${t.currency}` : '';
     const optional = ' <span class="text-muted" style="font-weight:400;">(optional)</span>';
-    el('pam-symbol').textContent = t.symbol;
-    el('pam-name').textContent = t.name || '';
+    el('pam-title').textContent = `${tx ? 'Correct' : title} ${t.symbol}`;
+    el('pam-name').textContent = [t.name, t.owned && `you own ${_units(t.owned)}`].filter(Boolean).join(', ');
+    el('pam-note').hidden = t.first || cash || !!tx;
     el('pam-qty-label').textContent = qty + (cash ? unit : '');
     el('pam-price-label').innerHTML = _esc('Price per share' + unit) + (t.first || tx ? optional : '');
     el('pam-date-label').innerHTML = date + (t.first || tx ? optional : '');
@@ -898,6 +895,8 @@
     el('pam-backdrop').classList.add('open');
     setTimeout(() => el('pam-qty').focus(), 60);
   }
+
+  function _units(n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 8 }); }
 
   function closePortfolioModal() {
     document.getElementById('pam-backdrop').classList.remove('open');
@@ -1021,12 +1020,13 @@
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       _trades = await resp.json();
     } catch (e) { box.innerHTML = '<p class="text-sm text-muted">Could not load your trades.</p>'; return; }
-    document.getElementById('trades-panel').style.display = _trades.length ? '' : 'none';
+    if (!_trades.length) { box.innerHTML = '<p class="text-sm text-muted">Nothing recorded yet.</p>'; return; }
+    document.getElementById('portfolio-tabs').classList.remove('is-empty');  // sold everything: the record stays
     box.innerHTML = '<div class="arows">' + _trades.map((t, i) => {
       const cur = _esc(t.currency || '');
       const units = t.kind === 'buy' || t.kind === 'sell';
       const total = units ? (t.price != null ? t.price * t.quantity : null) : t.amount;
-      const what = units ? ` ${Number(t.quantity).toLocaleString(undefined, { maximumFractionDigits: 8 })}${t.price != null ? ' at ' + _fmt(t.price) : ''}` : '';
+      const what = units ? ` ${_units(t.quantity)}${t.price != null ? ' at ' + _fmt(t.price) : ''}` : '';
       return `<div class="arow"${i >= _TRADES_SHOWN ? ' hidden' : ''}><div class="arow-main is-trade" onclick="editTrade(${i})">
         <div class="arow-id"><span class="arow-sym">${_esc(t.symbol)}</span><span class="arow-name">${_TRADE_NAMES[t.kind]}${what}</span></div>
         <div class="arow-num">${total != null ? `${_fmt(total)} <span class="text-subtle">${cur}</span>` : ''}
@@ -1046,6 +1046,16 @@
   }
 
   let _portfolioInitialized = false;
+  function openPortfolioTab(name) {
+    document.querySelector(`#portfolio-tabs [data-form-tab="${name}"]`).click();
+    // showPage may load the page again on the way there.
+    if (_assistantChanged) try { sessionStorage.setItem('investapp-portfolio-tab', name); } catch (e) { /* first tab */ }
+  }
+  try {
+    const tab = sessionStorage.getItem('investapp-portfolio-tab');
+    sessionStorage.removeItem('investapp-portfolio-tab');
+    if (tab) openPortfolioTab(tab);
+  } catch (e) { /* first tab */ }
   function initPortfolioPage() {
     if (!_portfolioInitialized) { _portfolioInitialized = true; loadPortfolio(); }
   }
@@ -1098,7 +1108,8 @@
     if (!(s.holdings || []).length) {
       el.innerHTML = `<div class="hero-empty"><h2>Start with what you own</h2>
         <p>Add your holdings and this page follows their value, their return and how well they fit your plan.</p>
-        <button class="btn btn-primary" onclick="showPage('portfolio'); openHoldingModal()">${_ic('plus')}Add your first holding</button></div>`;
+        <div class="btn-row"><button class="btn btn-primary" onclick="showPage('portfolio'); openHoldingModal()">${_ic('plus')}Add your first holding</button>
+          <button class="btn btn-ghost" onclick="openImport()">${_ic('upload')}Import a list</button></div></div>`;
       return;
     }
     const cur = _esc(s.base_currency);
@@ -1224,12 +1235,15 @@
     if ((summary.price_data_coverage || 0) < holdings.length) {
       notes.push(`Prices for ${summary.price_data_coverage || 0}/${holdings.length} holdings. The rest count at cost.`);
     }
+    // Nothing owned: one invitation instead of four empty tabs.
+    document.getElementById('portfolio-tabs').classList.toggle('is-empty', !holdings.length);
     const total = holdings.reduce((n, h) => n + (h.current_value || 0), 0);
     document.getElementById('portfolio-holdings').innerHTML = !holdings.length
       ? `<div class="empty-state"><div class="empty-state-icon">${_ic('briefcase-business')}</div>
          <div class="empty-state-title">No holdings yet</div>
          <div class="empty-state-sub">Add what you own to see its value, return and spread.</div>
-         <button class="btn btn-ghost" style="margin-top:14px;" onclick="openHoldingModal()">Add holding</button></div>`
+         <button class="btn btn-ghost" onclick="openHoldingModal()">${_ic('plus')}Add holding</button>
+         <button class="btn btn-ghost" onclick="openImport()">${_ic('upload')}Import a list</button></div>`
       : (notes.length ? `<p class="text-sm text-amber" style="margin-bottom:10px;">${notes.join(' ')}</p>` : '')
         + '<div class="arows">' + [...holdings].sort((a, b) => (b.current_value || 0) - (a.current_value || 0))
           .map(h => renderHoldingCard(h, cur, total)).join('') + '</div>';
@@ -1271,7 +1285,7 @@
         <div class="btn-row">
           <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}Price chart</button>
           ${[['buy', 'Buy more', 'plus'], ['sell', 'Sell', 'minus'], ['dividend', 'Dividend', 'coins']].map(([kind, label, icon]) =>
-            `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify({ kind, symbol: h.symbol, name: h.name, currency: h.price_currency || '' }))})">${_ic(icon)}${label}</button>`).join('')}
+            `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify({ kind, symbol: h.symbol, name: h.name, currency: h.price_currency || '', owned: h.quantity }))})">${_ic(icon)}${label}</button>`).join('')}
           ${_deepDiveBtn(h.symbol, h.name)}
           <button class="btn btn-danger btn-sm" onclick="removeHolding(this)">${_ic('trash-2')}Remove</button></div>
       </div>
@@ -2415,9 +2429,18 @@
         <button type="button" class="btn btn-ghost btn-sm" aria-label="Remove the reminder: ${_esc(r.text)}" onclick="_removeReminder(${r.id})">Remove</button></div>`).join('')
       : '<p class="text-sm text-muted">None yet. For example: remind me every month to invest.</p>';
   }
+  // The dashboard only says that there is something; the Assistant page explains it.
+  async function _loadDashboardFindings() {
+    const link = document.getElementById('alerts-findings'), none = document.getElementById('alerts-none');
+    let n = 0;
+    try { n = (await _asFetch('/upkeep')).findings.filter(f => f.key !== 'no-profile').length; } catch (e) { /* no link */ }
+    link.hidden = !n;
+    link.innerHTML = `${n} thing${n === 1 ? '' : 's'} worth a look${_ic('chevron-right')}`;
+    if (none) none.hidden = n > 0;
+  }
   function _doFinding(i) {
     const f = _upkeep.findings[i];
-    if (f.page) { showPage(f.page); return; }
+    if (f.page) { if (f.tab) openPortfolioTab(f.tab); showPage(f.page); return; }
     if (f.send) { sendToAssistant(f.send); return; }
     const input = document.getElementById('as-input');
     input.value = f.fill;
@@ -2461,6 +2484,8 @@
   function _drawAssistantLog() {
     try { sessionStorage.setItem('investapp-assistant', JSON.stringify(_asTurns.slice(-30))); } catch (e) { /* not kept */ }
     const log = document.getElementById('as-log');
+    log.parentElement.classList.toggle('is-empty', !_asTurns.length);
+    document.getElementById('as-new').hidden = !_asTurns.length;
     const empty = `<div class="as-turn"><p>${_asState && _asState.can_talk ? 'Ask me about a strategy, a product or the markets, or tell me what you own.' : 'Tell me about what you own, what you want to follow, or how much risk you want.'} I can't place trades.</p>
       <div class="as-choices">${_asState && _asState.can_talk ? '<button class="chip-label" onclick="sendToAssistant(\'What should I look at, given my portfolio and the news?\')">What should I look at?</button>' : ''}${(_asState ? _asState.examples : []).map((e, i) =>
         `<button class="chip-label" onclick="fillAssistant(${i})">${_esc(e)}</button>`).join('')}</div></div>`;
@@ -2650,17 +2675,21 @@
     _asStep = 0;
     _drawSetup();
   }
+  // Setup and import have the page to themselves: no talk, no side column, no header buttons.
+  function _focusAssistant(on) {
+    document.getElementById('page-assistant').classList.toggle('is-focused', on);
+    document.getElementById('as-setup').hidden = !on;
+    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = on; });
+  }
   function _closeSetup() {
     _asAnswers = null;
-    document.getElementById('as-setup').hidden = true;
-    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = false; });
+    _focusAssistant(false);
     _drawAssistantLog();
   }
 
   function _drawSetup() {
     const box = document.getElementById('as-setup'), step = _asState.setup[_asStep], total = _asState.setup.length;
-    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = true; });
-    box.hidden = false;
+    _focusAssistant(true);
     const field = q => {
       const v = _asAnswers[q.id], id = 'as-q-' + q.id, help = q.help ? `<p class="text-xs text-muted">${_esc(q.help)}</p>` : '';
       if (q.type === 'text' || q.type === 'amount') return `<div class="form-group"><label class="form-label" for="${id}">${_esc(q.label)}</label>${help}
@@ -2715,13 +2744,19 @@
   let _imText = '', _imAnswers = {}, _imQuestions = [];
   function _imBox(title, body, nav) {
     const box = document.getElementById('as-setup');
-    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = true; });
-    box.hidden = false;
+    _focusAssistant(true);
     box.innerHTML = `<h2 class="as-step" tabindex="-1">${title}</h2>${body}
       <p id="as-setup-error" class="text-sm text-red" role="alert"></p>
       <div class="btn-row as-setup-nav">${nav}</div>`;
     box.querySelector('.as-step').focus({ preventScroll: true });
     window.scrollTo(0, 0);
+  }
+  // From any other page.
+  function openImport() {
+    closeHoldingModal();
+    _setupPutOff = true;  // the list comes first, the profile questions can wait
+    showPage('assistant');
+    startImport();
   }
   function startImport(text) {
     if (_asBusy) return;

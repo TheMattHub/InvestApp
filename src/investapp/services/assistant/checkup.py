@@ -24,6 +24,7 @@ class Finding(BaseModel):
     send: str | None = None  # a request that fixes it as it is
     fill: str | None = None  # the start of one, to complete in the box
     page: str | None = None
+    tab: str | None = None  # of the Portfolio page
     action: str = ""
 
 
@@ -95,7 +96,7 @@ def _limits(repo: AppRepository, holdings: list[EnrichedHolding]) -> list[Findin
             out.append(Finding(
                 key=f"over:{h.symbol}", title=f"{h.symbol} is above your limit for one position",
                 detail=f"It is {share * 100:.1f}% of your holdings; your limit is {limits[key] * 100:g}%.",
-                page="portfolio", action="Open the portfolio"))
+                page="portfolio", tab="limits", action="See your limits"))
     parts = PortfolioService().get_allocation_breakdown(DEFAULT_PROFILE_ID, repo)
     for dimension, buckets in (("sector", parts.by_sector), ("region", parts.by_region)):
         for b in buckets:
@@ -108,7 +109,7 @@ def _limits(repo: AppRepository, holdings: list[EnrichedHolding]) -> list[Findin
                 out.append(Finding(
                     key=f"over:{dimension}:{tag}", title=f"{label[:1].upper()}{label[1:]} is above your limit for one {dimension}",
                     detail=f"It is {b.allocation_pct:.1f}% of your holdings; your limit is {limit * 100:g}%.",
-                    page="portfolio", action="Open the portfolio"))
+                    page="portfolio", tab="limits", action="See your limits"))
     return out
 
 

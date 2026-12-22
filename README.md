@@ -49,7 +49,7 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
   moved over 1 month to 5 years.
 - **Light and dark.** Follows the device, or pick one in Settings.
 - **Works on a phone.** Below tablet width the sidebar becomes a bottom tab bar
-  (Dashboard, Portfolio, Markets, Watchlist, More); pages fit the screen, and charts and
+  (Dashboard, Portfolio, Markets, Assistant, More); pages fit the screen, and charts and
   forms open full-screen.
 - **Look inside your ETFs.** See each company's true weight across your ETFs and your own
   shares, and how much your ETFs overlap. Full lists come from iShares, Vanguard and Invesco;

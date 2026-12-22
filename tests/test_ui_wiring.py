@@ -1,4 +1,6 @@
 """Served-page checks for the small UI pieces in index.html (no browser)."""
+import re
+
 from fastapi.testclient import TestClient
 
 from investapp.app import create_app
@@ -24,11 +26,20 @@ def test_page_has_entry_rate_label_override_list_search_style_and_hash_routing(m
     assert "addEventListener('hashchange'" in html
 
 
-def test_removed_override_shown_as_removed_and_folds_reopen_on_desktop(monkeypatch, tmp_path) -> None:
+def test_removed_override_shown_as_removed(monkeypatch, tmp_path) -> None:
     html = _page(monkeypatch, tmp_path)
     # R2-1: a label row's 0 is the removal sentinel; history and pending render it via _capVal.
     assert "function _capVal(k, v)" in html and "'removed'" in html
     assert "_capVal(h.cap_key, h.new_value)" in html and "_capVal(p.cap_key, p.new_value)" in html
-    # R2-6: widening to desktop reopens the folds (their summary is not clickable there).
-    assert "matchMedia('(max-width: 640px)').addEventListener('change'" in html
-    assert "d.open = true" in html
+
+
+def test_portfolio_tabs_have_panes_and_new_features_lead_to_each_other(monkeypatch, tmp_path) -> None:
+    html = _page(monkeypatch, tmp_path)
+    page = html.split('<section id="page-portfolio"', 1)[1].split("</section>", 1)[0]
+    tabs = re.findall(r'data-form-tab="(\w+)"', page)
+    assert tabs == ["holdings", "trades", "mix", "limits"]
+    assert all(f'id="ftab-{t}"' in page for t in tabs)
+    # A finding about a limit opens the tab that shows the limits.
+    assert "openPortfolioTab(f.tab)" in html
+    # The import is offered wherever something owned can be added: dashboard, empty portfolio, dialog.
+    assert html.count('onclick="openImport()"') == 3

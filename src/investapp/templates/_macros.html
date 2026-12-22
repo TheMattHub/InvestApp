@@ -63,7 +63,7 @@
 </div>
 {% endmacro %}
 
-{% macro empty(icon, title, sub) %}<div class="empty-state"><div class="empty-state-icon">{{ ic(icon) }}</div><div class="empty-state-title">{{ title }}</div><div class="empty-state-sub">{{ sub }}</div></div>{% endmacro %}
+{% macro empty(icon, title, sub, action=none, onclick=none) %}<div class="empty-state"><div class="empty-state-icon">{{ ic(icon) }}</div><div class="empty-state-title">{{ title }}</div><div class="empty-state-sub">{{ sub }}</div>{% if action %}<button type="button" class="btn btn-ghost" onclick="{{ onclick }}">{{ action }}</button>{% endif %}</div>{% endmacro %}
 
 {% macro alert_item(alert) %}{% set sev = alert.severity|lower %}<div class="card-sm">
   <div class="row gap-8" style="margin-bottom:4px;"><span class="pill {{ 'sev-' ~ sev if sev in ('critical', 'warning', 'info', 'success') else 'pill-default' }}">{{ alert.severity|capitalize }}</span><span class="text-xs text-subtle" data-timestamp="{{ alert.created_at }}">{{ alert.created_at }}</span></div>
