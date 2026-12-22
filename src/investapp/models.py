@@ -653,6 +653,7 @@ class TransactionChange(BaseModel):
     skipped: list[int] = Field(default_factory=list)  # positions in `add` whose import_ref is known
     symbols: list[str] = Field(default_factory=list)
     new_entries: list[str] = Field(default_factory=list)  # not on the watchlist before this call
+    removed_entries: list[dict[str, Any]] = Field(default_factory=list)  # watchlist rows taken off
 
 
 # ---------------------------------------------------------------------------
@@ -737,6 +738,29 @@ class PortfolioValueHistory(BaseModel):
     base_currency: str
     points: list[PortfolioValuePoint]
     missing_symbols: list[str] = Field(default_factory=list)
+
+
+class DividendYear(BaseModel):
+    year: int
+    amount: float
+
+
+class TrueReturns(BaseModel):
+    """Money-weighted result of the recorded trades, next to the same money in a world ETF."""
+
+    base_currency: str
+    since: str | None = None  # first counted trade; None when nothing can be counted
+    value: float | None = None  # today, counted assets only
+    gain: float | None = None  # with sales, dividends and fees
+    return_pct: float | None = None
+    per_year: bool = False  # False: growth since the first trade, under a year ago
+    benchmark_symbol: str
+    benchmark_value: float | None = None
+    benchmark_pct: float | None = None
+    dividends_12m: float = 0.0
+    dividends: list[DividendYear] = Field(default_factory=list)
+    # symbol -> no_date | no_price | no_value | no_rate
+    left_out: dict[str, str] = Field(default_factory=dict)
 
 
 class PortfolioSummary(BaseModel):

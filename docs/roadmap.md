@@ -31,7 +31,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - First start: search, ticker recognition and prices work without setup (built).
    - Mark ETFs that EU residents cannot buy, such as US ETFs without an EU information sheet (built). Later: suggest the European ETF on the same index.
    - The record of buys, sells and dividends above, moved up, with "buy more", "sell" and "edit" (built).
-   - The true return against a world index, and dividend income, from that record.
+   - The true return against a world index, and dividend income, from that record (built).
    - A savings goal, and whether you are on track.
    - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.
 4. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
