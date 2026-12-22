@@ -3,7 +3,7 @@ AI batches never run at once (same pattern as routers/system.py `_build_active`)
 
 It also keeps the outcome of the most recent job (`set_last` / `last`), which `/api/ai/jobs/current`
 shows once nothing is running. Job kinds: "segment_analysis", "assessment", "weekly_ai_analysis",
-"deep_dive" (its `subject` is the asset's symbol).
+"deep_dive" (its `subject` is the asset's symbol), "practice_trades" (the portfolio's id).
 """
 import threading
 from datetime import UTC, datetime

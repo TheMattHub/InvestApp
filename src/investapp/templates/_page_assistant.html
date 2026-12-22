@@ -13,7 +13,7 @@
     <div class="card as-card">
       <div id="as-log" class="as-log" role="log" aria-live="polite" aria-label="Conversation"></div>
       <div id="as-setup" class="as-setup" hidden></div>
-      <form id="as-form" class="as-form">
+      <form id="as-form" data-stays class="as-form">
         <label class="sr-only" for="as-input">Your request</label>
         <input id="as-input" type="text" maxlength="2000" autocomplete="off" placeholder="For example: I own 10 VWCE at 110" />
         <button class="btn btn-ghost as-mic" type="button" id="as-mic" aria-label="Speak" aria-pressed="false" onclick="toggleListening()" hidden>{{ ic('mic') }}</button>

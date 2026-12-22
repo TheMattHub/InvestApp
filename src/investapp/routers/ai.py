@@ -5,8 +5,9 @@ import threading
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
-from investapp.models import AiRequest, DeepDiveRequest, Segment
+from investapp.models import AiRequest, DeepDiveRequest, PracticeRequest, Segment
 from investapp.services import portfolio_assessment as assessment_svc
+from investapp.services import practice_ai
 from investapp.services.ai_budget import AiBudget, _month_start_iso
 from investapp.services.ai_client import AiClient
 from investapp.services.analysis import deep_dive, scorecard, slot
@@ -320,3 +321,38 @@ def deep_dive_suggestions() -> JSONResponse:
 def deep_dive_latest(symbol: str) -> JSONResponse:
     report = deep_dive.latest(_repository, symbol.strip().upper())
     return JSONResponse({"deep_dive": report.model_dump(mode="json") if report else None})
+
+
+# ---- trades for a practice portfolio --------------------------------------------------------
+# Same slot and last-outcome store; `subject` in /jobs/current is the portfolio's id.
+
+@router.post("/practice/estimate")
+def practice_estimate(body: PracticeRequest) -> JSONResponse:
+    settings, budget, client = _services()
+    advisor = practice_ai.PracticeAdvisor(_repository, client, settings, body.portfolio)
+    refusal = advisor.refusal()
+    return JSONResponse({"ok": refusal is None, "detail": refusal,
+                         "estimated_cost_usd": advisor.estimate() if refusal is None else 0.0,
+                         "remaining_usd": budget.remaining(2)})
+
+
+@router.post("/practice/run")
+def practice_run(body: PracticeRequest) -> JSONResponse:
+    if not slot.try_acquire_ai_slot(practice_ai.SLOT_KIND, body.portfolio):
+        return JSONResponse({"detail": "an AI job is already running"}, status_code=409)
+    started = False
+    try:
+        settings, budget, client = _services()
+        advisor = practice_ai.PracticeAdvisor(_repository, client, settings, body.portfolio)
+        refusal = advisor.refusal()
+        if refusal:
+            return JSONResponse({"ok": False, "detail": refusal})
+        if advisor.estimate() > budget.remaining(2):
+            return JSONResponse({"ok": False, "detail": "The estimated cost is more than what is left of the AI budget."})
+        slot.set_progress(0, 1)
+        threading.Thread(target=practice_ai.run_recorded, args=(advisor,), daemon=True).start()
+        started = True
+        return JSONResponse({"ok": True, "total": 1})
+    finally:
+        if not started:
+            slot.release_ai_slot()

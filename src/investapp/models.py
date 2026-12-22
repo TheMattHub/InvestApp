@@ -1061,6 +1061,10 @@ class DeepDiveRequest(BaseModel):
     thorough: bool = False
 
 
+class PracticeRequest(BaseModel):
+    portfolio: str = Field(max_length=40)
+
+
 class PortfolioAssessment(BaseModel):
     """One whole-portfolio review (spec §13a). Amounts are computed locally, never by the AI.
 
