@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import math
 import re
 import threading
 from collections.abc import Callable
@@ -110,9 +111,11 @@ def _dig(node: Any, *path: str | int) -> Any:
 
 def _number(value: Any) -> float | None:
     try:
-        return None if isinstance(value, bool) else float(value)
+        number = None if isinstance(value, bool) else float(value)
     except (TypeError, ValueError):
         return None
+    # A stored NaN would break the look-through answer until the next good download.
+    return number if number is not None and math.isfinite(number) else None
 
 
 def _line(name: Any, weight: Any, *, isin: Any = None, ticker: Any = None,
