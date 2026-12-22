@@ -5,7 +5,8 @@
 A personal finance monitoring and recommendation tool. It learns your profile, screens a live market universe against it, tracks top movers, and delivers daily digests or instant alerts by email or Telegram.
 
 > **Status:** First release. Actively used and functional, but the API and data
-> model may still change between minor versions. See [LICENSE](LICENSE) (MIT).
+> model may still change between minor versions. Licensed under the
+> [AGPL-3.0](#license).
 >
 > **Disclaimer:** InvestApp is a personal research and monitoring tool, not a licensed
 > financial advisor. Match scores, rankings, and "recommendations" are the output of a
@@ -306,6 +307,31 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor workflow.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Copyright (c) 2026 Matteo Brunetti.
+
+InvestApp is free software under the [GNU Affero General Public License, version 3](LICENSE) only
+(`AGPL-3.0-only`). It comes with no warranty. In short:
+
+- You may use, change and share it, also at work and for money.
+- If you pass it on, changed or not, you pass on its source code under the same licence.
+- If you change it and let others use your version over a network, you must offer those users its
+  source code.
+
+This summary is not legal advice; the [licence text](LICENSE) is what counts.
+
+**Commercial licence.** To use InvestApp in a product or service without these conditions, you need
+a separate licence from the copyright holder. Ask by opening an issue titled "Commercial licence",
+and leave confidential details out of it.
+
+**Earlier versions.** Everything published before the change to the AGPL, including v1.0.0, was
+released under the MIT License and stays available under it. The change covers later versions only.
+
+Parts from other projects keep their own licences: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Contributions need the
+[contributor agreement](CLA.md).
+
+---
+
+## Scheduler
 
 The scheduler runs inside the web process — there is no separate worker to launch. APScheduler's `BackgroundScheduler` runs the monitoring cycle every 30 minutes (configurable) and the daily digest at 18:00 (configurable) inside the same process.

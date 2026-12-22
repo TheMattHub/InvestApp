@@ -63,6 +63,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-22 (licence)
+- The owner chose the AGPL-3.0 in place of the MIT License. Versions published before this, including v1.0.0, stay available under MIT.
+- `AGPL-3.0-only` rather than "or later": later versions of the licence apply only if the owner adopts them.
+- `CLA.md` is new: outside contributors let the owner license their work commercially too. There were none so far: every commit is by the owner, or by Claude working for the owner.
+- Every dependency and adapted part (MIT, BSD, ISC, Apache-2.0, PSF, MPL and the fonts' OFL) can be used in an AGPL app. `THIRD_PARTY_NOTICES.md` now ships with the package and the Docker image.
+- The app links to its source code from the sidebar, the More sheet and the sign-in page.
+- Neither the licence change nor the agreement has been reviewed by a lawyer.
+
 ### 2026-12-22 (redesign)
 - The owner asked for a professional, modern, uncluttered look with a theme. Direction: an engraved share
   certificate (spruce, brass, guilloche lines, a serif for headline figures); the owner saw the first screenshots and liked it.
