@@ -2,9 +2,9 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups); 584 tests.
-- Next, in order: upkeep, deep dive; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
-- Waiting on the owner: the host for U3, and whether to keep the working choice for the deep dive now that TradingAgents 1.0 has left Python.
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 640 tests.
+- Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
+- Waiting on the owner: the host for U3.
 
 ## Bug register
 
@@ -144,3 +144,12 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Ruling: Hold-range views are settled but take no side, so they stay out of the hit rate.
 - Known limits: blends are logged weekly, so their scores overlap (the card shows the asset count). Delisted assets lose their price history and end up "not scorable".
 - Not yet run against live Yahoo data; adjusted closes are tested on a fixed payload.
+
+### 2026-12-22 (Phase C: deep dive)
+- Built `analysis/deep_dive.py`, the `/api/ai/deep-dive/*` endpoints, the "Deep dive" button and window, and a suggestion on the Portfolio page for held assets whose AI view turned negative. New table `ai_deep_dives`. Tests 563.
+- Ruling (working choice; the owner approved merging it on 2026-12-22): a debate inside InvestApp instead of TradingAgents, whose 1.0 release is no longer a Python library.
+- Ruling: a stock without company figures gets no debate, so a Yahoo outage costs nothing. Cost if wrong: such stocks cannot be deep-dived at all.
+- Ruling: the judge's confidence is mapped into its rating's conviction band. Taken as a free number it could contradict the rating, and the scorecard reads the conviction.
+- Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.
+- Not tried with a real AI provider; tests use a fake one.
+- Fixed: the card buttons "Watch", "+ Portfolio" and "Load prices" did nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cut the handler off. Arguments are now escaped (`tojson|forceescape`, `_esc(JSON.stringify(v))`).

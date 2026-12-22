@@ -6,7 +6,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-29-ai-analysis-tier-design.md` (§7, §8, §9, §12, §14). Source review: [`docs/roadmap.md`](../../roadmap.md#source-review-22-december-2026).
 
-**Status (22 December 2026):** the scorecard is built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1) and merged. The deep dive is not started. Its working choice is option A below, which the owner can still change.
+**Status (22 December 2026):** the scorecard is built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1) and merged. The deep dive is built as option A below ([pull request 5](https://github.com/TheMattHub/InvestApp/pull/5)).
 
 ## Global constraints
 
@@ -42,7 +42,7 @@ The design pinned TradingAgents v0.7.x as a Python dependency. On 24 November 20
 | C. Call the 1.0 program (`tradingagents -p --json`) | Maintained; answers cite sources | Separate binary. Needs a Tauric key for filings, statements and news. Free text, not InvestApp's 5-step rating. Limits are in tokens and time, not dollars. EU and UCITS coverage and price not found |
 | D. Drop it | Nothing to build | No depth beyond the segment report |
 
-The tasks below cover option A, the working choice. The owner has not confirmed it. Options B and C would need their own tasks.
+The tasks below cover option A, the working choice. The owner approved merging it on 22 December 2026. Options B and C would need their own tasks.
 
 ### Task 1: Debate service
 

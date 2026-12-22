@@ -654,6 +654,25 @@ def test_portfolio_page_has_assessment_card_and_caps_panel(client: TestClient) -
 # Review fixes (C1, C2, C3, R9)
 # ---------------------------------------------------------------------------
 
+def test_card_buttons_have_complete_click_handlers(client: TestClient, seg) -> None:
+    """Quotes in the arguments must not end the onclick attribute early."""
+    from html.parser import HTMLParser
+    handlers = []
+
+    class Buttons(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            handlers.append(dict(attrs).get("onclick") or "")
+
+    html = client.get("/").text
+    Buttons().feed(html)
+    for name in ("quickAddToWatchlist(", "openPortfolioModal("):
+        found = [h for h in handlers if name in h]
+        assert found and all('"AAA", "AAA"' in h or '"BBB", "BBB"' in h for h in found)
+        assert all(h.rstrip().endswith(")") for h in found)
+    assert "const arg = v => _esc(JSON.stringify(v));" in html
+    assert "loadCatalogPrices(${JSON" not in html
+
+
 def test_c2_server_rendered_cards_show_a_fresh_ai_view(client: TestClient, seg) -> None:
     # seg stored a ranking snapshot (AAA > BBB): the page builds its board from it.
     assert "🧠 AI view: Buy" not in client.get("/").text

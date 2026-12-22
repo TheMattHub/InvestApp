@@ -8,7 +8,7 @@ Last reviewed: 22 December 2026 (code at 2d51272, sources online). See [Source r
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built; Phase C scorecard built |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built; Phase C (scorecard, deep dive) built |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
@@ -21,9 +21,9 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
    - Run the weekly AI batch once against the real API and check how many replies are cut off or unreadable. The DEVLOG lists it as untried, and persona replies are limited to 600 tokens, which also has to cover the model's thinking.
    - Add Claude Opus 5.6 and Sonnet 5.6 to the price table in `services/ai_budget.py`, then compare them with the 5.5 defaults. Prices are the same. Until they are listed, their usage is booked at the highest known price.
    - Done ([pull request 4](https://github.com/TheMattHub/InvestApp/pull/4)): the app says when Yahoo refuses quotes or fundamentals, and takes prices from the chart endpoint meanwhile.
-4. **Deep dive** (Phase C, part 2). TradingAgents is no longer a Python package, so the working choice is a small debate built inside InvestApp.
+4. **Deep dive** (Phase C, part 2). Done ([pull request 5](https://github.com/TheMattHub/InvestApp/pull/5)), as a small debate inside InvestApp. The first real run still has to show its actual cost and quality.
 
-**Owner's choices still open:** the always-on host for U3 (a home box or a cloud server), and whether to keep the working choice for the deep dive.
+**Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).
 
 ## Tier 1 — Search and monitor (shipped)
 
@@ -54,10 +54,10 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 - Batch API for the weekly analysis, AI-written ETF thesis, per-region and per-sector caps, cost basis at the purchase-date exchange rate.
 - Phone layout with a bottom tab bar. Next (U3, [plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)): use the app from the phone alone. Login, home-screen install, Docker and backup fixes are built; the host choice is on hold until the user wants to deploy.
 
-### Phase C — Scorecard and deep dive · [plan](superpowers/plans/2026-12-22-ai-tier-phase-c-scorecard-deep-dive.md) · in progress
+### Phase C — Scorecard and deep dive · [plan](superpowers/plans/2026-12-22-ai-tier-phase-c-scorecard-deep-dive.md) · done
 
 - **6. Scorecard (done):** AI views graded nightly at their horizon against regional benchmarks; hit rate and excess return per source on the System page. Follow-ups, such as early results at 21 and 63 trading days, are in the plan.
-- **5. Deep dive:** on demand, with a cost confirmation. The October design used TradingAgents as a pinned Python extra. The working choice is now a small bull, bear and judge debate inside InvestApp; the alternatives are in the plan.
+- **5. Deep dive (done, not yet tried with a real AI provider):** a debate about one asset inside InvestApp (a case for, a case against, a decision), on demand with a cost confirmation. It replaces the planned TradingAgents extra, whose current version is no longer a Python library; the alternatives are in the plan.
 
 ### Later in tier 2
 

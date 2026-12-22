@@ -5,11 +5,11 @@ import threading
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
-from investapp.models import AiRequest, Segment
+from investapp.models import AiRequest, DeepDiveRequest, Segment
 from investapp.services import portfolio_assessment as assessment_svc
 from investapp.services.ai_budget import AiBudget, _month_start_iso
 from investapp.services.ai_client import AiClient
-from investapp.services.analysis import scorecard, slot
+from investapp.services.analysis import deep_dive, scorecard, slot
 from investapp.services.analysis.runner import analyse_symbols, shortlist_size
 from investapp.services.analysis.segment_report import build_report, estimate
 from investapp.services.analysis.segments import shortlist
@@ -206,11 +206,12 @@ def segment_run(segment: Segment) -> JSONResponse:
 @router.get("/jobs/current")
 def current_job() -> JSONResponse:
     """The running AI job's progress, else the outcome of the last job (`kind`:
-    segment_analysis, assessment or weekly_ai_analysis), else idle."""
+    segment_analysis, assessment, weekly_ai_analysis or deep_dive), else idle."""
     job = slot.current_job()
     if job is not None:
         return JSONResponse({"status": "running", "kind": job["kind"], "done": job["done"],
-                             "total": job["total"], "report": None, "result": None})
+                             "total": job["total"], "subject": job["subject"],
+                             "report": None, "result": None})
     return JSONResponse(slot.last() or {"status": "idle", "kind": None, "done": 0, "total": 0,
                                         "report": None, "result": None})
 
@@ -262,3 +263,60 @@ def assessment_run() -> JSONResponse:
 def assessment_latest() -> JSONResponse:
     result = assessment_svc.latest(_repository)
     return JSONResponse({"assessment": result.model_dump(mode="json") if result else None})
+
+
+# ---- deep dive -----------------------------------------------------------------------------
+# Same slot and last-outcome store; `subject` in /jobs/current is the asset's symbol.
+
+def _deep_dive_service(body: DeepDiveRequest, settings: AppSettingsService,
+                       client: AiClient) -> deep_dive.DeepDiveService:
+    return deep_dive.DeepDiveService(_repository, client, settings, body.symbol.strip().upper(),
+                                     thorough=body.thorough)
+
+
+@router.post("/deep-dive/estimate")
+def deep_dive_estimate(body: DeepDiveRequest) -> JSONResponse:
+    settings, budget, client = _services()
+    service = _deep_dive_service(body, settings, client)
+    refusal = service.refusal()
+    return JSONResponse({
+        "ok": refusal is None, "detail": refusal, "symbol": service.symbol,
+        "estimated_cost_usd": service.estimate() if refusal is None else 0.0,
+        "remaining_usd": budget.remaining(2), "warning": service.warning()})
+
+
+@router.post("/deep-dive/run")
+def deep_dive_run(body: DeepDiveRequest) -> JSONResponse:
+    if not slot.try_acquire_ai_slot(deep_dive.SLOT_KIND, body.symbol.strip().upper()):
+        return JSONResponse({"detail": "an AI job is already running"}, status_code=409)
+    started = False
+    try:
+        settings, budget, client = _services()
+        service = _deep_dive_service(body, settings, client)
+        refusal = service.refusal()
+        if refusal:
+            return JSONResponse({"ok": False, "detail": refusal})
+        cost, remaining = service.estimate(), budget.remaining(2)
+        if cost > remaining:
+            return JSONResponse({"ok": False, "estimated_cost_usd": cost, "remaining_usd": remaining,
+                                 "detail": "estimated cost exceeds the remaining AI budget"})
+        total = len(deep_dive.STEPS)
+        slot.set_progress(0, total)
+        # run_recorded records the outcome in the slot and releases it.
+        threading.Thread(target=deep_dive.run_recorded, args=(service,), daemon=True).start()
+        started = True
+        return JSONResponse({"ok": True, "total": total})
+    finally:
+        if not started:
+            slot.release_ai_slot()
+
+
+@router.get("/deep-dive/suggestions")
+def deep_dive_suggestions() -> JSONResponse:
+    return JSONResponse({"suggestions": deep_dive.suggestions(_repository)})
+
+
+@router.get("/deep-dive/{symbol}/latest")
+def deep_dive_latest(symbol: str) -> JSONResponse:
+    report = deep_dive.latest(_repository, symbol.strip().upper())
+    return JSONResponse({"deep_dive": report.model_dump(mode="json") if report else None})

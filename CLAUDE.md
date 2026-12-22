@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**584 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**640 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -29,11 +29,12 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
 - `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
 - `services/ai_client.py` — `AiClient.complete(req, input_tokens_estimate)` for Anthropic (lazy SDK) and OpenAI-compatible local models; `AiNotConfigured`, `AiRefusal`
+- `services/analysis/deep_dive.py` — `DeepDiveService`: bull, bear and judge calls about one asset, on demand; stored in `ai_deep_dives`; `suggestions(repo)` lists held assets whose blend turned negative
 - `services/analysis/` — `base` (analyst base, benchmarks; `Segment` itself lives in `models.py`), `personas` (3 stock analysts), `lookthrough` (ETF, math only), `blend` (5-step rating), `runner` (segment jobs, decision log), `segments`, `segment_report`, `scorecard` (settles views at their horizon, per-source track record), `slot` (one AI job at a time + the last job's outcome: `set_last`/`last`)
 - `services/sizing.py` — deterministic amounts within caps (AI never outputs amounts); `services/caps.py` — current caps, outer bounds, tighten-now / loosen-on-approval, append-only `cap_changes`
 - `services/market_context.py` — macro + regional valuations for the assessment; `services/ai_payload.py` also has `weights_view` (percentages only, by currency too)
 - `services/portfolio_assessment.py` — one AI call: diagnosis, 5 scores, proposed caps, rebalancing ideas (amounts computed locally); stored in `portfolio_assessments`
-- `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`
+- `routers/ai.py` — `/api/ai/status`, `/test`, `/segments/*`, `/jobs/current`, `/assessment/*`, `/caps*`, `/deep-dive/*`
 - `routers/universe.py` — `/search`, `/indices`, `/viewed/{symbol}`
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
@@ -70,6 +71,7 @@ TIERS (cost partition)
 - FX: `upsert_fx_rates({pair: rate})`, `get_fx_rates(pairs) → {pair: (rate, fetched_at)}`
 - Fundamentals: `upsert_fundamentals(snapshot)`, `get_fundamentals(symbols)`, `get_fundamentals_by_sector(sector)`, `get_stale_fundamentals_symbols(symbols, max_age_days)`
 - AI decisions: `insert_ai_decision(row)`, `latest_decisions(symbols, source)`, `list_ai_decision_outcomes(unsettled_only)`, `settle_ai_decision(id, excess, note) → bool` (False when already settled; the only update on the log)
+- Deep dives: `insert_deep_dive(...)`, `latest_deep_dive(symbol, status=None)`, `list_decision_ratings(symbol, source)` (newest first)
 - AI usage: `insert_ai_usage(row)`, `sum_ai_cost(since_iso, tier=None)`, `ai_cost_by_job_type(since_iso)`
 - `get_symbols_to_verify(limit, cooldown_days)`, `mark_verification_attempt_failed(symbol)`
 - `get_curated_symbols()`, `get_recently_viewed_symbols(days=30)`, `get_verified_index_members(limit)`
@@ -167,6 +169,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 - `quickAddToWatchlist(...)` — POST `/api/watchlist/`; success → btn becomes "★ Watching" (green, disabled); 409 handled.
 - `openPortfolioModal(symbol, name, assetId, assetType, price, currency)` — opens `#pam-backdrop` (`.pam-backdrop`). Fields: shares (required, Enter submits), entry price (optional, pre-filled), purchase date (optional). 409 inline error; success → toast + invalidates `_portfolioInitialized`.
+- Arguments inside a double-quoted `onclick` need escaping: `{{ x|tojson|forceescape }}` in Jinja, `_esc(JSON.stringify(x))` in JS.
 - `showBuildToast(message, type='success'|'error')` — `#build-toast`, auto-hides 8 s.
 
 ### System page
@@ -191,6 +194,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
 - `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: segment_analysis|assessment|weekly_ai_analysis|null, done, total, report, result, detail}` (running job, else the last outcome of any kind); `/segments/estimate` returns `{configured: false, detail}` when AI is not set up
 - `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
+- `POST /api/ai/deep-dive/estimate|run` ({symbol, thorough}; run 409 when busy), `GET /api/ai/deep-dive/{symbol}/latest` → `{deep_dive}`, `GET /api/ai/deep-dive/suggestions`; in `/jobs/current` the kind is `deep_dive` and `subject` is the symbol
 - `GET /api/ai/caps` → `{current, outer, pending, history}`; `POST /api/ai/caps/{id}/approve|reject` (404/409); `PUT /api/ai/caps/outer` ({key: fraction in (0,1]}, 422); `current` also holds label overrides `region:<label>` / `sector:<label>` (catalog tags, same bounds as the dimension; proposed only by the assessment); `DELETE /api/ai/caps/override/{key}` writes a removal sentinel (0), 404 when none
 - `GET /api/config` masks secrets (API keys, passwords, tokens) as `"__set__"`; saving `"__set__"` keeps the stored value
 - `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.
@@ -257,6 +261,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`, `ai_batches`.
 - **Batch (weekly job, Anthropic only)**: `run_weekly_job` submits every uncached persona request as one half-price batch (`AiClient.submit_batch`: privacy-checks each, reserves the summed `batch=True` estimate, writes an `ai_batches` row) and returns; `collect_ai_batches` (every 15 min, and once at start-up) re-creates open batches' in-process reservations, collects ended ones (`collect_batch` settles usage and closes the row in one transaction), writes views through `PersonaAnalyst.view_from_outcome` (same path as sync) and runs look-through + blends via `analyse_symbols(provided=...)`; open batches older than 26 h are `expired` and released. Local provider: synchronous. Collection needs only a stored Anthropic key (any provider); an expired batch is charged at its estimate.
 - **ETF thesis**: look-through may ask the AI for the thesis text only (`ai_etf_thesis`, default on; tier 2, 300 tokens); reused while the cache_key is unchanged; template on any error.
+- **Deep dive** (`analysis/deep_dive.py`): the worst-case cost of all three calls is held first (`AiClient.hold`, then `complete(..., hold=)` draws from it, then `release_hold`). Missing or old fundamentals and prices are fetched before any AI call; a stock without company figures stops there (`no_data`). Prompts hold no prices, only returns as percentages. Headlines go in as JSON data, and one that trips the privacy check is left out. Only the judge learns that the asset is held (weight only with `ai_share_portfolio_weights` or a local model). The logged conviction is placed inside the rating's band, so it always matches `rating_for`. Incomplete or unreadable runs are stored but log no decision. Current models always think and thinking counts towards `max_output_tokens`, so the limits (4000/4000/6000) are far above the text asked for.
 - **Entry-date FX**: `holding_metadata.entry_fx_rate/entry_fx_date/entry_fx_pair`; cost basis at the purchase-date rate (`FxService.rate_on`), so P&L includes currency moves; a missing or stale rate (pair ≠ `<cost cur><base>=X`) falls back to today's and is flagged (`cost_at_today_fx`, summary `cost_at_today_fx_count/_symbols`). Saving never fails on FX. `rate_on` fetches with `raise_errors=True`: an outage raises → FX cooldown → the backfill stops; no bars → None → next holding.
 - **Daily bar dates**: `YahooQuoteProvider.fetch_historical_prices` labels every daily bar with its date in the exchange's time zone (`exchangeTimezoneName`), not UTC, for all callers (bars opening before midnight UTC, e.g. London-time FX, ASX). Rows stored before 2026-10-29 keep their UTC dates. Intraday (1d/5d) is unaffected.
 - **Sizing base**: `sizing.suggest` weighs against P = holdings value + deployable (lump sum + monthly budget); the assessment's `target_pct`, its caps clamp and its amounts use holdings value only (the weights sent are % of holdings).

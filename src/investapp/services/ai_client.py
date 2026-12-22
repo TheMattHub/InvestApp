@@ -128,7 +128,16 @@ class AiClient:
             self._privacy_sets = (forbidden_numbers(self._repo), held_symbols(self._repo))
         check_cloud_request(req, share, *self._privacy_sets)
 
-    def complete(self, req: AiRequest, input_tokens_estimate: int | None = None) -> AiResult:
+    def hold(self, tier: int, amount_usd: float) -> str:
+        """Reserve the cost of a run of several calls up front. Pass the id to each complete()
+        and to release_hold() when the run ends. Raises BudgetExceeded."""
+        return self._budget.reserve(tier, amount_usd)
+
+    def release_hold(self, hold: str) -> None:
+        self._budget.release(hold)
+
+    def complete(self, req: AiRequest, input_tokens_estimate: int | None = None,
+                 hold: str | None = None) -> AiResult:
         configured = self.is_configured()  # once: it reads several settings and probes the import
         provider = self._provider()
         if not configured:
@@ -140,7 +149,7 @@ class AiClient:
         if input_tokens_estimate is None:
             input_tokens_estimate = _default_input_estimate(req)
         estimate = self.estimate_cost(req, input_tokens_estimate)
-        reservation = self._budget.reserve(req.tier, estimate)
+        reservation = self._budget.reserve(req.tier, estimate, hold)
         # Only the network call may release the reservation: once a reply exists, money was spent.
         try:
             raw = self._send_local(req) if provider == "local" else self._send_anthropic(req)
