@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1106 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1114 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -306,6 +306,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   profile, names one fund for each, and "I bought it" opens the purchase dialog.
 - Ruling: only the three core parts count, not the satellite themes, because those overlap with shares.
 - Ruling: bond and cash ideas prefer the user's own currency. The ranking seldom holds bonds, so ideas also come from the active list.
+
+### 2026-12-22 (savings goal)
+- Portfolio page: one goal with an amount and a date, and whether saving as planned gets there: ahead, on track or behind,
+  with the extra monthly amount that would close the gap.
+- Ruling: growth after inflation is fixed at 4.5% for shares, 1% for bonds and 0% for cash, below the US record since 1900
+  (6.6%, 1.6% and 0.5%, UBS Yearbook 2026), because the US did better than most countries. The yearly swings (17%, 7%, 1%)
+  are round estimates. Cost if wrong: the date or the monthly amount is off, so the card calls it an average, not a promise.
+- Limit: the whole portfolio counts towards the one goal.
 
 ### 2026-12-22 (false alarm in the trading log)
 - `ledger.read()` read the log and SQLite's counter in two statements. An entry written between them looked like a
