@@ -51,7 +51,7 @@ def test_bottom_tab_bar_has_five_tabs(page_html: str) -> None:
 def test_more_sheet_lists_remaining_pages(page_html: str) -> None:
     sheet = re.search(r'<div id="more-sheet".*?</div>', page_html, re.S).group(0)
     rows = re.findall(r'class="more-row" data-tab="(\w+)"', sheet)
-    assert rows == ["profile", "news", "notifications", "system", "data", "config"]
+    assert rows == ["assistant", "profile", "news", "notifications", "system", "data", "config"]
 
 
 def test_tablet_media_query_uses_tab_bar(page_html: str) -> None:

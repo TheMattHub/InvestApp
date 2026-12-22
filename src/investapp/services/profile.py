@@ -212,40 +212,17 @@ class ProfileService:
         return profile.model_copy(update=updates)
 
     def default_profile(self) -> UserProfile:
+        """Neutral starting point until the person saves a profile: no amounts, no preferences."""
         return UserProfile(
-            display_name="Marco",
+            display_name="Investor",
             age_range="35-44",
-            country="Italy",
-            base_currency="EUR",
-            lump_sum_amount=12000,
-            monthly_budget=600,
             risk_tolerance=RiskTolerance.balanced,
             investment_horizon=InvestmentHorizon.long,
             objectives=[
                 InvestmentObjective.wealth_growth,
                 InvestmentObjective.diversification,
             ],
-            preferred_regions=["Europe", "United States"],
-            preferred_sectors=["technology"],
             preferred_assets=["etf", "stock", "bond"],
-            trading_platforms=["degiro", "fineco"],
-            excluded_sectors=["tobacco"],
-            dividend_preference=False,
-            esg_preference=True,
-            suitability_profile=SuitabilityProfile(
-                investing_experience=ExperienceLevel.intermediate,
-                income_stability=IncomeStability.stable,
-                emergency_fund_months=6,
-                liquidity_need=LiquidityNeed.medium,
-                max_drawdown_comfort=25,
-                needs_portfolio_income=False,
-            ),
-            notification_preferences=NotificationPreferences(
-                email_enabled=False,
-                telegram_enabled=False,
-                daily_digest_enabled=True,
-                instant_alerts_enabled=True,
-            ),
         )
 
     def summarize_fit(self, profile: UserProfile) -> ProfileFitSummary:
