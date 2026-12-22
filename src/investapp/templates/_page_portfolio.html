@@ -1,0 +1,232 @@
+{% from "_macros.html" import ic %}
+<section id="page-portfolio" class="page">
+  <div class="page-header">
+    <div><h1>Portfolio</h1><p>What you own, what it cost and how it is spread.</p></div>
+    <button class="btn btn-primary" onclick="openHoldingModal()">{{ ic('plus') }}Add holding</button>
+  </div>
+
+  <div id="portfolio-kpis" class="kpi-grid"></div>
+
+  <!-- Held assets whose AI view turned negative (hidden when there are none) -->
+  <div id="deep-dive-suggestions" style="display:none;"></div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <h2>Holdings</h2>
+    <div id="portfolio-holdings"></div>
+  </div>
+
+  <!-- Allocation and currency exposure (JS rendered) -->
+  <div class="card spread" style="margin-bottom:20px;">
+    <h2>How it is spread</h2>
+    <div class="spread-grid"><div id="portfolio-allocation" style="display:contents;"></div><div id="portfolio-currency" style="display:contents;"></div></div>
+  </div>
+
+  <div class="grid-2-eq">
+    <div class="card" id="assessment-card">
+      <div class="card-head">
+        <h2>AI portfolio review</h2>
+        <button id="assessment-run-btn" class="btn btn-ghost btn-sm" onclick="assessmentEstimate()">{{ ic('sparkles') }}Run review</button>
+      </div>
+      <div role="status"><span id="assessment-status" class="text-sm text-muted"></span><span id="assessment-progress" class="text-sm text-muted" style="display:none;">Reviewing your portfolio…</span></div>
+      <div id="assessment-confirm" style="display:none;margin:10px 0;" class="card-sm"></div>
+      <div id="assessment-result"></div>
+    </div>
+
+    <details class="card fold" id="caps-panel" open>
+      <summary><h2>Position limits</h2></summary>
+      <div id="caps-msg" class="text-sm text-muted"></div>
+      <div id="caps-body"></div>
+    </details>
+  </div>
+</section>
+
+<!-- Add a holding -->
+<div id="holding-backdrop" class="pam-backdrop" role="dialog" aria-modal="true" aria-labelledby="holding-title" onclick="if (event.target === this) closeHoldingModal()">
+  <div class="pam-box is-wide">
+    <div class="pam-header">
+      <div><div class="trend-modal-title" id="holding-title">Add a holding</div><div class="trend-modal-sub">Something you already own.</div></div>
+      <button class="trend-modal-close" aria-label="Close" onclick="closeHoldingModal()">{{ ic('x') }}</button>
+    </div>
+    <div class="seg" style="margin-bottom:18px;">
+      <button id="ptab-isin" class="active" onclick="switchPortfolioTab('isin')">By ISIN</button>
+      <button id="ptab-manual" onclick="switchPortfolioTab('manual')">By hand</button>
+    </div>
+<!-- Tab: ISIN lookup -->
+    <div id="portfolio-tab-isin">
+      <p class="text-sm text-muted" style="margin-bottom:12px;">
+        Copy it from your broker's statement and the rest fills itself in.
+      </p>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label class="form-label">ISIN</label>
+        <div class="row gap-6">
+          <input id="isin-input" type="text" placeholder="e.g. IE00B3RBWM25" maxlength="12"
+                 style="flex:1;text-transform:uppercase;"
+                 oninput="this.value=this.value.toUpperCase()" />
+          <button type="button" class="btn btn-ghost btn-sm" onclick="lookupIsin()">Look up</button>
+        </div>
+      </div>
+
+      <div id="isin-status" style="display:none;margin-bottom:12px;">
+        <span id="isin-badge" class="pill pill-default" style="font-size:0.78rem;"></span>
+        <span id="isin-notes" class="text-xs text-muted" style="margin-left:6px;"></span>
+      </div>
+
+      <form id="external-holding-form" class="stack" style="display:none;"
+            onsubmit="return submitHoldingForm(event, this)">
+        <input type="hidden" name="is_external" value="true" />
+        <input type="hidden" name="regions" id="ext-regions-hidden" value="" />
+        <input type="hidden" name="sectors" id="ext-sectors-hidden" value="" />
+        <input type="hidden" name="themes" id="ext-themes-hidden" value="" />
+        <div class="form-group">
+          <label class="form-label">Symbol / Ticker <span class="text-muted text-xs">(editable)</span></label>
+          <input type="text" name="symbol" id="ext-symbol" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Name <span class="text-muted text-xs">(editable)</span></label>
+          <input type="text" name="name" id="ext-name" required />
+        </div>
+        <div class="row gap-8">
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Asset type</label>
+            <select name="asset_type" id="ext-asset-type">
+              <option value="etf">ETF</option>
+              <option value="stock">Stock</option>
+              <option value="bond">Bond</option>
+              <option value="fund">Fund</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Currency</label>
+            <input type="text" name="price_currency" id="ext-currency" maxlength="4" placeholder="EUR" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Regions <span class="text-muted text-xs">(comma-separated, editable)</span></label>
+          <input type="text" id="ext-regions-display" placeholder="e.g. Europe, United States"
+                 oninput="document.getElementById('ext-regions-hidden').value=this.value" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sectors <span class="text-muted text-xs">(used for allocation)</span></label>
+          <input type="text" id="ext-sectors-display" placeholder="e.g. technology, financials"
+                 oninput="document.getElementById('ext-sectors-hidden').value=this.value" />
+        </div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:4px 0 8px;" />
+        <div class="row gap-8">
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Quantity</label>
+            <input type="number" step="0.0001" min="0.0001" name="quantity" placeholder="e.g. 10" required />
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Purchase price</label>
+            <input type="number" step="0.01" min="0" name="entry_price" placeholder="optional" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Purchase date</label>
+          <input type="date" name="purchase_date" />
+        </div>
+        <button type="submit" class="btn btn-primary">Add holding</button>
+      </form>
+
+      <div id="isin-not-found" style="display:none;">
+        <p class="text-sm text-muted" style="margin-bottom:10px;">That ISIN is not known. Fill in the details:</p>
+        <form class="stack" onsubmit="return submitHoldingForm(event, this)">
+          <input type="hidden" name="is_external" value="true" />
+          <div class="form-group">
+            <label class="form-label">Symbol / Ticker</label>
+            <input type="text" name="symbol" placeholder="e.g. BARC.LN" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Name</label>
+            <input type="text" name="name" placeholder="e.g. Barclays PLC" required />
+          </div>
+          <div class="row gap-8">
+            <div class="form-group" style="flex:1;">
+              <label class="form-label">Asset type</label>
+              <select name="asset_type">
+                <option value="stock">Stock</option>
+                <option value="etf">ETF</option>
+                <option value="bond">Bond</option>
+                <option value="fund">Fund</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:1;">
+              <label class="form-label">Currency</label>
+              <input type="text" name="price_currency" maxlength="4" placeholder="GBP" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Regions <span class="text-muted text-xs">(comma-separated)</span></label>
+            <input type="text" name="regions" placeholder="e.g. Europe" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Sectors <span class="text-muted text-xs">(comma-separated)</span></label>
+            <input type="text" name="sectors" placeholder="e.g. financials" />
+          </div>
+          <div class="row gap-8">
+            <div class="form-group" style="flex:1;">
+              <label class="form-label">Quantity</label>
+              <input type="number" step="0.0001" min="0.0001" name="quantity" placeholder="e.g. 10" required />
+            </div>
+            <div class="form-group" style="flex:1;">
+              <label class="form-label">Purchase price</label>
+              <input type="number" step="0.01" min="0" name="entry_price" placeholder="optional" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Purchase date</label>
+            <input type="date" name="purchase_date" />
+          </div>
+          <button type="submit" class="btn btn-primary">Add holding</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Tab: manual entry -->
+    <div id="portfolio-tab-manual" style="display:none;">
+      <form class="stack" onsubmit="return submitHoldingForm(event, this)">
+        <div class="form-group">
+          <label class="form-label">Symbol / Ticker</label>
+          <input type="text" name="symbol" placeholder="e.g. AAPL" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Name</label>
+          <input type="text" name="name" placeholder="e.g. Apple Inc." required />
+        </div>
+        <div class="row gap-8">
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Asset type</label>
+            <select name="asset_type">
+              <option value="stock">Stock</option>
+              <option value="etf">ETF</option>
+              <option value="bond">Bond</option>
+              <option value="fund">Fund</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Currency</label>
+            <input type="text" name="price_currency" maxlength="4" placeholder="USD" />
+          </div>
+        </div>
+        <div class="row gap-8">
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Quantity</label>
+            <input type="number" step="0.0001" min="0.0001" name="quantity" placeholder="e.g. 10" required />
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label class="form-label">Purchase price</label>
+            <input type="number" step="0.01" min="0" name="entry_price" placeholder="optional" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Purchase date</label>
+          <input type="date" name="purchase_date" />
+        </div>
+        <button type="submit" class="btn btn-primary">Add holding</button>
+      </form>
+    </div>
+  </div>
+</div>

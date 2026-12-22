@@ -19,6 +19,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 
+from investapp.models import AssetPriceSnapshot
 from investapp.services.providers import YahooQuoteProvider
 from investapp.storage import AppRepository
 
@@ -107,6 +108,34 @@ def _should_backfill(
     return oldest > coverage_threshold
 
 
+def daily_history(symbol: str, horizon_key: str) -> list[AssetPriceSnapshot]:
+    """Stored daily closes for a horizon, first asking Yahoo for the missing front of the range."""
+    today = _today()
+    start_date, fetch_start = _resolve_horizon(horizon_key, today)
+    end_date = today.isoformat()
+
+    stored = _repository.get_price_history(symbol, start_date, end_date)
+    now = datetime.now(UTC)
+
+    if _should_backfill(
+        stored=stored,
+        start_date=start_date,
+        now=now,
+        symbol=symbol,
+        horizon_key=horizon_key,
+    ):
+        cooldown_key = f"{symbol}:{horizon_key}"
+        _BACKFILL_COOLDOWN[cooldown_key] = now
+        try:
+            fetched = _yahoo.fetch_historical_prices(symbol, fetch_start, end_date)
+        except Exception:
+            fetched = []
+        if fetched:
+            _repository.bulk_save_price_snapshots(fetched)
+            stored = _repository.get_price_history(symbol, start_date, end_date)
+    return stored
+
+
 @router.get("/{symbol}")
 def get_prices(
     symbol: str,
@@ -147,29 +176,7 @@ def get_prices(
             "change_percent": change_percent,
         }
 
-    today = _today()
-    start_date, fetch_start = _resolve_horizon(horizon_key, today)
-    end_date = today.isoformat()
-
-    stored = _repository.get_price_history(symbol, start_date, end_date)
-    now = datetime.now(UTC)
-
-    if _should_backfill(
-        stored=stored,
-        start_date=start_date,
-        now=now,
-        symbol=symbol,
-        horizon_key=horizon_key,
-    ):
-        cooldown_key = f"{symbol}:{horizon_key}"
-        _BACKFILL_COOLDOWN[cooldown_key] = now
-        try:
-            fetched = _yahoo.fetch_historical_prices(symbol, fetch_start, end_date)
-        except Exception:
-            fetched = []
-        if fetched:
-            _repository.bulk_save_price_snapshots(fetched)
-            stored = _repository.get_price_history(symbol, start_date, end_date)
+    stored = daily_history(symbol, horizon_key)
 
     if not stored:
         raise HTTPException(status_code=404, detail=f"No price history for symbol '{symbol}'")

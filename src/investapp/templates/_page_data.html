@@ -1,0 +1,110 @@
+{% from "_macros.html" import ic, asset_row, empty, alert_item, allocation_plan, status_pill, change %}
+<section id="page-data" class="page">
+  <div class="page-header">
+    <div><h1>Backup</h1><p>Move your data to another device, or restore it here.</p></div>
+  </div>
+
+  <div class="grid-2-eq" style="margin-bottom:20px;">
+
+    <!-- Export -->
+    <div class="card">
+      <h2>Export backup</h2>
+      <p class="text-sm text-muted" style="margin-bottom:16px;">
+        Downloads a <code>.json</code> file containing your profile, watchlist, holdings, alert history,
+        and the last 20 recommendation snapshots. Price snapshots and job logs are left out,
+        because the app fetches them again.
+      </p>
+      <a href="/api/data/export" class="btn btn-primary" download>{{ ic('download') }}Download backup
+      </a>
+      <p class="text-sm text-muted" style="margin:18px 0 12px;">
+        <strong>Full copy:</strong> everything, including AI history, caps and prices, but no API keys
+        or passwords. For moving or repairing an installation; restore it with the steps in the README.
+      </p>
+      <a href="/api/data/full-copy" class="btn btn-ghost" download>{{ ic('download') }}Download full copy</a>
+    </div>
+
+    <!-- Import -->
+    <div class="card">
+      <h2>Import backup</h2>
+      <p class="text-sm text-muted" style="margin-bottom:16px;">
+        Upload a backup file exported from any InvestApp installation.
+        Existing records are kept; duplicates are skipped safely.
+      </p>
+      <form id="import-form" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:12px;">
+        <input id="import-file" type="file" accept=".json" aria-label="Backup file">
+        <button type="submit" class="btn btn-amber">{{ ic('upload') }}Import backup</button>
+      </form>
+      <div id="import-result" style="margin-top:14px;font-size:0.85rem;display:none;"></div>
+    </div>
+
+  </div>
+
+  <!-- Git cloud backup -->
+  <div class="card" style="margin-bottom:20px;">
+    <h2>GitHub backup</h2>
+    {% if git_backup_configured %}
+      <p class="text-sm text-muted" style="margin-bottom:18px;">
+        Goes to <code>{{ git_backup_repo }}</code>, labelled <code>{{ git_backup_username }}</code>.
+      </p>
+      <div class="grid-2-eq" style="gap:20px;">
+
+        <!-- Push -->
+        <div>
+          <h3 style="margin-bottom:10px;">Push current data</h3>
+          <p class="text-xs text-muted" style="margin-bottom:12px;">Commits a fresh backup to the repository right now.</p>
+          <button id="git-push-btn" class="btn btn-primary">{{ ic('upload') }}Push to GitHub</button>
+          <div id="git-push-result" style="margin-top:10px;font-size:0.83rem;display:none;"></div>
+        </div>
+
+        <!-- Pull -->
+        <div>
+          <h3 style="margin-bottom:10px;">Restore from backup</h3>
+          <div class="stack" style="gap:10px;">
+            <div>
+              <div class="text-xs text-muted" style="margin-bottom:5px;">Account</div>
+              <select id="git-user-select">
+                <option value="">Loading…</option>
+              </select>
+            </div>
+            <div>
+              <div class="text-xs text-muted" style="margin-bottom:5px;">Backup file</div>
+              <select id="git-file-select" disabled>
+                <option value="">Select an account first</option>
+              </select>
+            </div>
+            <button id="git-import-btn" class="btn btn-amber" disabled style="opacity:0.5;">{{ ic('download') }}Import selected backup</button>
+            <div id="git-import-result" style="font-size:0.83rem;display:none;"></div>
+          </div>
+        </div>
+
+      </div>
+    {% else %}
+      <p class="text-sm text-muted" style="margin-bottom:14px;">Keep a copy in a private GitHub repository. Add its name and an access token in Settings first.</p>
+      <a class="btn btn-ghost" href="#config">{{ ic('settings') }}Set up in Settings</a>
+    {% endif %}
+  </div>
+
+  <!-- What is included / excluded -->
+  <div class="card">
+    <h2>What a backup holds</h2>
+    <div class="grid-2-tight" style="gap:16px;margin-top:4px;">
+      <div>
+        <h3 style="margin-bottom:8px;">Included</h3>
+        <ul class="text-sm text-muted" style="padding-left:18px;display:grid;gap:4px;">
+          <li>Investment profile and preferences</li>
+          <li>Watchlist entries with entry prices</li>
+          <li>Alert history (last 20 snapshots)</li>
+          <li>Recommendation snapshots</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="margin-bottom:8px;">Not included</h3>
+        <ul class="text-sm text-muted" style="padding-left:18px;display:grid;gap:4px;">
+          <li>Price snapshots (re-fetched from market)</li>
+          <li>Job run history (operational logs)</li>
+          <li>Notification delivery log</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>

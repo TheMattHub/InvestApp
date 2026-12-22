@@ -23,6 +23,8 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
    - Done ([pull request 4](https://github.com/TheMattHub/InvestApp/pull/4)): the app says when Yahoo refuses quotes or fundamentals, and takes prices from the chart endpoint meanwhile.
 4. **Deep dive** (Phase C, part 2). Done ([pull request 5](https://github.com/TheMattHub/InvestApp/pull/5)), as a small debate inside InvestApp. The first real run still has to show its actual cost and quality.
 
+5. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
+
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).
 
 ## Tier 1 — Search and monitor (shipped)

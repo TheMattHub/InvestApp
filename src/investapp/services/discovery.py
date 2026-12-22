@@ -25,7 +25,9 @@ class DiscoveryService:
             stack, profile=profile, repo=repo, live_tiers=live_tiers
         )
 
-        macro_context = self.macro_service.get_context()
+        # live_tiers=set() asks for stored data only (page loads), so macro must not block either.
+        stored_only = live_tiers is not None and not live_tiers
+        macro_context = self.macro_service.latest() if stored_only else self.macro_service.get_context()
 
         return DiscoverySummary(
             provider_status=summary.provider_status,

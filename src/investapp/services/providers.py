@@ -2,6 +2,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from threading import Lock
 from typing import Protocol
 
@@ -1023,12 +1024,15 @@ class ScreeningEngine:
 
         if cached_symbols and repo:
             cached_rows = repo.get_latest_price_snapshots_as_dicts(cached_symbols)
+            # An older row's daily move is not today's: keep its price, drop its change.
+            recent = (date.today() - timedelta(days=3)).isoformat()
             for symbol, row in cached_rows.items():
                 if symbol not in quotes:
                     quotes[symbol] = QuoteSnapshot(
                         symbol=symbol,
                         latest_price=row["price"],
-                        price_change_percent=row.get("change_percent"),
+                        price_change_percent=row.get("change_percent")
+                        if row.get("recorded_at", recent) >= recent else None,
                         price_currency=row.get("price_currency") or "USD",
                         source="db_cache",
                     )

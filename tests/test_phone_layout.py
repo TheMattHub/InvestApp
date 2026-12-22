@@ -78,9 +78,8 @@ def test_phone_media_query_rules(page_html: str) -> None:
     # 40 px touch targets and full-screen modals.
     assert "min-height: 40px" in css
     assert ".trend-modal, .pam-box" in css
-    # Board rows past the cap are hidden on phones only.
-    assert ".market-board-entry.over-cap" in css
-    assert ".market-board-entry.over-cap" not in page_html.split("@media (max-width: 640px)")[0]
+    # Board rows past the cap are hidden at every width; "Show more" raises the cap.
+    assert ".market-board-entry.over-cap { display: none" in page_html.split("@media")[0]
 
 
 def test_profile_grid_uses_class_not_inline_columns(page_html: str) -> None:

@@ -907,6 +907,13 @@ class AppRepository:
             for row in rows
         ]
 
+    def set_entry_price(self, entry_id: int, price: float | None, currency: str | None) -> None:
+        with get_connection() as connection:
+            connection.execute(
+                "UPDATE watchlist_entries SET entry_price = ?, price_currency = ? WHERE entry_id = ?",
+                (price, currency, entry_id),
+            )
+
     def is_on_watchlist(self, profile_id: str, symbol: str) -> bool:
         with get_connection() as connection:
             row = connection.execute(
@@ -2619,7 +2626,7 @@ class AppRepository:
                 placeholders = ",".join("?" * len(batch))
                 rows = conn.execute(
                     f"""
-                    SELECT s.symbol, s.price, s.price_currency, s.change_percent
+                    SELECT s.symbol, s.price, s.price_currency, s.change_percent, s.recorded_at
                     FROM asset_price_snapshots s
                     INNER JOIN (
                         SELECT symbol, MAX(recorded_at) AS max_date
@@ -2637,6 +2644,7 @@ class AppRepository:
                         "price": float(row["price"]),
                         "price_currency": row["price_currency"] or "USD",
                         "change_percent": row["change_percent"],
+                        "recorded_at": row["recorded_at"],
                     }
         return result
 

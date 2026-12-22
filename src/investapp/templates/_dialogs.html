@@ -1,0 +1,77 @@
+{% from "_macros.html" import ic %}
+<!-- Portfolio quick-add modal -->
+<div id="pam-backdrop" class="pam-backdrop" role="dialog" aria-modal="true" aria-labelledby="pam-symbol"
+     onclick="closePortfolioModal()">
+  <div class="pam-box" onclick="event.stopPropagation()">
+    <div class="pam-header">
+      <div>
+        <div class="trend-modal-title" id="pam-symbol"></div>
+        <div class="trend-modal-sub" id="pam-name"></div>
+      </div>
+      <button class="trend-modal-close" aria-label="Close" onclick="closePortfolioModal()">{{ ic('x') }}</button>
+    </div>
+    <div class="field-stack">
+      <div>
+        <label class="form-label" for="pam-qty">Shares owned</label>
+        <input id="pam-qty" type="number" class="form-control" min="0.0001" step="any"
+               placeholder="e.g. 10"
+               onkeydown="if(event.key==='Enter') submitPortfolioModal()">
+      </div>
+      <div>
+        <label class="form-label" for="pam-price">Entry price <span class="text-muted" style="font-weight:400;">(optional)</span></label>
+        <input id="pam-price" type="number" class="form-control" min="0" step="any"
+               placeholder="Leave blank to use current price">
+      </div>
+      <div>
+        <label class="form-label" for="pam-date">Purchase date <span class="text-muted" style="font-weight:400;">(optional)</span></label>
+        <input id="pam-date" type="date" class="form-control">
+      </div>
+      <div id="pam-error" class="text-sm" style="color:var(--red);display:none;padding:4px 0;"></div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
+        <button class="btn btn-ghost" onclick="closePortfolioModal()">Cancel</button>
+        <button id="pam-submit" class="btn btn-primary" onclick="submitPortfolioModal()">Add to portfolio</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Deep dive modal -->
+<div id="dd-backdrop" class="trend-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="dd-title"
+     onclick="closeDeepDive()">
+  <div class="trend-modal" onclick="event.stopPropagation()">
+    <div class="trend-modal-header">
+      <div>
+        <div class="trend-modal-title" id="dd-title">Deep dive: <span id="dd-symbol"></span></div>
+        <div class="trend-modal-sub" id="dd-name"></div>
+      </div>
+      <button class="trend-modal-close" aria-label="Close" onclick="closeDeepDive()">{{ ic('x') }}</button>
+    </div>
+    <div id="dd-status" class="text-sm text-muted" role="status" style="min-height:20px;"></div>
+    <div id="dd-run"></div>
+    <div id="dd-report"></div>
+  </div>
+</div>
+
+<div id="trend-modal-backdrop" class="trend-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="trend-modal-symbol">
+  <div class="trend-modal" onclick="event.stopPropagation()">
+    <div class="trend-modal-header">
+      <div>
+        <div class="trend-modal-title"><span id="trend-modal-symbol"></span></div>
+        <div class="trend-modal-sub" id="trend-modal-name"></div>
+      </div>
+      <button class="trend-modal-close" aria-label="Close" onclick="closeTrendModal()">{{ ic('x') }}</button>
+    </div>
+    <div class="trend-modal-price">
+      <span id="trend-modal-price"></span>
+      <span id="trend-modal-change" class="trend-modal-change"></span>
+    </div>
+    <div class="trend-chart-wrap" id="trend-chart-wrap">
+      <canvas id="trend-chart-canvas"></canvas>
+      <div class="trend-chart-loading" id="trend-chart-loading">Loading price data…</div>
+      <div class="trend-chart-error" id="trend-chart-error" style="display:none;"></div>
+    </div>
+    <div class="trend-horizons" id="trend-modal-horizons"></div>
+    <div class="trend-links-label">Look it up on</div>
+    <div class="trend-links" id="trend-modal-links"></div>
+  </div>
+</div>

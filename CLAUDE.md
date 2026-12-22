@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**640 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**649 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -39,7 +39,9 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `routers/watchlist.py` — `POST /api/watchlist/` (JSON `WatchlistAddRequest`), `DELETE /api/watchlist/{symbol}`
 - `routers/prices.py` — `GET /api/prices/{symbol}?horizon=`
 - `routers/system.py` — `/catalog-status`, `/initialize-catalog`
-- `templates/index.html` — single-page Jinja2 (~5700 lines). Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar (no icon rail). Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, folded filter bar and cards; ranked board capped at 20 rows with Show more (phone only); modals full-screen; 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`
+- `templates/` — one served page built from partials: `index.html` (shell: theme script, sidebar, tab bar, More sheet, includes), `_page_<name>.html` (one per page), `_dialogs.html`, `_macros.html` (`ic`, `asset_row`, `empty`, `alert_item`, …), `_icons.html` (Lucide sprite), `_styles.css`, `_script.html` (all JS; `.html` so autoescape stays on). No build step. Tablet and phone (≤960 px): bottom tab bar (Dashboard/Portfolio/Markets/Watchlist/More sheet) replaces the sidebar. Phone only (≤640 px, JS `_isPhone()`): grids `minmax(0,1fr)`, modals full-screen, 40 px targets. `showPage` pushes history; `hashchange` switches pages. Served-page tests: `tests/test_phone_layout.py`, `tests/test_ui_wiring.py`, `tests/test_portfolio_history.py` (markup balance, unique ids)
+- **Look** (an engraved share certificate): colours are tokens in `_styles.css`, light and dark under the same names (`<html data-theme>`, set before first paint; choice in localStorage `investapp-theme`: auto/light/dark, `setTheme()`). Newsreader Display for page titles and headline figures, Geist for the rest; `static/guilloche.svg` only on the dashboard hero and the sign-in page. Rules: assets are one-line rows that open for detail (`.arow`, `toggleRow`), one card level, one primary button per view, icons (`ic()` / `_ic()`) and never emoji, dates through `_day()`, no hard-coded colours. Screenshots use invented data only
+- **Page load never waits for the network**: `ui.py` calls `get_summary(repo=…, live_tiers=set())` (stored prices; a stored daily move older than 3 days is dropped) and macro comes from `MacroService.latest()` (last known figures, refreshed in a background thread; cache shared by all instances)
 
 ---
 
@@ -113,20 +115,13 @@ TIERS (cost partition)
 
 ---
 
-## Markets Explorer (Markets tab, `templates/index.html`)
+## Markets Explorer (Markets tab, `_page_markets.html` + `_script.html`)
 
-Single unified card combining search + monitoring board. Structure top-to-bottom: search input → sticky filter bar → ranked monitoring entries (`#market-board-list`) → catalog stubs (`#explorer-catalog-divider` + `#explorer-catalog-results`, shown when in catalog mode) → Category Leaders card below.
+One card: search input and "Analyse this segment" → sticky filter bar → ranked entries (`#market-board-list`, 25 rows, `#market-board-more` adds 25: `_BOARD_PAGE`, `_capBoard`) → catalog stubs (`#explorer-catalog-divider` + `#explorer-catalog-results`, in catalog mode) → Best in each category below. Side column: biggest moves, economy.
 
-### Filter bar — sticky + minimizable
+### Filter bar — sticky + folded
 
-`.filter-bar` is `position: sticky; top: 8px; z-index: 5;` with `backdrop-filter: blur(8px)`. `.is-stuck` class adds a drop shadow when at viewport top. `.is-minimized` hides all `.filter-section` / `.filter-sep` / `.filter-double` children (leaves header row only). Toggle via `#filter-toggle-btn` (`▲`/`▼`). `_onMarketsScroll()` auto-minimizes once per Markets-tab visit when `scrollY > 240` (suppressed for 900 ms after a smart-scroll via `_explorerScrollLockUntil`). `showPage('markets')` resets `_filterAutoMinimizedOnce = false` and expands the bar.
-
-Filter sections (top to bottom):
-- **Row 1** (`.filter-double`): **Asset Type** (left) | **View** (right — `📊 Screened` / `📚 Full Catalog`)
-- **Sector & Theme** (single row)
-- **Row 2** (`.filter-double`): **Match Score** | **Risk Level** — both carry `ⓘ ranked only` hint (`.filter-ranked-hint`)
-- **Index** (single row, dynamic)
-- **Region** (single row, dynamic)
+`.filter-bar` is sticky; `.is-stuck` adds a shadow. The header row always shows type chips, the Ranked / Full catalog switch, Clear and the Filters button (`#filter-toggle-btn`). `.is-minimized` (the default at every width) hides `.filter-more` (sector, match, risk, dividends, region, index); active filters then show as removable chips in `.filter-active` (`_renderActiveFilters`). `_onMarketsScroll()` folds it once per visit when `scrollY > 240` (not for 900 ms after a smart scroll, `_explorerScrollLockUntil`). Match and Risk carry `.filter-ranked-hint` (ranked assets only).
 
 ### State + handlers
 
@@ -145,7 +140,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `setExplorerFilter(group, value, btn)` — updates filter, `_applyExplorer().then(_scrollToView)`.
 - `explorerSearch(query)` — 200 ms debounce → `_applyExplorer()` (no scroll, avoids typing jitter).
 - `resetExplorerFilters()` — clears filters, sets `view='ranked'`, clears query.
-- `toggleFilterBar()` / `_setFilterBarMinimized(bool)` — minimize toggle (swaps `▲`/`▼`).
+- `toggleFilterBar()` / `_setFilterBarMinimized(bool)` — fold toggle.
 - `_scrollToView()` — scrolls to `#market-board-list` (view='ranked') or `#explorer-catalog-divider` (view='catalog'); falls back to ranked if catalog hidden. Offsets for sticky bar height. Sets `_explorerScrollLockUntil = Date.now() + 900`.
 - Backward-compat aliases: `setMarketFilter`, `setUniverseFilter`, `setUniverseIndex`, `resetMarketFilters`, `universeSearch`, `_loadUniverseIndexChips`.
 
@@ -160,14 +155,15 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 ### Chips & cards
 
-- **Index/Region chips**: `_loadExplorerDynamicChips()` fetches `/api/universe/indices` on tab open, fills `#explorer-index-chips` and `#explorer-region-chips`. Skips the Type group (static emoji chips already exist).
+- **Index/Region chips**: `_loadExplorerDynamicChips()` fetches `/api/universe/indices` on tab open, fills `#explorer-index-chips` and `#explorer-region-chips`. Skips the Type group (static chips already exist).
 - **Card data attrs** on `.market-board-entry`: `data-asset-type`, `data-asset-types` (csv), `data-sectors` (csv), `data-score-tier`, `data-risk`, `data-symbol`, `data-isin`, `data-name`. **Filter logic uses membership, not equality** — `bond|etf` items match both Bond and ETF chips.
-- **`_renderUniverseResult(r)`** — renders active cards (price/tier/index badges) and catalog stubs (`catalog` pill + "📈 Load prices"). Both include "☆ Watch" + "＋ Portfolio".
+- **`_renderUniverseResult(r)`** — renders active cards (price/tier/index badges) and catalog stubs (`catalog` pill + "Load prices"). Both include Watch and Portfolio buttons.
 - **`loadCatalogPrices(symbol, name, isin, assetType, btn)`** — marks viewed, opens trend modal.
 
 ### Quick-action buttons (Dashboard + Markets cards)
 
-- `quickAddToWatchlist(...)` — POST `/api/watchlist/`; success → btn becomes "★ Watching" (green, disabled); 409 handled.
+- `quickAddToWatchlist(...)` — POST `/api/watchlist/`; success → btn becomes "Watching" (disabled); 409 handled.
+- `POST /api/watchlist/` with a `quantity` for an asset that is watched but not owned turns it into a holding (`_watched_entry`); 409 only when it is owned already. The Watchlist page lists only what is not owned (`_watch_rows` in `ui.py`)
 - `openPortfolioModal(symbol, name, assetId, assetType, price, currency)` — opens `#pam-backdrop` (`.pam-backdrop`). Fields: shares (required, Enter submits), entry price (optional, pre-filled), purchase date (optional). 409 inline error; success → toast + invalidates `_portfolioInitialized`.
 - Arguments inside a double-quoted `onclick` need escaping: `{{ x|tojson|forceescape }}` in Jinja, `_esc(JSON.stringify(x))` in JS.
 - `showBuildToast(message, type='success'|'error')` — `#build-toast`, auto-hides 8 s.
@@ -175,8 +171,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 ### System page
 
 - `#catalog-status-line` shows verified/active counts + building state.
-- "⚡ Seed from CSVs" → `initCatalog(false)` → sync POST `/api/system/initialize-catalog`.
-- "🌐 Full Catalog Build" → `initCatalog(true)` (background); `_startBuildPoller(statusEl)` polls `/catalog-status` every 15 s; on completion calls `_loadExplorerDynamicChips()` (only if `#explorer-index-chips` exists).
+- "Load built-in lists" → `initCatalog(false)` → sync POST `/api/system/initialize-catalog`.
+- "Build full catalog" → `initCatalog(true)` (background); `_startBuildPoller(statusEl)` polls `/catalog-status` every 15 s; on completion calls `_loadExplorerDynamicChips()` (only if `#explorer-index-chips` exists).
 - `system.py`: `_build_active` flag + `_build_lock`; post-build verify loop (60 × 500-symbol batches, 1 s cooldown).
 
 ---
@@ -188,6 +184,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/universe/viewed/{symbol}` → `{ok: true}`
 - `GET /api/system/catalog-status` → `{verified, active, has_catalog, building}`
 - `POST /api/system/initialize-catalog?include_web=false` → `{status, verified, active, message}`
+- `GET /api/portfolio/history?horizon=` (`1m|3m|6m|1a|3a|5a|ytd|max`, default `1a`) → `{base_currency, points:[{date,value}], missing_symbols}`: today's holdings priced on each past day at today's FX; not a replay of past trades
 - `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
 - `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
 - `GET /api/ai/scorecard` → `{sources:[{source, pending, scored, hits, no_direction, unscored, assets, hit_rate, avg_excess_return}], next_due}`; needs no AI provider
@@ -201,9 +198,9 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 ---
 
-## Chart modal (`templates/index.html`)
+## Chart modal (`_dialogs.html` + `_script.html`)
 
-`openTrendModal(cardEl)` — needs `data-symbol`, `data-name`, `data-isin`, `data-asset-type` on the card. Pills: `1D 5D 1M 3M 6M 1A 3A 5A YTD MAX`. Crosshair plugin; amber dotted reference line at `last_price`. Tooltip: Close + Δ vs prev bar + % from period high. Intraday labels: UTC ISO → local time via `new Date("...Z").toLocaleTimeString()`.
+`openTrendModal(cardEl)` — needs `data-symbol`, `data-name`, `data-isin`, `data-asset-type` on the card. Pills: `1D 5D 1M 3M 6M 1Y 3Y 5Y YTD Max` (`_horizonLabel`; the API keeps `1a`/`3a`/`5a`). Crosshair plugin; dotted reference line at `last_price`. Tooltip: Close + Δ vs prev bar + % from period high. Intraday labels: UTC ISO → local time via `new Date("...Z").toLocaleTimeString()`.
 
 ---
 

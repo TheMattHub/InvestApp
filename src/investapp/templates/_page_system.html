@@ -1,0 +1,78 @@
+{% from "_macros.html" import ic, asset_row, empty, alert_item, allocation_plan, status_pill, change %}
+<section id="page-system" class="page">
+  <div class="page-header">
+    <div><h1>System</h1><p>Background jobs, data sources, AI spend and every alert.</p></div>
+  </div>
+
+  <div class="grid-2-eq" style="margin-bottom:20px;">
+    <div class="stack">
+      <div class="card">
+        <div class="card-head"><h2>Recent jobs</h2>
+          <form method="post" action="/dashboard/monitoring"><button type="submit" class="btn btn-ghost btn-sm">{{ ic('refresh-cw') }}Check markets now</button></form></div>
+        {% for job in jobs %}
+          <div class="mini-row">
+            <div><span class="text-sm">{{ job.job_name.replace('_', ' ')|capitalize }}</span>
+              {% if job.result.message and job.status not in ('success', 'completed') %}<div class="text-xs text-muted">{{ job.result.message }}</div>{% endif %}</div>
+            <div class="row gap-10" style="flex:none;"><span class="text-xs text-subtle" data-timestamp="{{ job.started_at }}">{{ job.started_at }}</span>{{ status_pill(job.status) }}</div>
+          </div>
+        {% else %}
+          <p class="text-muted text-sm">Nothing has run yet.</p>
+        {% endfor %}
+        <p class="text-xs text-subtle" style="margin-top:14px;">Prices and the ranking refresh by themselves every 30 minutes.</p>
+      </div>
+
+      <div class="card" id="ai-spend-card">
+        <h2>AI spend</h2>
+        <div id="ai-spend-line" class="text-sm">Loading…</div>
+        <div class="progress" style="margin-top:10px;"><div id="ai-spend-bar"></div></div>
+        <ul id="ai-spend-jobs" class="plain-ul text-sm text-muted"></ul>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <h2>Data sources</h2>
+        {% for warning in data_warnings %}<div class="notice">{{ ic('triangle-alert') }}<span>{{ warning }}</span></div>{% endfor %}
+        {% if provider_status.active_sources %}<p class="text-sm">Prices from {{ provider_status.active_sources|map('replace', '_', ' ')|map('title')|join(', ') }}</p>{% endif %}
+        {% for note in provider_status.notes %}<p class="text-sm text-muted" style="margin-top:6px;">{{ note }}</p>{% endfor %}
+        {% if provider_status.consistency_issues %}
+          <div class="section-title">Sources that disagree on a price</div>
+          {% for issue in provider_status.consistency_issues %}<p class="text-xs text-muted">{{ issue }}</p>{% endfor %}
+        {% endif %}
+      </div>
+
+      <div class="card" id="catalog-init-card">
+        <h2>Asset catalog</h2>
+        <p class="text-sm text-muted">Load the built-in lists in seconds, or build the full catalog from Wikipedia indices and SEC EDGAR, which takes 2 to 5 minutes in the background.</p>
+        <p id="catalog-status-line" class="text-sm" style="margin:10px 0 14px;"></p>
+        <div class="btn-row">
+          <button class="btn btn-ghost" onclick="initCatalog(false)">Load built-in lists</button>
+          <button class="btn btn-ghost" onclick="initCatalog(true)">Build full catalog</button>
+        </div>
+        <div id="catalog-init-result" style="margin-top:10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI scorecard -->
+  <div class="card" id="ai-scorecard-card" style="margin-bottom:20px;">
+    <h2>AI scorecard</h2>
+    <p class="text-sm text-muted" style="margin-bottom:10px;">
+      How past AI views did against their regional benchmark, once their horizon has passed.
+    </p>
+    <div id="ai-scorecard-body" class="text-sm text-muted">Loading…</div>
+  </div>
+
+  <!-- Alerts -->
+  <div class="card">
+    <h2>Alerts</h2>
+    {% if alerts %}
+      <div class="grid-auto-320" style="gap:12px;">
+        {% for alert in alerts %}{{ alert_item(alert) }}{% endfor %}
+      </div>
+    {% else %}
+      <p class="text-muted text-sm">No alerts in the last 7 days.</p>
+    {% endif %}
+  </div>
+  <p class="text-xs text-subtle" style="margin-top:18px;">For developers: <code>GET /health</code>, <code>PUT /api/profile/default</code>, <code>GET /api/recommendations/latest</code>. Full list at <a href="/docs">/docs</a>.</p>
+</section>

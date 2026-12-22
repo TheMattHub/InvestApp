@@ -5,6 +5,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from investapp.catalog import load_catalog
 from investapp.config import get_settings
 from investapp.models import (
     ExperienceLevel,
@@ -54,6 +55,27 @@ _monitoring_board_service = MonitoringBoardService()
 _trading_platform_service = TradingPlatformService()
 
 
+def _watch_rows() -> tuple[list[dict[str, object]], int]:
+    """(watched assets that are not owned, with their latest stored price; number of holdings)."""
+    entries = _repository.get_watchlist()
+    owned = _repository.get_all_holding_metadata(DEFAULT_PROFILE_ID)
+    watched = [e for e in entries if e.entry_id not in owned]
+    quotes = _repository.get_latest_price_snapshots_as_dicts([e.symbol for e in watched])
+    catalog = {a.symbol.upper(): a for a in load_catalog()} if watched else {}
+    rows: list[dict[str, object]] = []
+    for e in watched:
+        quote, asset = quotes.get(e.symbol), catalog.get(e.symbol.upper())
+        same_currency = quote and e.price_currency == quote["price_currency"]
+        rows.append({
+            "entry": e, "quote": quote,
+            "isin": asset.isin if asset else None,
+            "asset_type": asset.asset_type if asset else "",
+            "since_pct": (quote["price"] / e.entry_price - 1) * 100
+            if same_currency and e.entry_price else None,
+        })
+    return rows, len(entries) - len(watched)
+
+
 def _build_ui_context(request: Request) -> dict[str, object]:
     settings = get_settings()
     app_settings = AppSettingsService(_repository)
@@ -70,7 +92,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
     alerts = _repository.list_alerts(limit=8, hours=168)  # last 7 days only
     deliveries = _repository.list_notification_deliveries(limit=8)
     jobs = _repository.list_job_runs(limit=4)
-    watchlist = _repository.get_watchlist()
+    watch_rows, owned_count = _watch_rows()
     scout_observations = _repository.list_scout_observations(limit=20)
 
     # Build monitoring board from the stored snapshot when available; fall back to live fetch.
@@ -94,8 +116,8 @@ def _build_ui_context(request: Request) -> dict[str, object]:
 
     setup_status = _notification_service.build_setup_status(profile)
 
-    # Live provider info fetched once per page load for the provider-stack panel.
-    discovery_summary = _discovery_service.get_summary(profile=profile)
+    # Stored prices only: the page must not wait for Yahoo. The 30-minute market check keeps them fresh.
+    discovery_summary = _discovery_service.get_summary(profile=profile, repo=_repository, live_tiers=set())
 
     latest_candidates = (
         latest_snapshot.recommendations if latest_snapshot is not None else []
@@ -124,7 +146,8 @@ def _build_ui_context(request: Request) -> dict[str, object]:
         "monitoring_board": monitoring_board,
         "setup_status": setup_status,
         "jobs": jobs,
-        "watchlist": watchlist,
+        "watch_rows": watch_rows,
+        "owned_count": owned_count,
         "scout_observations": scout_observations,
         "provider_name": settings.market_provider,
         "provider_status": discovery_summary.provider_status,
