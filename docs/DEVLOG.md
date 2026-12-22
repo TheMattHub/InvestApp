@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1077 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1088 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -298,3 +298,8 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   profile, names one fund for each, and "I bought it" opens the purchase dialog.
 - Ruling: only the three core parts count, not the satellite themes, because those overlap with shares.
 - Ruling: bond and cash ideas prefer the user's own currency. The ranking seldom holds bonds, so ideas also come from the active list.
+
+### 2026-12-22 (false alarm in the trading log)
+- `ledger.read()` read the log and SQLite's counter in two statements. An entry written between them looked like a
+  missing one, so a request was refused with "entries are missing". Both now come from one statement. Trading always
+  failed on the safe side.

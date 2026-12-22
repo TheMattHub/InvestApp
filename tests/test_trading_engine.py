@@ -413,6 +413,39 @@ def test_a_restored_backup_without_password_loses_automation(eng, tmp_path):
 
 # ── The log ───────────────────────────────────────────────────────────
 
+def test_an_entry_written_during_a_read_is_no_false_alarm(eng):
+    class Busy:
+        """A connection beside which another one adds an entry before and after each statement."""
+
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, *args):
+            self._write()
+            rows = self._conn.execute(*args)
+            self._write()
+            return rows
+
+        def _write(self):
+            with ledger.exclusive() as other:
+                ledger.append(other, "password", "user", {"first": False})
+
+    with get_connection() as conn:
+        before = len(ledger.read(conn))
+        assert len(ledger.read(Busy(conn))) == before + 1
+        assert len(ledger.read(conn)) == before + 2
+
+
+def test_an_empty_log_is_fine_until_an_entry_was_ever_written(eng):
+    with get_connection() as conn:
+        conn.execute("DROP TRIGGER trading_log_no_delete")
+        conn.execute("DELETE FROM trading_log")
+        with pytest.raises(ledger.LedgerBroken, match="missing"):
+            ledger.read(conn)
+        conn.execute("DELETE FROM sqlite_sequence WHERE name = 'trading_log'")
+        assert ledger.read(conn) == []
+
+
 def test_the_log_refuses_edits(eng):
     for sql in ("UPDATE trading_log SET kind = 'x'", "DELETE FROM trading_log"):
         with pytest.raises(sqlite3.IntegrityError), get_connection() as conn:

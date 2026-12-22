@@ -40,7 +40,14 @@ def _digest(prev: str, created_at: str, kind: str, actor: str, payload: str) -> 
 
 def read(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Every entry, oldest first, after checking the whole chain."""
-    rows = conn.execute("SELECT * FROM trading_log ORDER BY seq ASC").fetchall()
+    # The chain alone cannot show that the newest entries were cut off; SQLite's own counter can.
+    # One statement for both, so that an entry written meanwhile cannot look like a missing one.
+    rows = conn.execute(
+        "SELECT c.written, log.* FROM (SELECT (SELECT seq FROM sqlite_sequence WHERE name = 'trading_log') AS written) c "
+        "LEFT JOIN trading_log log ORDER BY log.seq ASC"
+    ).fetchall()
+    written = rows[0]["written"] or 0
+    rows = [row for row in rows if row["seq"] is not None]  # an empty log is one row without an entry
     prev = _START
     events = []
     for number, row in enumerate(rows, start=1):
@@ -50,9 +57,7 @@ def read(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         prev = row["hash"]
         events.append({"seq": number, "created_at": row["created_at"], "kind": row["kind"],
                        "actor": row["actor"], "data": json.loads(row["payload_json"])})
-    # The chain alone cannot show that the newest entries were cut off; SQLite's own counter can.
-    counter = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'trading_log'").fetchone()
-    if (counter["seq"] if counter else 0) != len(rows):
+    if written != len(rows):
         raise LedgerBroken("entries are missing from the trading log")
     return events
 
