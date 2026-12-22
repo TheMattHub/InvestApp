@@ -4,11 +4,13 @@ from fastapi.testclient import TestClient
 from test_assistant import ASSETS, _asset
 
 from investapp.app import create_app
+from investapp.models import TransactionInput
 from investapp.services.assistant import holdings_import as module
 from investapp.services.assistant import service as service_module
 from investapp.services.assistant.changes import InvalidChange
 from investapp.services.assistant.holdings_import import Answers, HoldingsImport
 from investapp.services.trading import controls as trading_controls
+from investapp.services.transactions import TransactionService
 from investapp.storage import AppRepository, init_db
 
 LISTED = [*ASSETS,
@@ -75,8 +77,71 @@ def test_trades_are_netted_newest_first_and_other_lines_are_named(repo) -> None:
             "Market buy,2024-01-01 10:00,,ENEL,Enel,5,6.0,EUR\n")
     reply = _read(repo, text)
     assert _rows(reply) == {"VWCE.DE": (15, 110, "EUR", "2024-01-15")}
-    assert reply.left_out == ["1 line of type “Dividend”"]
+    assert reply.left_out == ["1 line of type “Dividend”", "Enel, which you have sold completely"]
     assert "splits" in reply.text
+
+
+HEAD = "Type,Date,Ticker,Quantity,Price\n"
+FIRST = HEAD + "Buy,2024-01-15,VWCE,10,100\nBuy,2024-03-02,VWCE,10,120\n"
+
+
+def _apply(repo, text, **answers):
+    log = service_module.AssistantService(repo).log
+    return log.apply(_read(repo, text, **answers).change_set.set_id)
+
+
+def _recorded(symbol="VWCE.DE"):
+    return [(t.kind, t.traded_at, t.quantity, t.price) for t in TransactionService().list(symbol=symbol)[::-1]]
+
+
+def test_each_trade_is_recorded_and_a_longer_file_adds_only_what_is_new(repo) -> None:
+    reply = _read(repo, FIRST)
+    assert "1 holding with 2 trades" in reply.text
+    assert "2 trades, 15 Jan 2024 to 2 Mar 2024" in [x.after for x in reply.change_set.changes[0].lines]
+    _apply(repo, FIRST)
+    assert _recorded() == [("buy", "2024-01-15", 10, 100), ("buy", "2024-03-02", 10, 120)]
+    assert _read(repo, FIRST).text == "There is nothing new in this list."
+    longer = FIRST + "Buy,2024-03-02,VWCE,10,120\nSell,2024-05-01,VWCE,5,130\n"  # one more, equal to the last
+    assert _rows(_read(repo, longer))["VWCE.DE"][0] == 25
+    found = _apply(repo, longer)
+    assert len(_recorded()) == 4
+    service_module.AssistantService(repo).log.undo(found.set_id)
+    assert len(_recorded()) == 2
+
+
+def test_a_file_with_only_later_sales_continues_the_record(repo) -> None:
+    _apply(repo, FIRST)
+    sale = HEAD + "Sell,2024-05-01,VWCE,5,130\n"
+    assert _rows(_read(repo, sale))["VWCE.DE"][0] == 15
+    _apply(repo, HEAD + "Sell,2024-05-01,VWCE,20,130\n")
+    assert repo.get_asset_row("VWCE.DE")["holding"] is None and len(_recorded()) == 3
+    assert "more shares are sold" in _read(repo, HEAD + "Sell,2024-06-01,ENEL,5,6\n").left_out[0]
+
+
+def test_trades_and_a_holding_typed_before(repo) -> None:
+    _apply(repo, "20 VWCE at 111")
+    assert _keys(_read(repo, FIRST)) == ["held"]
+    assert _rows(_read(repo, FIRST, held="add"))["VWCE.DE"][0] == 40
+    assert _read(repo, FIRST, held="keep").change_set is None
+    _apply(repo, FIRST, held="replace")
+    assert _rows(_read(repo, "1 Enel at 6"))  # the record is still sound
+    assert [t[2:] for t in _recorded()] == [(10, 100), (10, 120)]
+
+
+def test_one_total_becomes_its_trades_but_typed_trades_stay(repo) -> None:
+    _apply(repo, "Ticker,Quantity,Average price,Purchase date\nVWCE,20,110,2024-01-15\n")
+    _apply(repo, FIRST)  # the same total, so no question
+    assert len(_recorded()) == 2
+    service = TransactionService()
+    service.apply(delete=[t.tx_id for t in service.list(symbol="VWCE.DE")], add=[
+        TransactionInput(symbol="VWCE.DE", kind="buy", quantity=10, price=p, traded_at=d, currency="EUR", note="mine")
+        for d, p in (("2024-01-15", 100), ("2024-03-02", 120))])
+    assert _read(repo, FIRST).text == "There is nothing new in this list."
+
+
+def test_trades_without_a_day_become_one_position(repo) -> None:
+    _apply(repo, "Type,Ticker,Quantity,Price\nBuy,VWCE,10,100\nBuy,VWCE,10,120\n")
+    assert _recorded() == [("buy", None, 20, 110)]
 
 
 def test_selling_more_than_was_bought_leaves_the_asset_out(repo) -> None:

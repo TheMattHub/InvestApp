@@ -92,6 +92,7 @@ class Trade(BaseModel):
     """What an asset change writes in the record of buys and sells."""
     add: list[TransactionInput] = Field(default_factory=list)
     correct: dict[int, TransactionInput] = Field(default_factory=dict)
+    delete: list[int] = Field(default_factory=list)  # entries that a broker's file replaces
     forget: bool = False  # delete all its entries, as if it had never been owned
 
 
@@ -387,7 +388,8 @@ class ChangeLog:
         return service.apply(
             add=[entry for t in trades.values() for entry in t.add],
             correct={tx_id: entry for t in trades.values() for tx_id, entry in t.correct.items()},
-            delete=[entry.tx_id for symbol in forget for entry in service.list(symbol=symbol)],
+            delete=[*(tx_id for t in trades.values() for tx_id in t.delete),
+                    *(entry.tx_id for symbol in forget for entry in service.list(symbol=symbol))],
             unlist=forget)
 
     def _undo_trades(self, service: TransactionService, found: ChangeSet) -> TransactionChange | None:

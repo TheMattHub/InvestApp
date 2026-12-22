@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1087 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1092 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -69,6 +69,7 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - "Pause trading" works in words, with or without an AI. Starting again stays on the Automatic trading page.
 - The automation level replaces "Ask first / Do it at once". Levels 1 and 2 ask before each change to the records, 3 to 5 make it at once with Undo. Someone who had "Do it at once" is told once and chooses; the level is never raised for them.
 - Checked with a scripted AI and a fake market only.
+- A broker's file of trades is recorded trade by trade (day, shares, price), so returns follow what happened. A longer or later file adds only what is new. A single total recorded before is replaced when it says the same, otherwise the person chooses. Known gaps: fees and dividends in the file are not read yet, and assets already sold completely are left out and named.
 
 ### 2026-12-22 (one product)
 

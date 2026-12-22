@@ -129,6 +129,8 @@ class _Position:
     currency: str = ""
     bought: str | None = None
     problem: str = ""
+    oversold: bool = False  # more sold than bought in this file, which may continue an earlier one
+    trades: list[tuple[str, float, float]] | None = None  # (day, shares, price) when the file has them all
 
 
 class _Asks(Exception):
@@ -378,8 +380,9 @@ class _Dates:
 # --- From lines to positions -----------------------------------------------------------------
 
 def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Counter]:
-    """One position per asset. Buys average the price, sells lower the number of shares. Lines of
-    any other type (dividends, fees) are counted, not used."""
+    """One position per asset. Buys average the price, sells lower the number of shares; the trades
+    themselves are kept too when each has its day and price. Lines of any other type (dividends,
+    fees) are counted, not used."""
     questions: list[Question] = []
     try:
         numbers = _Numbers((t for r in rows for t in (r.quantity, r.price, r.cost) if t), answers.decimal)
@@ -416,12 +419,17 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         lines.sort(key=lambda x: x[0])
 
     found: dict[str, _Position] = {}
+    incomplete: set[str] = set()
     for day, quantity, row in lines:
         p = found.setdefault(row.key, _Position(row=row))
         price, cost = numbers.read(row.price), numbers.read(row.cost)
         if price is None and cost is not None:
             price = cost / quantity
         price = round(abs(price), 6) if price else None
+        if day and price and row.side:
+            p.trades = [*(p.trades or []), (day, quantity, price)]
+        else:
+            incomplete.add(row.key)
         currency = _currency(row)
         if p.currency and currency and currency != p.currency:
             p.problem = "it is listed in two currencies"
@@ -429,7 +437,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         if quantity < 0:
             p.quantity = round(p.quantity + quantity, 8)
             if p.quantity < 0:
-                p.problem = p.problem or "more shares are sold than bought in this list"
+                p.oversold = True
             continue
         if p.quantity <= 0:
             p.price, p.bought = price, day
@@ -438,6 +446,8 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         else:
             p.price = round((p.quantity * p.price + quantity * price) / (p.quantity + quantity), 6)
         p.quantity = round(p.quantity + quantity, 8)
+    for key in incomplete:
+        found[key].trades = None
     return list(found.values()), other
 
 
@@ -490,8 +500,12 @@ class HoldingsImport:
         for p in positions:
             if p.problem:
                 left_out.append(f"{p.row.label}, because {p.problem}")
-            elif p.quantity > 0:
+            elif p.quantity > 0 and not p.oversold or self._continues(p):
                 open_.append(p)
+            elif p.oversold:
+                left_out.append(f"{p.row.label}, because more shares are sold than bought in this list")
+            else:
+                left_out.append(f"{p.row.label}, which you have sold completely")
         matched, questions = self._match(open_, answers, left_out)
         changes, clash = self._changes(matched, answers, left_out)
         if clash and answers.held is None:
@@ -502,16 +516,29 @@ class HoldingsImport:
             return ImportReply(questions=questions)
         reply = self._service.offer(
             "Import holdings", changes, "import",
-            unchanged="There is nothing new in this list." if open_ else "Everything in this list was sold again.")
+            unchanged="There is nothing new in this list." if open_ else "Nothing in this list is still owned.")
         said = reply.text
         if changes:
             count = len(changes)
-            said = f"I read {count} holding{'s' if count != 1 else ''}. Please check the names and numbers."
+            trades = sum(len(c.trade.add) for c in changes)
+            said = f"I read {count} holding{'s' if count != 1 else ''}{f' with {trades} trades' if trades > count else ''}. " \
+                   "Please check the names and numbers."
             if any(r.side for r in rows):
                 said += " Share splits are not taken into account."
-            if any(c.after["entry_price"] is None for c in changes):
+            if any(c.after["holding"] and c.after["entry_price"] is None for c in changes):
                 said += " Without a purchase price, a holding's return can't be shown."
         return ImportReply(text=said, change_set=reply.change_set, left_out=left_out)
+
+    def _continues(self, p: _Position) -> bool:
+        """Whether these sales can belong to something that is owned here already."""
+        if not p.trades:
+            return False
+        mine = [a for a in self._service.followed() if (row := self._repo.get_asset_row(a.symbol)) and row["holding"]]
+        by_isin: dict[str, dict[str, AssetCandidate]] = {}
+        for a in mine:
+            if a.isin:
+                by_isin.setdefault(a.isin.upper(), {})[a.symbol] = a
+        return _candidates(p, mine, by_isin, {a.symbol for a in mine})[0] is not None
 
     def _match(self, positions: list[_Position], answers: Answers,
                left_out: list[str]) -> tuple[list[tuple[_Position, AssetCandidate]], list[Question]]:
@@ -566,7 +593,20 @@ class HoldingsImport:
             before = self._repo.get_asset_row(asset.symbol)
             listed = (p.quantity, p.price, p.currency or None, p.bought or None)
             held = before and before["holding"]
-            if held:
+            fresh, others = holding_changes.new_trades(asset.symbol, p.trades) if p.trades else ([], [])
+            if p.trades and not fresh:
+                continue
+            if p.trades and held and others and answers.held != "add":
+                if holding_changes.is_recorded(before, *listed):
+                    if len(others) > 1:
+                        continue  # typed trade by trade already, perhaps with fees and notes
+                else:
+                    clash.append(asset.symbol)
+                    if answers.held != "replace":
+                        continue
+            elif p.trades:
+                others = []  # nothing to replace: the file starts the record or continues it
+            elif held:
                 if holding_changes.is_recorded(before, *listed):
                     continue
                 clash.append(asset.symbol)
@@ -577,6 +617,7 @@ class HoldingsImport:
                     continue
             try:
                 changes.append(
+                    holding_changes.record(asset, before, fresh, p.currency or None, others) if p.trades else
                     holding_changes.correct(asset, before, *listed)
                     if held and answers.held == "replace" else
                     holding_changes.buy(asset, before, *listed, source="import"))

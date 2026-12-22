@@ -3,7 +3,9 @@
 Each function returns the change with the row that will follow from it, worked out by replaying the
 record with the new entry, so that a contradiction is explained before anything is saved.
 """
+import hashlib
 import math
+from collections import Counter
 from datetime import date
 from typing import Any
 
@@ -23,6 +25,7 @@ from investapp.services.assistant.changes import (
 from investapp.services.transactions import TransactionError, TransactionService, position
 
 _NEW_ID = 2**62  # sorts after every stored entry
+_SHOWN = 3  # trades listed one by one under a change
 
 
 def _entries(symbol: str) -> list[Transaction]:
@@ -56,7 +59,11 @@ def _change(asset: AssetCandidate, before: dict | None, entries: list[Transactio
              "price_currency": p.currency, "holding": holding}
     change = asset_change(asset.symbol, asset.name, before, after, trade)
     if before and before["holding"]:  # the total alone would not show the price and date recorded
-        change.lines += [Line(label="Recorded as", after=_entry_text(t)) for t in trade.add]
+        shown = trade.add if len(trade.add) <= _SHOWN else []
+        change.lines += [Line(label="Recorded as", after=_entry_text(t)) for t in shown]
+    if len(trade.add) > (_SHOWN if before and before["holding"] else 1):
+        days = sorted(t.traded_at for t in trade.add if t.traded_at)
+        change.lines.append(Line(label="Recorded as", after=f"{len(trade.add)} trades, {day_text(days[0])} to {day_text(days[-1])}"))
     return change
 
 
@@ -96,6 +103,36 @@ def buy(asset: AssetCandidate, before: dict | None, quantity: float, price: floa
         source=source, name=asset.name, asset_id=asset.asset_id, asset_type=asset.asset_type,
         regions=asset.regions, sectors=asset.sectors, themes=asset.themes)
     return _change(asset, before, [*entries, _as_stored(new, _NEW_ID)], Trade(add=[new]))
+
+
+def new_trades(symbol: str, trades: list[tuple[str, float, float]]) -> tuple[list[tuple[str, tuple]], list[int]]:
+    """(the trades of a broker's file that are not recorded yet, each with its reference; the ids of the
+    buys and sells recorded some other way, which may be the same ones). A trade is (day, shares, price
+    per share), with shares below zero for a sale."""
+    seen: Counter = Counter()
+    entries = _entries(symbol)
+    known = {t.import_ref for t in entries if t.import_ref}
+    fresh = []
+    for trade in trades:
+        seen[trade] += 1  # two equal trades on one day are two trades
+        ref = "file:" + hashlib.sha256(repr((symbol, trade, seen[trade])).encode()).hexdigest()[:32]
+        if ref not in known:
+            fresh.append((ref, trade))
+    return fresh, [t.tx_id for t in entries if not (t.import_ref or "").startswith("file:")]
+
+
+def record(asset: AssetCandidate, before: dict | None, trades: list[tuple[str, tuple]], currency: str | None = None,
+           instead_of: list[int] | None = None) -> Change:
+    """Take in the trades of a broker's file one by one, in the place of the entries `instead_of`."""
+    new = [_entry(
+        symbol=asset.symbol, kind="buy" if shares > 0 else "sell", quantity=abs(shares), price=price, traded_at=day,
+        currency=currency or (before or {}).get("price_currency") or asset.price_currency, source="import",
+        import_ref=ref, name=asset.name, asset_id=asset.asset_id, asset_type=asset.asset_type,
+        regions=asset.regions, sectors=asset.sectors, themes=asset.themes)
+        for ref, (day, shares, price) in trades]
+    kept = [t for t in _entries(asset.symbol) if t.tx_id not in (instead_of or [])]
+    return _change(asset, before, [*kept, *(_as_stored(t, _NEW_ID + i) for i, t in enumerate(new))],
+                   Trade(add=new, delete=instead_of or []))
 
 
 def sell(asset: AssetCandidate, before: dict, quantity: float, price: float | None = None,
