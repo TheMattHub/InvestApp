@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from investapp.app import create_app
 from investapp.config import get_settings
+from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.platforms import is_us_etf, not_sold_in
 from investapp.services.profile import ProfileService
 from investapp.services.runtime import MonitoringWorkflow
@@ -61,6 +62,8 @@ def test_ranking_leaves_them_out_for_an_eu_resident_only(client) -> None:
 def test_a_watched_one_stays_and_is_marked(client) -> None:
     ranked = _rank("Italy", watch="QQQ.US")
     assert list(ranked)[-1] == "QQQ.US"  # a perfect match, but never a top pick
+    board = MonitoringBoardService().build_board_from_snapshot(AppRepository().get_latest_snapshot())
+    assert board.overall[-1].recommendation.candidate.symbol == "QQQ.US"
     rec = ranked["QQQ.US"]
     assert rec.platform_availability.status == "restricted"
     assert rec.candidate.sectors == ["technology"]  # not the generic "diversified"
