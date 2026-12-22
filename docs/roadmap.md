@@ -8,14 +8,14 @@ Last reviewed: 22 December 2026 (code at 2d51272, sources online). See [Source r
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built; Phase C scorecard in review |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built; Phase C scorecard built |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
 
 ## Next, in order
 
-1. **Scorecard** (Phase C, part 1). Built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1), waiting to be merged. Tier 3 depends on its results.
+1. **Scorecard** (Phase C, part 1). Done ([pull request 1](https://github.com/TheMattHub/InvestApp/pull/1)). Tier 3 depends on its results.
 2. **Use from the phone alone** (U3). Home-screen install and login checks can start now; hosting waits for the owner's choice. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused.
 3. **Upkeep.** Small items from the source review:
    - Run the weekly AI batch once against the real API and check how many replies are cut off or unreadable. The DEVLOG lists it as untried, and persona replies are limited to 600 tokens, which also has to cover the model's thinking.
@@ -56,7 +56,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 ### Phase C — Scorecard and deep dive · [plan](superpowers/plans/2026-12-22-ai-tier-phase-c-scorecard-deep-dive.md) · in progress
 
-- **6. Scorecard (built, in review):** AI views graded nightly at their horizon against regional benchmarks; hit rate and excess return per source on the System page. Follow-ups, such as early results at 21 and 63 trading days, are in the plan.
+- **6. Scorecard (done):** AI views graded nightly at their horizon against regional benchmarks; hit rate and excess return per source on the System page. Follow-ups, such as early results at 21 and 63 trading days, are in the plan.
 - **5. Deep dive:** on demand, with a cost confirmation. The October design used TradingAgents as a pinned Python extra. The working choice is now a small bull, bear and judge debate inside InvestApp; the alternatives are in the plan.
 
 ### Later in tier 2
