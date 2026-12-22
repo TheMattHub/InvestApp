@@ -92,7 +92,7 @@ One SQLite database (WAL mode), created on first run. Main groups of tables:
 
 - profile, watchlist and holdings (with purchase-date exchange rates)
 - asset catalog with full-text search, index memberships and cost tiers
-- price snapshots and history, FX rates, fundamentals snapshots
+- price snapshots and history, FX rates, fundamentals snapshots, company lists of held ETFs
 - recommendation runs, alert events and notification deliveries
 - AI usage, decision log, batches, cap changes and portfolio assessments (append-only where they record decisions)
 

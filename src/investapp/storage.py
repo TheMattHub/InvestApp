@@ -10,6 +10,7 @@ from investapp.models import (
     AiUsage,
     AssetCandidate,
     AssetPriceSnapshot,
+    EtfHoldings,
     FundamentalsSnapshot,
     HoldingMetadata,
     JobRunRecord,
@@ -344,6 +345,15 @@ _SCHEMA_STATEMENTS: list[str] = [
         estimate_usd REAL NOT NULL,
         cost_usd REAL NOT NULL DEFAULT 0,
         completed_at TEXT
+    )""",
+    # Full share lists of held ETFs (services/etf_holdings.py); a failed refresh only sets error.
+    """CREATE TABLE IF NOT EXISTS etf_holdings (
+        isin TEXT PRIMARY KEY,
+        issuer TEXT NOT NULL,
+        as_of TEXT,
+        fetched_at TEXT,
+        error TEXT,
+        lines_json TEXT NOT NULL DEFAULT '[]'
     )""",
     # One row per portfolio assessment run that got a reply (status done | unparseable).
     """CREATE TABLE IF NOT EXISTS portfolio_assessments (
@@ -2521,6 +2531,36 @@ class AppRepository:
                 (snapshot.symbol, snapshot.model_dump_json(), snapshot.content_hash, snapshot.fetched_at),
             )
         return row is None or row["content_hash"] != snapshot.content_hash
+
+    def save_etf_holdings(self, holdings: EtfHoldings) -> None:
+        lines = json.dumps([line.model_dump(exclude_none=True) for line in holdings.lines])
+        with get_connection() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO etf_holdings (isin, issuer, as_of, fetched_at, error, "
+                "lines_json) VALUES (?, ?, ?, ?, NULL, ?)",
+                (holdings.isin, holdings.issuer, holdings.as_of, holdings.fetched_at, lines),
+            )
+
+    def save_etf_holdings_error(self, isin: str, issuer: str, error: str) -> None:
+        """Record a failed refresh; a list stored earlier stays."""
+        with get_connection() as conn:
+            conn.execute(
+                "INSERT INTO etf_holdings (isin, issuer, error) VALUES (?, ?, ?) "
+                "ON CONFLICT(isin) DO UPDATE SET error = excluded.error",
+                (isin, issuer, error),
+            )
+
+    def get_etf_holdings(self, isins: list[str]) -> dict[str, EtfHoldings]:
+        """Stored lists by ISIN. For a portfolio's funds: one SQL variable per ISIN."""
+        if not isins:
+            return {}
+        with get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM etf_holdings WHERE isin IN ({','.join('?' * len(isins))})", isins
+            ).fetchall()
+        return {r["isin"]: EtfHoldings(
+            isin=r["isin"], issuer=r["issuer"], as_of=r["as_of"], fetched_at=r["fetched_at"],
+            error=r["error"], lines=json.loads(r["lines_json"])) for r in rows}
 
     def has_fundamentals(self) -> bool:
         with get_connection() as conn:

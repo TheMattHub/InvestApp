@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 642 tests.
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 660 tests.
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -157,3 +157,11 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.
 - Not tried with a real AI provider; tests use a fake one.
 - Fixed: the card buttons "Watch", "+ Portfolio" and "Load prices" did nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cut the handler off. Arguments are now escaped (`tojson|forceescape`, `_esc(JSON.stringify(v))`).
+
+### 2026-12-22 (companies inside ETFs)
+- Built `services/etf_holdings.py` (full share lists from iShares, Vanguard and Invesco), `services/company_exposure.py` (true company weights and ETF overlap), a weekly job for held ETFs, `GET /api/portfolio/look-through` and a Portfolio card. New table `etf_holdings`.
+- Not run against the live sites: the build environment blocks them. Tests use answers recorded on 2026-11-02 by the source project, ucits-etf-issuer-holdings (MIT).
+- Ruling: Xtrackers, Amundi and SPDR are left out for now. Amundi can publish a swap fund's collateral instead of its index, and only one of these issuers' funds that is not swap-based has an ISIN in the catalogue.
+- Known limit: 35 of the 75 UCITS ETFs in the catalogue can be read today. Six got their ISIN on 2026-12-22, each confirmed on BlackRock's or justETF's page for the fund and by looking the ISIN up on Yahoo. The wrong ISINs of `IMEU.L` and `EXW1.DE` were corrected too, and `DGTL.L` was renamed to its real name, Digitalisation. Six invalid ISINs in `etfs_us.csv` (SCHD, VYM, QUAL, MTUM, USMV, XLF) were replaced and confirmed on Yahoo; a test now checks every check digit.
+- Open (E-1): names in `etfs_ucits.csv` that belong to another fund than the ticker, going by Yahoo's name for it: `IUSE.L`, `IUMF.L`, `IPRP.L`, `SXR1.DE`, `SXRR.DE`, `SXRP.DE`, `SXRT.DE`, `SXR2.DE`, `ESGL.L`, `VDNR.L`, `EPRA.L`, `EUNH.DE`, `IBGS.L`, `GOVI.L`, `CHIP.L`, `LCJG.L`, `AIAI.L`, `JREU.L`. Their prices are those of the other fund. Yahoo has no data for `WAT.DE`, `IUSI.L`, `IUSQ.L`, `IUSM.L`, `EIMD.L`, `SUNL.L`, `IEAG.L`, `EMD.L`, `SX5E.L`, `AGGH.L`, `LCWD.L`, `LYFAS.PA`, `VHYD.AS`, `CS51.DE`, `SADV.L` and `UEQT.DE`. No ISIN was added to any of them. The stored ISINs of `XDWD.L`, `XEMC.DE` and `VAGS.L` look like another fund's or share class's.
+- The AI look-through analyst still uses Yahoo's top 10.

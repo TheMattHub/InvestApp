@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**642 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**660 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -25,6 +25,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
+- `services/etf_holdings.py` — `EtfHoldingsService.refresh({isin: name}, max_age)`: full share lists of held ETFs from iShares, Vanguard and Invesco (undocumented website files; a failure keeps the old list and stores the reason). `services/company_exposure.py` — `CompanyExposureService.build()`: each company's weight through ETFs plus direct shares, and ETF overlap (complete lists only); Yahoo's top 10 stands in for a missing list. Lines join on ISIN, cleaned name, or ticker + first word + US/non-US listing
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
 - `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
@@ -70,6 +71,7 @@ TIERS (cost partition)
 - `bulk_set_catalog_tier({symbol: tier})`, `reset_catalog_all_tiers()`
 - FX: `upsert_fx_rates({pair: rate})`, `get_fx_rates(pairs) → {pair: (rate, fetched_at)}`
 - Fundamentals: `upsert_fundamentals(snapshot)`, `get_fundamentals(symbols)`, `get_fundamentals_by_sector(sector)`, `get_stale_fundamentals_symbols(symbols, max_age_days)`
+- ETF lists: `save_etf_holdings(EtfHoldings)`, `save_etf_holdings_error(isin, issuer, error)`, `get_etf_holdings(isins)`
 - AI decisions: `insert_ai_decision(row)`, `latest_decisions(symbols, source)`, `list_ai_decision_outcomes(unsettled_only)`, `settle_ai_decision(id, excess, note) → bool` (False when already settled; the only update on the log)
 - Deep dives: `insert_deep_dive(...)`, `latest_deep_dive(symbol, status=None)`, `list_decision_ratings(symbol, source)` (newest first)
 - AI usage: `insert_ai_usage(row)`, `sum_ai_cost(since_iso, tier=None)`, `ai_cost_by_job_type(since_iso)`
@@ -92,6 +94,7 @@ TIERS (cost partition)
 | `refresh_warm_tier` | daily 04:00 |
 | `refresh_cold_tier` | Sunday 03:00 |
 | `refresh_fundamentals` | Sunday 07:30 |
+| `refresh_etf_holdings` | Sunday 07:50 (held ETFs only; off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`) |
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
 | `settle_ai_views` | daily 01:30, and at start-up |
@@ -195,6 +198,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: segment_analysis|assessment|weekly_ai_analysis|null, done, total, report, result, detail}` (running job, else the last outcome of any kind); `/segments/estimate` returns `{configured: false, detail}` when AI is not set up
 - `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
 - `POST /api/ai/deep-dive/estimate|run` ({symbol, thorough}; run 409 when busy), `GET /api/ai/deep-dive/{symbol}/latest` → `{deep_dive}`, `GET /api/ai/deep-dive/suggestions`; in `/jobs/current` the kind is `deep_dive` and `subject` is the symbol
+- `GET /api/portfolio/look-through` → `{companies (top 20), company_count, seen_pct, funds:[{symbol, portfolio_pct, listed_pct, companies, source: issuer|top_holdings|null, as_of, note}], overlaps:[{a, b, overlap_pct}], can_refresh}` (percentages only); `POST .../refresh` downloads lists older than a day (409 when running)
 - `GET /api/ai/caps` → `{current, outer, pending, history}`; `POST /api/ai/caps/{id}/approve|reject` (404/409); `PUT /api/ai/caps/outer` ({key: fraction in (0,1]}, 422); `current` also holds label overrides `region:<label>` / `sector:<label>` (catalog tags, same bounds as the dimension; proposed only by the assessment); `DELETE /api/ai/caps/override/{key}` writes a removal sentinel (0), 404 when none
 - `GET /api/config` masks secrets (API keys, passwords, tokens) as `"__set__"`; saving `"__set__"` keeps the stored value
 - `GET /api/prices/{symbol}?horizon=` → `{symbol, currency, horizon, points:[{date,price}], first_price, last_price, change_percent}`. Horizons: `1d`/`5d` (intraday hourly, ISO UTC, never stored — calls `YahooQuoteProvider.fetch_intraday_prices()`), `1m`/`3m`/`6m`/`1a`/`3a`/`5a`/`ytd`/`max` (daily from `asset_price_snapshots`; lazy backfill via `fetch_historical_prices()`; per-symbol+horizon cooldown 1 h; `max` from `2000-01-01`). Legacy aliases `1y`/`5y`.

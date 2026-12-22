@@ -838,6 +838,25 @@ class FundProfile(BaseModel):
     asset_mix: dict[str, float] = Field(default_factory=dict)
 
 
+class EtfLine(BaseModel):
+    """One share position of an ETF; weight is a percentage of the fund."""
+
+    name: str
+    weight: float
+    isin: str | None = None
+    ticker: str | None = None
+    country: str | None = None  # as the issuer writes it
+
+
+class EtfHoldings(BaseModel):
+    isin: str
+    issuer: str
+    as_of: str | None = None
+    fetched_at: str | None = None  # None: never downloaded successfully
+    error: str | None = None  # why the last attempt failed
+    lines: list[EtfLine] = Field(default_factory=list)
+
+
 class FundamentalsSnapshot(BaseModel):
     symbol: str
     fetched_at: str
