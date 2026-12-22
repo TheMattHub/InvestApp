@@ -114,8 +114,10 @@ class CompanyExposureService:
                 continue
             asset = _catalog_by_symbol().get(h.symbol.upper())
             isin = clean_isin(asset.isin if asset else None) or clean_isin(h.symbol)
+            # A fund is recognised by its name, and one saved earlier may be out of date.
+            name = asset.name if asset and h.asset_type in _FUND_TYPES else h.name
             p = merged.setdefault(isin or h.symbol.upper(), {
-                "symbol": h.symbol, "name": h.name, "type": h.asset_type, "isin": isin,
+                "symbol": h.symbol, "name": name, "type": h.asset_type, "isin": isin,
                 "value": 0.0})
             p["value"] += value
         total = sum(p["value"] for p in merged.values())
