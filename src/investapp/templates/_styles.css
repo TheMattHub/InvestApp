@@ -135,6 +135,38 @@ h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 4px; }
 .notice { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-radius: var(--radius); background: var(--amber-dim); color: var(--amber); font-size: 0.87rem; margin-bottom: 16px; }
 .notice.is-ok { background: var(--green-dim); color: var(--green); }
 
+/* ── Trading ── */
+.trade-levels { display: grid; gap: 2px; }
+.trade-level { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; margin: 0 -12px; border-radius: 8px; cursor: pointer; }
+.trade-level:hover { background: var(--surface2); }
+.trade-level:has(input:checked) { background: var(--accent-dim); }
+.trade-level input { margin-top: 3px; }
+.trade-level strong { display: block; font-size: 0.92rem; font-weight: 600; }
+.trade-level small { font-size: 0.84rem; color: var(--muted); }
+.trade-ask { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; padding: 14px 0; border-top: 1px solid var(--border); }
+.trade-ask:first-child { border-top: 0; padding-top: 0; }
+.trade-ask > div:first-child { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.trade-log { max-height: 340px; overflow-y: auto; }
+/* Practice: pretend money. Dashed brass outlines, so that no figure here passes for a real one. */
+#page-practice .kpi-value :is(.up, .down) { font: inherit; }
+#page-practice .card, #page-practice .kpi-grid { border: 1px dashed var(--brass); box-shadow: none; }
+.practice-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 10px 14px; margin-bottom: 20px; border-radius: var(--radius); background: var(--amber-dim); color: var(--amber); font-size: 0.9rem; position: sticky; top: 10px; z-index: 20; }
+#practice-ai-body > p + .mini-row { border-top: 0; margin-top: 4px; }
+.practice-chart { height: 260px; margin-bottom: 16px; }
+.practice-table { width: 100%; font-size: 0.9rem; }
+.practice-table th { font-weight: 500; font-size: 0.82rem; color: var(--muted); text-align: right; padding: 6px 0 6px 18px; white-space: nowrap; }
+.practice-table td { text-align: right; padding: 9px 0 9px 18px; border-top: 1px solid var(--border); white-space: nowrap; }
+.practice-table th:first-child, .practice-table td:first-child { text-align: left; padding-left: 0; }
+.practice-table .link-btn { display: inline-flex; align-items: center; gap: 9px; color: var(--text); font-size: inherit; text-align: left; }
+.practice-table i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.practice-table tr.active .link-btn { font-weight: 600; }
+.practice-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 14px; scroll-margin-top: 70px; }
+.practice-head h2 { margin-bottom: 0; overflow-wrap: anywhere; scroll-margin-top: 80px; } .practice-head > div:first-child { flex: 1 1 260px; min-width: 0; } .practice-head select { width: auto; }
+.practice-choice { display: flex; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--border); background: none; text-align: left; font-size: 0.88rem; cursor: pointer; }
+.practice-choice:hover { background: var(--surface2); } .practice-choice span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .practice-choice strong { flex: none; font-weight: 600; }
+.practice-check { margin-top: 16px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface2); }
+.practice-check p .ic { width: 15px; height: 15px; vertical-align: -2px; color: var(--amber); }
+
 /* ── Key figures: one ruled strip, not four boxes ── */
 .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); margin-bottom: 20px; }
 .kpi-grid:empty { display: none; }
@@ -539,6 +571,7 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--border); vertical-alig
   .seg-row { grid-template-columns: minmax(0, 1fr); } .seg-size { text-align: left; max-width: none; order: 1; } .seg-row > p { order: 2; }
   .icon-on-phone { flex: none; width: 40px; padding: 0; font-size: 0; gap: 0; }
   .hero-chart { height: 170px; }
+  .practice-table :is(th, td):nth-child(2) { display: none; } .practice-table :is(th, td) { padding-left: 10px; font-size: 0.82rem; } .practice-table td:first-child { white-space: normal; }
   .hero-facts { gap: 10px 24px; }
 
   .arow-main, .arow-legend { grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }

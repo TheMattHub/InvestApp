@@ -39,6 +39,7 @@ def backup_dir() -> Path:
 def _strip_secrets(connection: sqlite3.Connection, secret_values: list[str]) -> None:
     marks = ",".join("?" * len(SECRET_KEYS))
     connection.execute(f"DELETE FROM app_settings WHERE key IN ({marks})", sorted(SECRET_KEYS))
+    connection.execute("DELETE FROM trading_secret")
     for table, column in _TEXT_COLUMNS:
         for value in secret_values:
             connection.execute(
