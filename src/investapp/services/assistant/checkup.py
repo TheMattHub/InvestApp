@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from investapp.catalog import load_catalog
 from investapp.models import EnrichedHolding, InvestmentHorizon, RiskTolerance
-from investapp.services import caps
+from investapp.services import caps, share_splits
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.profile import ProfileService
@@ -44,7 +44,15 @@ def check(repo: AppRepository) -> list[Finding]:
                         detail="Suggestions and the ranking need it. It takes about two minutes.",
                         send="set up my profile", action="Set it up")]
     holdings = PortfolioService().get_portfolio_summary(DEFAULT_PROFILE_ID, repo).holdings
-    return [*_records(holdings), *_limits(repo, holdings), *_profile(stored[0], holdings, repo)]
+    return [*_splits(repo), *_records(holdings), *_limits(repo, holdings), *_profile(stored[0], holdings, repo)]
+
+
+def _splits(repo: AppRepository) -> list[Finding]:
+    symbols = [p.symbol for p in share_splits.pending(repo)]
+    return [Finding(
+        key=f"split:{','.join(sorted(symbols))}", title=f"{_names(symbols)} had a share split",
+        detail="Compare the number of shares with your broker's, so that the value here is right.",
+        page="portfolio", tab="holdings", action="Check the shares")] if symbols else []
 
 
 def _records(holdings: list[EnrichedHolding]) -> list[Finding]:

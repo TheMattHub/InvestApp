@@ -573,12 +573,14 @@ class WatchlistAddRequest(BaseModel):
 
 
 class TransactionInput(BaseModel):
-    """One buy, sell, dividend or fee. An opening buy may lack its date or price."""
+    """One buy, sell, dividend, fee or share split. An opening buy may lack its date or price."""
 
     symbol: str = Field(min_length=1)
-    kind: Literal["buy", "sell", "dividend", "fee"]
+    kind: Literal["buy", "sell", "dividend", "fee", "split"]
     traded_at: str | None = None  # ISO date, or timestamp (kept in UTC)
-    quantity: float = Field(default=0.0, ge=0, allow_inf_nan=False)  # buy and sell; may be fractional
+    # Buy and sell: units, may be fractional. Split: new units for each old one; 1 when the recorded
+    # numbers already counted it.
+    quantity: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     price: float | None = Field(default=None, ge=0, allow_inf_nan=False)  # per unit
     fee: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)  # dividend and fee: cash
@@ -629,6 +631,10 @@ class TransactionInput(BaseModel):
         if self.kind in ("buy", "sell"):
             if self.quantity <= 0:
                 raise ValueError("Enter how many units.")
+        elif self.kind == "split":
+            if self.quantity <= 0 or not self.traded_at:
+                raise ValueError("Enter the day of the split and the new shares for each old one.")
+            self.price, self.fee, self.amount = None, 0.0, None
         elif self.amount is None:
             raise ValueError("Enter the amount.")
         return self
@@ -642,6 +648,20 @@ class Transaction(TransactionInput):
     fx_rate: float | None = None
     fx_date: str | None = None
     fx_pair: str | None = None
+
+
+class SplitChoice(BaseModel):
+    """One answer to "how many shares does your broker show now?"."""
+
+    count: int  # how many of the splits, latest first, the recorded numbers still lack
+    quantity: float  # units owned today with that answer
+
+
+class PendingSplit(BaseModel):
+    symbol: str
+    name: str
+    splits: list[str]  # such as "10 for 1 on 2024-06-10", oldest first
+    choices: list[SplitChoice]
 
 
 class TransactionChange(BaseModel):

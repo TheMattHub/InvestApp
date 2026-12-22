@@ -346,6 +346,35 @@ class YahooQuoteProvider:
 
         return snapshots
 
+    def fetch_splits(self, symbol: str, start_date: str) -> dict[str, tuple[float, float]] | None:
+        """{day: (new units, old units)} since ``start_date``; None when Yahoo gave no answer."""
+        from datetime import UTC, date, datetime, time
+        from zoneinfo import ZoneInfo
+
+        start = datetime.combine(date.fromisoformat(start_date), time.min, tzinfo=UTC)
+        try:
+            with httpx.Client(timeout=15.0, follow_redirects=True) as client:
+                response = client.get(
+                    f"{self.base_url}{_to_yahoo_symbol(symbol)}",
+                    params={"interval": "1mo", "period1": int(start.timestamp()),
+                            "period2": int(datetime.now(UTC).timestamp()), "events": "splits"},
+                    headers={"User-Agent": "Mozilla/5.0"},
+                )
+                response.raise_for_status()
+                result = response.json()["chart"]["result"][0]
+            tz = ZoneInfo(str(result["meta"].get("exchangeTimezoneName") or "UTC"))
+            found = ((result.get("events") or {}).get("splits") or {}).values()
+            return {
+                datetime.fromtimestamp(s["date"], tz=tz).date().isoformat():
+                    (float(s["numerator"]), float(s["denominator"]))
+                for s in found if s["numerator"] > 0 and s["denominator"] > 0
+            }
+        except Exception as exc:
+            if (isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in yahoo_health.REFUSAL_STATUS):
+                yahoo_health.report(yahoo_health.PRICES, exc.response.status_code)
+            return None
+
     def fetch_intraday_prices(self, symbol: str, range_key: str) -> list[dict]:
         """Fetch hourly bars for the last 1d or 5d from Yahoo's chart API.
 

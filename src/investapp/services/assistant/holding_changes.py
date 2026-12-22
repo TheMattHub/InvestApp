@@ -30,7 +30,7 @@ _SHOWN = 3  # trades listed one by one under a change
 
 
 def _entries(symbol: str) -> list[Transaction]:
-    return [t for t in TransactionService().list(symbol=symbol) if t.kind in ("buy", "sell")]
+    return [t for t in TransactionService().list(symbol=symbol) if t.kind in ("buy", "sell", "split")]
 
 
 def _entry(**values: Any) -> TransactionInput:
@@ -115,7 +115,7 @@ def new_trades(symbol: str, trades: list[tuple[str, float, float]]) -> tuple[lis
     same broker can round the price or include the fee, and a trade may have been typed by hand, so
     day, side and shares decide, with a price that is close. Each entry stands for one trade only."""
     seen: Counter = Counter()
-    left = _entries(symbol)
+    left = [t for t in _entries(symbol) if t.kind != "split"]
     unknown = []
     for trade in trades:
         seen[trade] += 1  # two equal trades on one day are two trades
@@ -178,7 +178,7 @@ def correct(asset: AssetCandidate, before: dict, quantity: float | None = None, 
     entries = _entries(asset.symbol)
     if len(entries) != 1:
         raise InvalidChange(
-            f"{asset.symbol} has several recorded buys and sells, so I can't tell which one to correct. "
+            f"{asset.symbol} has several recorded buys, sells or splits, so I can't tell which one to correct. "
             "Open it on the Portfolio page and change the wrong one, or tell me what you bought or sold.")
     old = entries[0]
     values = {k: v for k, v in old.model_dump().items() if k in TransactionInput.model_fields}

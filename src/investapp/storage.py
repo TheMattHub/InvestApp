@@ -191,7 +191,7 @@ _SCHEMA_STATEMENTS: list[str] = [
         tx_id INTEGER PRIMARY KEY AUTOINCREMENT,
         profile_id TEXT NOT NULL,
         symbol TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'dividend', 'fee')),
+        kind TEXT NOT NULL CHECK (kind IN ('buy', 'sell', 'dividend', 'fee', 'split')),
         traded_at TEXT,
         quantity REAL NOT NULL DEFAULT 0,
         price REAL,
@@ -216,6 +216,16 @@ _SCHEMA_STATEMENTS: list[str] = [
     """CREATE INDEX IF NOT EXISTS idx_transactions_symbol ON transactions(profile_id, symbol)""",
     """CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_import_ref
         ON transactions(profile_id, import_ref) WHERE import_ref IS NOT NULL""",
+    # Share splits as Yahoo reports them. prices_fixed: the stored closes from before it were
+    # downloaded again, since they were in old shares.
+    """CREATE TABLE IF NOT EXISTS asset_splits (
+        symbol TEXT NOT NULL,
+        split_on TEXT NOT NULL,
+        new_units REAL NOT NULL,
+        old_units REAL NOT NULL,
+        prices_fixed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (symbol, split_on)
+    )""",
     """CREATE TABLE IF NOT EXISTS savings_goals (
         profile_id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -563,9 +573,34 @@ OPENING_BUYS_SQL = """
 """
 
 
+def _allow_splits(connection: Any) -> None:
+    """Copy a transactions table from before share splits into one whose kinds include them
+    (SQLite can't change a CHECK). Ids stay, and none is used again: undo looks entries up by id."""
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'transactions'").fetchone()
+    if row is None or "'split'" in row["sql"]:
+        return
+    create = next(s for s in _SCHEMA_STATEMENTS if "EXISTS transactions (" in s)
+    connection.execute("BEGIN IMMEDIATE")
+    connection.execute(create.replace("EXISTS transactions (", "EXISTS transactions_new ("))
+    columns = ", ".join(
+        r["name"] for r in connection.execute("PRAGMA table_info(transactions)").fetchall())
+    connection.execute(
+        f"INSERT INTO transactions_new ({columns}) SELECT {columns} FROM transactions")
+    last = connection.execute("SELECT seq FROM sqlite_sequence WHERE name = 'transactions'").fetchone()
+    connection.execute("DROP TABLE transactions")
+    connection.execute("ALTER TABLE transactions_new RENAME TO transactions")
+    if last:
+        connection.execute("DELETE FROM sqlite_sequence WHERE name = 'transactions'")
+        connection.execute(
+            "INSERT INTO sqlite_sequence (name, seq) VALUES ('transactions', ?)", (last["seq"],))
+    connection.commit()
+
+
 def init_db() -> None:
     global _fts5_available
     with get_connection() as connection:
+        _allow_splits(connection)
         for stmt in _SCHEMA_STATEMENTS:
             connection.execute(stmt)
         for stmt in _MIGRATION_STATEMENTS:
@@ -1375,6 +1410,37 @@ class AppRepository:
         if row is None or row["oldest"] is None:
             return None
         return str(row["oldest"])[:10]
+
+    def save_splits(self, symbol: str, splits: dict[str, tuple[float, float]]) -> None:
+        """{day: (new units, old units)}; a split that is known already stays as it is."""
+        with get_connection() as connection:
+            connection.executemany(
+                "INSERT OR IGNORE INTO asset_splits (symbol, split_on, new_units, old_units) "
+                "VALUES (?, ?, ?, ?)", [(symbol, day, *units) for day, units in splits.items()])
+
+    def get_splits(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        """Oldest first."""
+        with get_connection() as connection:
+            return [dict(r) for r in connection.execute(
+                "SELECT * FROM asset_splits WHERE symbol = COALESCE(?, symbol) ORDER BY split_on",
+                (symbol,)).fetchall()]
+
+    def replace_prices_before(self, symbol: str, day: str, snapshots: list[dict]) -> None:
+        """Put freshly downloaded closes in the place of all those stored before ``day``."""
+        with get_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "DELETE FROM asset_price_snapshots WHERE symbol = ? AND recorded_at < ?", (symbol, day))
+            connection.executemany(
+                "INSERT INTO asset_price_snapshots "
+                "(symbol, recorded_at, price, price_currency, change_percent, data_source) "
+                "VALUES (:symbol, :recorded_at, :price, :price_currency, :change_percent, :data_source)",
+                [s for s in snapshots if s["recorded_at"] < day])
+
+    def mark_split_prices_fixed(self, symbol: str, until: str) -> None:
+        with get_connection() as connection:
+            connection.execute("UPDATE asset_splits SET prices_fixed = 1 "
+                               "WHERE symbol = ? AND split_on <= ?", (symbol, until))
 
     def bulk_save_price_snapshots(self, snapshots: list[dict]) -> int:
         count = 0

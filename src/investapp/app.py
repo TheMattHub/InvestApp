@@ -31,7 +31,7 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
-from investapp.services import company_exposure, portfolio_assessment
+from investapp.services import company_exposure, portfolio_assessment, share_splits
 from investapp.services import portfolio as portfolio_service
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.analysis import scorecard
@@ -241,6 +241,17 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         days=1,
         next_run_time=datetime.now(UTC),
         id="backfill_entry_fx",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # Share splits of followed assets. Resolved at run time so tests can stub it.
+    scheduler.add_job(
+        lambda: share_splits.run_daily(),
+        trigger="interval",
+        days=1,
+        next_run_time=datetime.now(UTC),
+        id="check_splits",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

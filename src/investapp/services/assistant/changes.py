@@ -19,7 +19,7 @@ from investapp.models import (
     TransactionInput,
     UserProfile,
 )
-from investapp.services import caps
+from investapp.services import caps, share_splits
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import ProfileService
@@ -377,7 +377,9 @@ class ChangeLog:
             if record:
                 service.undo(record)
             raise
-        self._add_entry_rates([c.target for c in found.changes if c.trade])
+        traded = [c.target for c in found.changes if c.trade]
+        self._add_entry_rates(traded)
+        share_splits.check_soon(self._repo, traded)
 
     @staticmethod
     def _apply_trades(service: TransactionService, found: ChangeSet) -> TransactionChange | None:

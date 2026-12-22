@@ -1,4 +1,4 @@
-"""Buys, sells, dividends and fees: the record of what is owned.
+"""Buys, sells, dividends, fees and share splits: the record of what is owned.
 
 ``TransactionService.apply`` is the only way to change it. One call adds, corrects, deletes and
 restores any number of entries, all or none, then works out each touched holding again (quantity,
@@ -39,8 +39,11 @@ class Position:
 
 def _order(t: Transaction) -> tuple[str, bool, int]:
     # Undated opening buys come first, and a day's buys before its sells. Entries with a time keep
-    # their order; a sale known only by its day comes after them.
+    # their order; a sale known only by its day comes after them. A split happens before the market
+    # opens, so that day's trades are in new shares.
     when, is_sell = t.traded_at or "", t.kind == "sell"
+    if t.kind == "split":
+        return when[:10], False, -1
     return (f"{when}T99" if is_sell and len(when) == 10 else when, is_sell, t.tx_id)
 
 
@@ -50,6 +53,9 @@ def position(transactions: Iterable[Transaction]) -> Position:
     cost: float | None = 0.0
     cost_base: float | None = 0.0
     for t in sorted(transactions, key=_order):
+        if t.kind == "split":  # the same money in more or fewer units
+            p.quantity *= t.quantity
+            continue
         if t.kind not in ("buy", "sell"):
             continue
         price, currency = normalize_money(t.price, t.currency)
@@ -136,6 +142,10 @@ def _load(conn: Any, profile_id: str, *, symbol: str | None = None,
     if tx_id is not None:
         sql, params = sql + " AND tx_id = ?", [*params, tx_id]
     return sorted((_from_row(r) for r in conn.execute(sql, params).fetchall()), key=_order)
+
+
+def split_ref(symbol: str, t: TransactionInput) -> str:
+    return f"split:{symbol}:{(t.traded_at or '')[:10]}"
 
 
 def _resolve_symbol(conn: Any, profile_id: str, typed: str) -> str:
@@ -253,6 +263,11 @@ class TransactionService:
                 old = remember(conn, tx_id)
                 data = new.model_dump()
                 data["symbol"] = old.symbol  # another asset is a delete and an add
+                if old.kind == "split" or new.kind == "split":
+                    if old.kind != new.kind:
+                        raise TransactionError("A split can't become another kind of entry.")
+                    new = new.model_copy(update={"import_ref": split_ref(old.symbol, new)})
+                    data["import_ref"] = new.import_ref
                 for key in ("source", "import_ref", "name", "asset_id", "is_external",
                             "asset_type", *_LISTS):
                     if key not in new.model_fields_set:
@@ -265,13 +280,16 @@ class TransactionService:
                     fx_pair=old.fx_pair if same_rate else None), tx_id)
                 after[tx_id] = None
             for i, new in enumerate(add):
+                symbol = _resolve_symbol(conn, profile_id, new.symbol)
+                if new.kind == "split":  # whoever records it, a split counts once
+                    new = new.model_copy(update={"import_ref": split_ref(symbol, new)})
                 if new.import_ref and conn.execute(
                     "SELECT 1 FROM transactions WHERE profile_id = ? AND import_ref = ?",
                     (profile_id, new.import_ref),
                 ).fetchone():
                     change.skipped.append(i)
                     continue
-                data = new.model_dump() | {"symbol": _resolve_symbol(conn, profile_id, new.symbol)}
+                data = new.model_dump() | {"symbol": symbol}
                 tx_id = _insert(conn, Transaction.model_construct(
                     **data, tx_id=0, profile_id=profile_id, created_at=now,
                     fx_rate=None, fx_date=None, fx_pair=None))
