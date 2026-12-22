@@ -307,8 +307,13 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler = _build_scheduler(workflow)
     schedule_missed_jobs(scheduler, AppRepository())
     scheduler.start()
-    # Run first monitoring cycle in background so the server is ready immediately.
-    threading.Thread(target=workflow.run_monitoring_cycle, daemon=True, name="startup-cycle").start()
+
+    def _startup() -> None:
+        workflow.prepare_first_start()
+        workflow.run_monitoring_cycle()
+
+    # In background so the server is ready immediately.
+    threading.Thread(target=_startup, daemon=True, name="startup-cycle").start()
     repo = AppRepository()
     start_fundamentals_bootstrap(repo, FundamentalsService(repo), get_settings().fundamentals_enabled)
     try:
