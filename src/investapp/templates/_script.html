@@ -40,8 +40,15 @@
 
   // ── Page navigation ──────────────────────
   let _pageHistoryReady = false;
-  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
+  let _assistantChanged = false;
+  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'assistant', 'notifications', 'system', 'data', 'config'];
   function showPage(target) {
+    // The other pages were drawn before the assistant changed something: load them again.
+    if (_assistantChanged && target !== 'assistant') {
+      history.replaceState(null, '', '#' + target);
+      location.reload();
+      return;
+    }
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     const page = document.getElementById('page-' + target);
@@ -63,6 +70,7 @@
     _pageHistoryReady = true;
     setTimeout(initAnimations, 30);
     if (target === 'news') initNewsPage();
+    if (target === 'assistant') loadAssistant();
     if (target === 'dashboard') loadValueHero();
     if (target === 'portfolio') initPortfolioPage();
     if (target === 'markets') {
@@ -1423,6 +1431,7 @@
     const secretIsSet = {};
     const secretPlaceholders = {};  // original placeholder text, restored after a clear
     const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
+    const searchEl = document.getElementById('cfg-assistant-web-search');
     const saveBtn = document.getElementById('cfg-save-btn');
 
     // A "clear" button next to a stored secret: it marks the secret as unset, so saving sends ""
@@ -1471,6 +1480,7 @@
         }
         showAiFields();
         if (shareEl) shareEl.checked = cfg['ai_share_portfolio_weights'] === '1';
+        if (searchEl) searchEl.checked = cfg['assistant_web_search'] !== '0';
       })
       .catch(() => {});
 
@@ -1486,6 +1496,7 @@
         }
         // The AI client only treats "1" as on.
         if (shareEl) payload['ai_share_portfolio_weights'] = shareEl.checked ? '1' : '0';
+        if (searchEl) payload['assistant_web_search'] = searchEl.checked ? '1' : '0';
         try {
           const r = await fetch('/api/config/', {
             method: 'POST',
@@ -1785,7 +1796,7 @@
     showPage('dashboard');
     {% else %}
     const h = location.hash.replace('#', '');
-    showPage(_VALID_PAGES.includes(h) ? h : 'dashboard');
+    showPage(_VALID_PAGES.includes(h) ? h : '{{ 'dashboard' if profile_updated_at else 'assistant' }}');
     {% endif %}
   });
 
@@ -2315,6 +2326,468 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  // ── Assistant ────────────────────────────
+  // Plain requests are read on the server by rules; each reply can carry a list of changes.
+  let _asState = null;       // GET /api/assistant/
+  let _asTurns = [];         // { me } or { reply }; kept for this tab, so a reload keeps the talk
+  let _asStep = 0, _asAnswers = null, _setupPutOff = false, _asBusy = false;
+  let _asTalk = null;        // names the conversation the AI remembers
+  try { _asTurns = JSON.parse(sessionStorage.getItem('investapp-assistant') || '[]'); } catch (e) { /* starts empty */ }
+
+  try { _asTalk = sessionStorage.getItem('investapp-assistant-talk'); } catch (e) { /* a new one */ }
+  if (!_asTalk) _newTalkId();
+  function _newTalkId() {
+    _asTalk = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    try { sessionStorage.setItem('investapp-assistant-talk', _asTalk); } catch (e) { /* lasts until a reload */ }
+  }
+  function newConversation() {
+    _asFetch('/conversations/' + _asTalk, null, 'DELETE').catch(() => {});
+    _newTalkId();
+    _asTurns = [];
+    _drawAssistantLog();
+    document.getElementById('as-input').focus();
+  }
+  // The AI writes plain text with a few **bold** words and "- " lists; everything is escaped first.
+  function _asText(text) {
+    return '<div class="as-text">' + _esc(text).split(/\n{2,}/).map(block => {
+      const bold = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      let html = '', items = [];
+      const flush = () => { if (items.length) html += `<ul>${items.join('')}</ul>`; items = []; };
+      block.split('\n').forEach(line => {
+        const m = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)/);
+        if (m) items.push(`<li>${bold(m[1])}</li>`);
+        else if (line.trim()) { flush(); html += `<p>${bold(line)}</p>`; }
+      });
+      flush();
+      return html;
+    }).join('') + '</div>';
+  }
+  function _asFootnotes(reply) {
+    let html = (reply.sources || []).filter(s => /^https:\/\//.test(s.url)).map(s =>
+      `<span><a href="${_esc(s.url)}" target="_blank" rel="noopener noreferrer">${_esc(s.title)}</a>${s.date ? `, ${_esc(s.date)}` : ''}</span>`).join('');
+    if (reply.cost_usd) html += `<span>AI answer, ${reply.cost_usd < 0.01 ? 'under 1 cent' : 'about ' + Math.round(reply.cost_usd * 100) + ' US cents'}. An opinion, not advice.</span>`;
+    return html ? `<div class="as-sources">${html}</div>` : '';
+  }
+
+  async function _asFetch(path, body, method) {
+    const r = await fetch('/api/assistant' + path, {
+      method: method || (body ? 'POST' : 'GET'),
+      headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const error = new Error(typeof json.detail === 'string' ? json.detail : 'Please check your answers.');
+      error.status = r.status;
+      throw error;
+    }
+    return json;
+  }
+
+  async function loadAssistant() {
+    try { _asState = await _asFetch('/'); }
+    catch (e) {
+      document.getElementById('as-log').innerHTML = `<div class="notice" role="status">${_ic('triangle-alert')}<span>The assistant did not load. ${_esc(e.message)}</span></div>`;
+      return;
+    }
+    _drawAssistantSide();
+    _drawAssistantLog();
+    _loadUpkeep();
+    if (!_asState.has_profile && !_asAnswers && !_setupPutOff && !_asTurns.length) startAssistantSetup();
+  }
+
+  // What is worth a look, and the reminders. Loaded on its own: it values the portfolio.
+  let _upkeep = null;
+  async function _loadUpkeep() {
+    const box = document.getElementById('as-findings');
+    try { _upkeep = await _asFetch('/upkeep'); }
+    catch (e) { box.innerHTML = `<p class="text-sm text-muted">The check did not work. ${_esc(e.message)}</p>`; return; }
+    box.innerHTML = _upkeep.findings.length ? _upkeep.findings.map((f, i) => `
+      <details class="as-past"><summary><span><b>${_esc(f.title)}</b></span>${_ic('chevron-down')}</summary>
+        <p class="text-sm text-muted">${_esc(f.detail)}</p>
+        ${f.action ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_doFinding(${i})">${_esc(f.action)}</button>` : ''}</details>`).join('')
+      : '<p class="text-sm text-muted">Everything looks in order.</p>';
+    document.getElementById('as-weekly').checked = _upkeep.weekly;
+    document.getElementById('as-reminders').innerHTML = _upkeep.reminders.length ? _upkeep.reminders.map(r => `
+      <div class="as-reminder"><span><b>${_esc(r.text)}</b><small>${_esc(r.when)}</small></span>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="Remove the reminder: ${_esc(r.text)}" onclick="_removeReminder(${r.id})">Remove</button></div>`).join('')
+      : '<p class="text-sm text-muted">None yet. For example: remind me every month to invest.</p>';
+  }
+  function _doFinding(i) {
+    const f = _upkeep.findings[i];
+    if (f.page) { showPage(f.page); return; }
+    if (f.send) { sendToAssistant(f.send); return; }
+    const input = document.getElementById('as-input');
+    input.value = f.fill;
+    input.focus();
+  }
+  async function _removeReminder(id) {
+    try { await _asFetch('/reminders/' + id, null, 'DELETE'); } catch (e) { /* gone already */ }
+    _loadUpkeep();
+  }
+  async function setWeeklyCheckup(box) {
+    try { await _asFetch('/weekly', { on: box.checked }, 'PUT'); }
+    catch (e) { box.checked = !box.checked; showBuildToast(e.message, 'error'); }
+  }
+
+  function _asLines(set) {
+    return set.changes.flatMap(c => c.lines).map(l => `<div class="as-line"><span>${_esc(l.label)}</span>
+      <div>${l.before && set.changes[0].kind !== 'new_profile' ? `<s>${_esc(l.before)}</s>` : ''}<b>${_esc(l.after || 'None')}</b></div></div>`).join('');
+  }
+  const _AS_STATUS = { applied: 'Done', undone: 'Undone', dismissed: 'Not changed' };
+
+  function _asReply(reply, i) {
+    const set = reply.change_set;
+    let html = reply.text ? _asText(reply.text) + _asFootnotes(reply) : '';
+    if (set) {
+      html += `<div class="as-set"><h3>${_esc(set.title)}</h3>${_asLines(set)}<div class="btn-row">${
+        set.status === 'proposed'
+          ? `<button class="btn btn-primary btn-sm" onclick="decideChange(${set.set_id}, 'apply')">Make this change</button>
+             <button class="btn btn-ghost btn-sm" onclick="decideChange(${set.set_id}, 'dismiss')">Cancel</button>`
+          : `<span class="pill ${set.status === 'applied' ? 'pill-green' : 'pill-default'}">${_AS_STATUS[set.status]}</span>${
+             set.status === 'applied' ? `<button class="btn btn-ghost btn-sm" onclick="decideChange(${set.set_id}, 'undo')">Undo</button>` : ''}`
+      }</div></div>`;
+    }
+    if ((reply.choices || []).length) {
+      html += `<div class="as-choices">${reply.choices.map((c, j) =>
+        `<button class="chip-label" onclick="sendToAssistant(_asTurns[${i}].reply.choices[${j}].send)">${_esc(c.label)}</button>`).join('')}</div>`;
+    }
+    return `<div class="as-turn">${html}</div>`;
+  }
+
+  let _asDrawn = null; // turns shown so far; null before the first draw
+  function _drawAssistantLog() {
+    try { sessionStorage.setItem('investapp-assistant', JSON.stringify(_asTurns.slice(-30))); } catch (e) { /* not kept */ }
+    const log = document.getElementById('as-log');
+    const empty = `<div class="as-turn"><p>${_asState && _asState.can_talk ? 'Ask me about a strategy, a product or the markets, or tell me what you own.' : 'Tell me about what you own, what you want to follow, or how much risk you want.'} I can't place trades.</p>
+      <div class="as-choices">${_asState && _asState.can_talk ? '<button class="chip-label" onclick="sendToAssistant(\'What should I look at, given my portfolio and the news?\')">What should I look at?</button>' : ''}${(_asState ? _asState.examples : []).map((e, i) =>
+        `<button class="chip-label" onclick="fillAssistant(${i})">${_esc(e)}</button>`).join('')}</div></div>`;
+    log.innerHTML = _asTurns.length ? _asTurns.map((t, i) =>
+      t.me ? `<div class="as-me">${_esc(t.me)}</div>` : _asReply(t.reply, i)).join('') + (_asBusy ? '<p class="as-wait">Thinking…</p>' : '') : empty;
+    // Show the last request at the top, so a long answer is read from its start.
+    const last = [...log.querySelectorAll('.as-me')].pop() || log.lastElementChild;
+    const from = last && log.lastElementChild.offsetHeight > log.clientHeight ? log.lastElementChild : last;
+    log.scrollTop = from ? from.offsetTop - log.offsetTop : 0;
+    // On a phone the log is as tall as its text and the page scrolls instead.
+    const isNew = _asDrawn !== null && _asTurns.length > _asDrawn;
+    _asDrawn = _asTurns.length;
+    if (isNew && last && _isPhone()) window.scrollTo(0, last.getBoundingClientRect().top + window.scrollY - 12);
+  }
+  // Examples go into the box: they carry made-up figures to edit.
+  function fillAssistant(i) {
+    const input = document.getElementById('as-input');
+    input.value = _asState.examples[i];
+    input.focus();
+  }
+
+  function _drawAssistantSide() {
+    document.querySelectorAll('#as-mode button').forEach(b => {
+      const on = b.dataset.mode === _asState.mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on);
+    });
+    document.getElementById('as-mode-text').textContent = _asState.mode === 'full'
+      ? 'Changes happen at once, with Undo. Taking out a holding and raising a limit still ask.'
+      : 'You see the list first and confirm it with one tap.';
+    document.getElementById('as-ai').innerHTML = _asState.can_talk
+      ? 'Questions are answered by the AI chosen in Settings. Amounts and dates you type are hidden from a cloud AI.'
+      : 'Short requests work without an AI. To discuss strategies and markets, <a href="#config">set one up in Settings</a>.';
+    document.getElementById('as-recent').innerHTML = _asState.recent.length ? _asState.recent.slice(0, 8).map(s => `
+      <details class="as-past"><summary><span><b>${_esc(s.title)}</b><small>${_day(s.created_at)}${s.status === 'undone' ? ', undone' : ''}</small></span>${_ic('chevron-down')}</summary>
+        ${_asLines(s)}${s.status === 'applied' ? `<button class="btn btn-ghost btn-sm" onclick="decideChange(${s.set_id}, 'undo')">Undo</button>` : ''}</details>`).join('')
+      : '<p class="text-sm text-muted">Nothing yet. Changes you make here are listed with an Undo.</p>';
+  }
+
+  async function sendToAssistant(text, spoken) {
+    text = text.trim();
+    if (!text || _asBusy) return;
+    const talk = _asTalk;
+    _asTurns.push({ me: text });
+    _asBusy = true;
+    _drawAssistantLog();
+    let reply;
+    try { reply = await _asFetch('/message', { text, spoken: !!spoken, conversation: talk }); }
+    catch (e) { reply = { text: e.message }; }
+    _asBusy = false;
+    if (talk !== _asTalk) { _drawAssistantLog(); return; }  // a new conversation was started meanwhile
+    if (reply.show) { _asTurns.pop(); _drawAssistantLog(); showPage(reply.show); return; }
+    if (reply.start_import) { _asTurns.pop(); startImport(); return; }
+    await _afterReply(reply);
+    if (spoken) _readAloud(reply);
+    if (reply.start_setup) startAssistantSetup();
+  }
+  // A pasted list has several lines, which a one-line box would run together.
+  document.getElementById('as-input').addEventListener('paste', e => {
+    const text = e.clipboardData.getData('text');
+    if (text.trim().includes('\n')) { e.preventDefault(); startImport(text); }
+  });
+  document.getElementById('as-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = document.getElementById('as-input');
+    if (_asBusy) return;
+    const text = input.value;
+    input.value = '';
+    if (_listener) _listener.abort();
+    _voiceNote('');
+    sendToAssistant(text, _heard);
+    _heard = false;
+  });
+
+  async function _afterReply(reply) {
+    const parts = [reply, ...(reply.also || [])];
+    parts.forEach(p => { if (p.change_set) _syncChange(p.change_set); _asTurns.push({ reply: p }); });
+    _drawAssistantLog();
+    if (parts.some(p => p.done)) _loadUpkeep();
+    if (parts.some(p => p.change_set && p.change_set.status !== 'proposed')) await _refreshAssistantSide();
+  }
+  // The same list can stand in the talk more than once: all copies follow its state.
+  function _syncChange(set) {
+    _asTurns.forEach(t => { if (t.reply && t.reply.change_set && t.reply.change_set.set_id === set.set_id) t.reply.change_set = set; });
+    if (set.status === 'applied' || set.status === 'undone') _assistantChanged = true;
+  }
+  async function _refreshAssistantSide() {
+    try { _asState = await _asFetch('/'); _drawAssistantSide(); _loadUpkeep(); } catch (e) { /* the talk itself is up to date */ }
+  }
+
+  async function decideChange(id, action, force) {
+    try {
+      const set = await _asFetch(`/changes/${id}/${action}${force ? '?force=true' : ''}`, null, 'POST');
+      _syncChange(set);
+      _drawAssistantLog();
+      if (action !== 'dismiss') await _refreshAssistantSide();
+    } catch (e) {
+      const again = action === 'undo' && !force && e.status === 409 && _asState.recent.some(s => s.set_id === id && s.status === 'applied');
+      _asTurns.push({ reply: { text: e.message } });
+      _drawAssistantLog();
+      if (again) {
+        const last = document.querySelector('#as-log .as-turn:last-child');
+        last.insertAdjacentHTML('beforeend', `<div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="decideChange(${id}, 'undo', true)">Undo anyway</button></div>`);
+      }
+    }
+  }
+
+  // ── Voice ────────────────────────────────
+  // What was heard goes into the box to be read and corrected; it is never sent by itself. Speech
+  // stays on the device where the browser can do that. Otherwise the browser sends the sound to its
+  // maker, amounts included, so that needs a yes first.
+  const _Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let _listener = null, _heard = false;
+  if (_Speech && window.isSecureContext) document.getElementById('as-mic').hidden = false;
+
+  function _voiceNote(html) {
+    const el = document.getElementById('as-voice');
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+  async function toggleListening() {
+    if (_listener) { _listener.stop(); return; }
+    const lang = navigator.language || 'en-US', where = { langs: [lang], processLocally: true };
+    let local = 'unavailable';
+    try { if (_Speech.available) local = await _Speech.available(where); } catch (e) { /* not on this device */ }
+    if (local === 'downloadable' || local === 'downloading') {
+      _voiceNote('Getting the speech pack for your language. This happens once.');
+      try { local = await _Speech.install(where) ? 'available' : 'unavailable'; } catch (e) { local = 'unavailable'; }
+    }
+    if (local === 'available') { _listen(lang, true); return; }
+    let agreed = false;
+    try { agreed = localStorage.getItem('investapp-voice-online') === 'yes'; } catch (e) { /* asks each time */ }
+    if (agreed) { _listen(lang, false); return; }
+    _voiceNote(`This browser can't turn speech into text on your device. It would send the sound to the browser's maker, including any amounts you say. Your keyboard's own microphone also works in the box above.<br>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="allowOnlineVoice()">Use it anyway</button><button type="button" class="btn btn-ghost btn-sm" onclick="_voiceNote('')">No</button>`);
+  }
+  function allowOnlineVoice() {
+    try { localStorage.setItem('investapp-voice-online', 'yes'); } catch (e) { /* asks again next time */ }
+    _listen(navigator.language || 'en-US', false);
+  }
+  function _listen(lang, local) {
+    const input = document.getElementById('as-input'), mic = document.getElementById('as-mic');
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    const l = _listener = new _Speech();
+    l.lang = lang;
+    l.interimResults = true;
+    if (local) l.processLocally = true;
+    let problem = '';
+    l.onresult = e => { input.value = [...e.results].map(r => r[0].transcript).join(' ').trim(); _heard = true; };
+    l.onerror = e => { problem = { 'not-allowed': 'The microphone is blocked for this page.', 'no-speech': 'I heard nothing. Try again.', aborted: '' }[e.error] ?? 'Listening did not work. You can type instead.'; };
+    l.onend = () => {
+      _listener = null;
+      mic.setAttribute('aria-pressed', 'false');
+      _voiceNote(problem ? _esc(problem) : input.value && _heard ? 'Check the names and amounts, then press Send.' : '');
+      input.focus();
+    };
+    mic.setAttribute('aria-pressed', 'true');
+    _voiceNote('Listening…');
+    try { l.start(); } catch (e) { l.onerror({ error: 'failed' }); l.onend(); }
+  }
+  // Only voices that live on the device: the answer can hold amounts.
+  function _readAloud(reply) {
+    if (!window.speechSynthesis) return;
+    const lang = (navigator.language || 'en').slice(0, 2);
+    const voice = speechSynthesis.getVoices().find(v => v.localService && v.lang.startsWith(lang));
+    const text = [reply, ...(reply.also || [])].map(r => r.text).filter(Boolean).join(' ').replace(/\*\*/g, '');
+    if (!voice || !text) return;
+    const say = new SpeechSynthesisUtterance(text);
+    say.voice = voice;
+    speechSynthesis.speak(say);
+  }
+
+  async function setAssistantMode(mode) {
+    try { _asState.mode = (await _asFetch('/mode', { mode }, 'PUT')).mode; _drawAssistantSide(); }
+    catch (e) { showBuildToast(e.message, 'error'); }
+  }
+
+  // Guided setup: one step at a time, in the same card as the talk.
+  async function startAssistantSetup() {
+    if (!document.getElementById('page-assistant').classList.contains('active')) {
+      _asAnswers = {};           // so loadAssistant does not start it a second time
+      showPage('assistant');
+    }
+    if (!_asState) { try { _asState = await _asFetch('/'); } catch (e) { return; } }
+    _asAnswers = {};
+    _asState.setup.forEach(s => s.questions.forEach(q => { _asAnswers[q.id] = q.value; }));
+    _asStep = 0;
+    _drawSetup();
+  }
+  function _closeSetup() {
+    _asAnswers = null;
+    document.getElementById('as-setup').hidden = true;
+    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = false; });
+    _drawAssistantLog();
+  }
+
+  function _drawSetup() {
+    const box = document.getElementById('as-setup'), step = _asState.setup[_asStep], total = _asState.setup.length;
+    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = true; });
+    box.hidden = false;
+    const field = q => {
+      const v = _asAnswers[q.id], id = 'as-q-' + q.id, help = q.help ? `<p class="text-xs text-muted">${_esc(q.help)}</p>` : '';
+      if (q.type === 'text' || q.type === 'amount') return `<div class="form-group"><label class="form-label" for="${id}">${_esc(q.label)}</label>${help}
+        <input id="${id}" data-q="${q.id}" ${q.type === 'amount' ? 'type="number" min="0" step="any" inputmode="decimal"' : 'type="text" maxlength="60"'} value="${v == null || v === 0 ? '' : _esc(v)}" /></div>`;
+      if (q.options.length > 8) return `<div class="form-group"><label class="form-label" for="${id}">${_esc(q.label)}</label>${help}
+        <select id="${id}" data-q="${q.id}">${q.options.map(o => `<option value="${_esc(o.value)}"${o.value === v ? ' selected' : ''}>${_esc(o.label)}</option>`).join('')}</select></div>`;
+      const many = q.type === 'many';
+      return `<fieldset class="as-q"><legend class="form-label">${_esc(q.label)}</legend>${help}<div class="chips">${q.options.map(o =>
+        `<label class="chip-label"><input type="${many ? 'checkbox' : 'radio'}" name="${id}" data-q="${q.id}" value="${_esc(o.value)}"${(many ? (v || []).includes(o.value) : v === o.value) ? ' checked' : ''} />${_esc(o.label)}</label>`).join('')}</div></fieldset>`;
+    };
+    box.innerHTML = `<div class="text-sm text-muted">Step ${_asStep + 1} of ${total}</div>
+      <div class="progress" aria-hidden="true"><div style="width:${(_asStep + 1) / total * 100}%"></div></div>
+      <h2 class="as-step" tabindex="-1">${_esc(step.title)}</h2>
+      <div class="field-stack">${step.questions.map(field).join('')}</div>
+      <p id="as-setup-error" class="text-sm text-red" role="alert"></p>
+      <div class="btn-row as-setup-nav">
+        <button class="btn btn-ghost" type="button" onclick="${_asStep ? 'stepSetup(-1)' : '_setupPutOff = true; _closeSetup()'}">${_asStep ? 'Back' : 'Not now'}</button>
+        <button class="btn btn-primary" type="button" onclick="stepSetup(1)">${_asStep === total - 1 ? 'See the result' : 'Next'}</button></div>`;
+    box.querySelector('.as-step').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+
+  function _readSetup() {
+    _asState.setup[_asStep].questions.forEach(q => {
+      const els = [...document.querySelectorAll(`#as-setup [data-q="${q.id}"]`)];
+      if (q.type === 'many') _asAnswers[q.id] = els.filter(e => e.checked).map(e => e.value);
+      else if (els[0].type === 'radio') _asAnswers[q.id] = (els.find(e => e.checked) || {}).value || null;
+      else if (q.type === 'amount') _asAnswers[q.id] = els[0].value === '' ? 0 : Number(els[0].value);
+      else _asAnswers[q.id] = els[0].value.trim();
+    });
+  }
+  async function stepSetup(by) {
+    _readSetup();
+    if (by > 0) {
+      const missing = _asState.setup[_asStep].questions.find(q => q.type !== 'many' && q.type !== 'amount' && !_asAnswers[q.id]);
+      const bad = _asState.setup[_asStep].questions.find(q => q.type === 'amount' && !(_asAnswers[q.id] >= 0));
+      if (missing || bad) {
+        document.getElementById('as-setup-error').textContent = missing ? `Please answer: ${missing.label}` : 'An amount can’t be negative.';
+        return;
+      }
+    }
+    if (_asStep + by < _asState.setup.length) { _asStep += by; _drawSetup(); return; }
+    try {
+      const reply = await _asFetch('/setup', _asAnswers);
+      _closeSetup();
+      await _afterReply(reply);
+    } catch (e) { document.getElementById('as-setup-error').textContent = e.message; }
+  }
+
+  // Import: the list goes to the server with the answers so far; it comes back with more questions
+  // or with the finished list of changes. Nothing is kept in between.
+  let _imText = '', _imAnswers = {}, _imQuestions = [];
+  function _imBox(title, body, nav) {
+    const box = document.getElementById('as-setup');
+    ['as-log', 'as-form'].forEach(id => { document.getElementById(id).hidden = true; });
+    box.hidden = false;
+    box.innerHTML = `<h2 class="as-step" tabindex="-1">${title}</h2>${body}
+      <p id="as-setup-error" class="text-sm text-red" role="alert"></p>
+      <div class="btn-row as-setup-nav">${nav}</div>`;
+    box.querySelector('.as-step').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  function startImport(text) {
+    if (_asBusy) return;
+    _asAnswers = null;
+    if (text !== undefined) _imText = text;
+    _imAnswers = {};
+    _imBox('Import what you own', `<p class="text-sm text-muted">Paste a list, one asset per line, or choose the CSV file from your broker. No AI sees it, and nothing changes until you confirm.</p>
+      <div class="field-stack">
+        <div class="form-group"><label class="form-label" for="im-text">Your list</label>
+          <textarea id="im-text" rows="8" spellcheck="false" placeholder="10 VWCE at 110&#10;200 Enel at 6.5"></textarea></div>
+        <div class="form-group"><label class="form-label" for="im-file">Or a CSV file</label>
+          <input id="im-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onchange="_readImportFile(this.files[0])" /></div>
+      </div>`,
+      `<button class="btn btn-ghost" type="button" onclick="_endImport()">Cancel</button>
+       <button class="btn btn-primary" type="button" onclick="_imText = document.getElementById('im-text').value; _sendImport(this)">Read the list</button>`);
+    document.getElementById('im-text').value = _imText;
+  }
+  function _endImport() { _imText = ''; _closeSetup(); }
+  async function _readImportFile(file) {
+    if (!file) return;
+    const error = document.getElementById('as-setup-error');
+    error.textContent = '';
+    if (file.size > 2000000) { error.textContent = 'This file is too large. The limit is 2 MB.'; return; }
+    const bytes = await file.arrayBuffer(), head = new Uint8Array(bytes.slice(0, 2));
+    const wide = head[0] === 0xFF && head[1] === 0xFE;  // Excel's "Unicode text"
+    let text;
+    try { text = new TextDecoder(wide ? 'utf-16le' : 'utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { text = new TextDecoder('windows-1252').decode(bytes); }
+    document.getElementById('im-text').value = text;
+  }
+  async function _sendImport(button) {
+    const error = document.getElementById('as-setup-error');
+    if (!_imText.trim()) { error.textContent = 'Paste a list or choose a file first.'; return; }
+    button.disabled = true;
+    let reply;
+    try { reply = await _asFetch('/import', { text: _imText, answers: _imAnswers }); }
+    catch (e) { error.textContent = e.message; button.disabled = false; return; }
+    if (reply.questions.length) { _askImport(reply.questions); return; }
+    _endImport();
+    const left = reply.left_out.length ? `\n\nLeft out:\n${reply.left_out.map(l => '- ' + l).join('\n')}` : '';
+    _asTurns.push({ me: 'Import my holdings' });
+    await _afterReply({ text: reply.text + left, change_set: reply.change_set });
+  }
+  function _askImport(questions) {
+    _imQuestions = questions;
+    _imBox(questions.length === 1 ? 'One question' : `${questions.length} questions`, `<div class="field-stack">${questions.map((q, i) => {
+      const help = q.help ? `<p class="text-xs text-muted">${_esc(q.help)}</p>` : '';
+      return q.options.length > 4 || q.options.some(o => o.label.length > 34)
+        ? `<div class="form-group"><label class="form-label" for="im-q${i}">${_esc(q.text)}</label>${help}
+            <select id="im-q${i}"><option value="-1">Choose…</option>${q.options.map((o, j) => `<option value="${j}">${_esc(o.label)}</option>`).join('')}</select></div>`
+        : `<fieldset class="as-q"><legend class="form-label">${_esc(q.text)}</legend>${help}<div class="chips">${q.options.map((o, j) =>
+            `<label class="chip-label"><input type="radio" name="im-q${i}" value="${j}" />${_esc(o.label)}</label>`).join('')}</div></fieldset>`;
+    }).join('')}</div>`,
+      `<button class="btn btn-ghost" type="button" onclick="startImport()">Back</button>
+       <button class="btn btn-primary" type="button" onclick="_answerImport(this)">Continue</button>`);
+  }
+  function _answerImport(button) {
+    const picked = _imQuestions.map((q, i) => {
+      const el = document.getElementById('im-q' + i) || document.querySelector(`input[name="im-q${i}"]:checked`);
+      return el && el.value !== '-1' ? q.options[Number(el.value)].value : null;
+    });
+    if (picked.includes(null)) { document.getElementById('as-setup-error').textContent = `Please answer: ${_imQuestions[picked.indexOf(null)].text}`; return; }
+    _imQuestions.forEach((q, i) => {
+      if (q.key === 'assets') (_imAnswers.assets = _imAnswers.assets || {})[q.item] = picked[i];
+      else _imAnswers[q.key] = picked[i];
+    });
+    _sendImport(button);
+  }
+
   // ── Time-aware greeting ───────────────────
   (function() {
     const h = new Date().getHours();
@@ -2342,7 +2815,7 @@
   });
 
   // ── Form submit loading state ─────────────
-  document.querySelectorAll('form').forEach(form => {
+  document.querySelectorAll('form:not(#as-form)').forEach(form => {
     form.addEventListener('submit', () => {
       const btn = form.querySelector('button[type="submit"]');
       if (btn) {

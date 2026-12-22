@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 675 tests. Every page has the redesigned look (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 887 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -60,6 +60,40 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22 (assistant, buys and sells record)
+
+- Everything the assistant and its import do to a holding is now an entry in the record of buys and sells, with the price and date of a sale. An asset sold completely stays on the watchlist. Undo takes the entries back and restores notes.
+- With several recorded trades, "I own N" is refused instead of guessing which entry is wrong. An imported list still becomes one buy per asset, not one entry per trade.
+- Before a cloud AI sees a message, amounts written as "5000EUR", "x20" or "2mila" and years that could be amounts are hidden too. A broken quote or a very long line no longer breaks the import.
+
+### 2026-12-22 (assistant, check-up and reminders)
+
+- "Worth a look" on the Assistant page: gaps, duplicates, limits and contradictions, each with a way to fix it. A weekly message names only what is new.
+- Reminders in plain words, once or repeating. Shown in the app and sent through the channels that are on. A reminder's text is sent as typed.
+- A holding added through the assistant now gets its first price at once.
+- Not tested with a real mail server or Telegram bot.
+
+### 2026-12-22 (assistant, import)
+
+- Import from a pasted list or a broker's CSV: positions, or trades netted to one position per asset. Nothing with two readings is guessed; a generic "price" column counts as the price paid only in a list of trades or after a yes.
+- Known gaps: Excel files have to be saved as CSV; share splits inside a list of trades are not taken into account; an asset missing from the catalog is left out and named.
+- Tested with invented files only. No real broker export has been tried.
+
+### 2026-12-22 (assistant, step 2)
+
+- Conversation with the chosen AI on the Assistant page, with six functions, web search (can be turned off in Settings), sources with dates and the cost of each answer. Typed amounts and dates are replaced by labels before a cloud AI sees them.
+- Voice in browsers with speech recognition. A name that is not found is offered as "Did you mean"; a spoken request always asks first.
+- Known gaps: an amount spelled out in words outside English, Italian, French, German and Spanish is not hidden. Conversations are lost on a restart.
+- Tested with a scripted AI behind the real SDK and simulated speech, at 1280 and 390 px. Never run against a real AI provider, a real microphone, or Safari.
+
+### 2026-12-22 (assistant, step 1)
+
+- New Assistant page: guided setup, typed requests by rules, a change log with Undo. No AI involved.
+- Changes store the state before and after. Applying or undoing compares it with the current state first, so an old list never overwrites newer data; undoing past a later change asks.
+- The made-up starter profile (a name, amounts and brokers) is gone. A new install opens on the setup questions, and "Check markets now" without a profile says to set one up.
+- Known gap: the asset lists have no tag for tobacco or weapons, so excluding them on the profile form does nothing. The assistant says so.
+- Checked in Chromium at 1280, 390 and 360 px, light and dark, with invented data. Not checked in Safari.
 
 ### 2026-12-22 (licence)
 - The owner chose the AGPL-3.0 in place of the MIT License. Versions published before this, including v1.0.0, stay available under MIT.

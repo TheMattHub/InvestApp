@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from investapp.app import create_app
 from investapp.config import get_settings
+from investapp.services.profile import ProfileService
 
 
 @pytest.fixture()
@@ -485,6 +486,7 @@ def test_segment_estimate_counts_uncached_calls_and_makes_none(client, seg) -> N
 
 def test_segment_run_reports_rows_by_conviction(client, seg) -> None:
     fake, repo = seg
+    repo.save_profile(ProfileService().default_profile().model_copy(update={"lump_sum_amount": 1000}))
     assert client.post("/api/ai/segments/run", json={}).json()["ok"] is True
     body = _wait_finished(client)
     assert body["status"] == "done" and body["done"] == body["total"] == 2

@@ -484,6 +484,21 @@ class NotificationService:
             delivery_sent=delivery.status == "sent",
         )
 
+    def deliver_text(self, profile: UserProfile, subject: str, body: str, kind: str) -> bool | None:
+        """A short plain message through every channel that is on. True when one took it, False when
+        all failed, None when none is on."""
+        results = []
+        for channel in self._enabled_channels(profile):
+            if channel == NotificationChannel.email:
+                record = self._deliver_email_raw(DEFAULT_PROFILE_ID, subject, body,
+                                                 profile.notification_preferences.email_address or "", kind)
+            else:
+                record = self._deliver_telegram_message(
+                    DEFAULT_PROFILE_ID, subject, f"<b>{_tg_escape(subject)}</b>\n\n{_tg_escape(body)}",
+                    self._resolve_telegram_chat_id(profile), kind)
+            results.append(record.status == "sent")
+        return any(results) if results else None
+
     def _enabled_channels(self, profile: UserProfile) -> list[NotificationChannel]:
         prefs = profile.notification_preferences
         channels: list[NotificationChannel] = []

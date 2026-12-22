@@ -1,0 +1,136 @@
+"""What a request about a holding means for the record of buys and sells.
+
+Each function returns the change with the row that will follow from it, worked out by replaying the
+record with the new entry, so that a contradiction is explained before anything is saved.
+"""
+import math
+from datetime import date
+from typing import Any
+
+from pydantic import ValidationError
+
+from investapp.models import AssetCandidate, Transaction, TransactionInput
+from investapp.services.assistant.changes import (
+    Change,
+    InvalidChange,
+    Line,
+    Trade,
+    asset_change,
+    day_text,
+    new_row,
+    number_text,
+)
+from investapp.services.transactions import TransactionError, TransactionService, position
+
+_NEW_ID = 2**62  # sorts after every stored entry
+
+
+def _entries(symbol: str) -> list[Transaction]:
+    return [t for t in TransactionService().list(symbol=symbol) if t.kind in ("buy", "sell")]
+
+
+def _entry(**values: Any) -> TransactionInput:
+    try:
+        return TransactionInput(**values)
+    except ValidationError as exc:
+        raise InvalidChange(exc.errors()[0]["msg"].removeprefix("Value error, ")) from exc
+
+
+def _as_stored(new: TransactionInput, tx_id: int) -> Transaction:
+    return Transaction.model_construct(**new.model_dump(), tx_id=tx_id, profile_id="", created_at="",
+                                       fx_rate=None, fx_date=None, fx_pair=None)
+
+
+def _change(asset: AssetCandidate, before: dict | None, entries: list[Transaction], trade: Trade) -> Change:
+    try:
+        p = position(entries)
+    except TransactionError as exc:
+        raise InvalidChange(str(exc)) from exc
+    row = before or new_row(asset)
+    holding = {
+        "is_external": False, "asset_type": asset.asset_type, "regions": asset.regions,
+        "sectors": asset.sectors, "themes": asset.themes, **(row["holding"] or {}),
+        "quantity": p.quantity, "purchase_date": p.first_bought[:10] if p.first_bought else None,
+    } if p.quantity else None
+    after = {**row, "entry_price": p.average_price if p.quantity else p.last_sell_price,
+             "price_currency": p.currency, "holding": holding}
+    change = asset_change(asset.symbol, asset.name, before, after, trade)
+    if before and before["holding"]:  # the total alone would not show the price and date recorded
+        change.lines += [Line(label="Recorded as", after=_entry_text(t)) for t in trade.add]
+    return change
+
+
+def _entry_text(t: TransactionInput) -> str:
+    text = f"{'Bought' if t.kind == 'buy' else 'Sold'} {number_text(t.quantity)}"
+    if t.price is not None:
+        text += f" at {number_text(t.price)} {t.currency or ''}".rstrip()
+    return f"{text}, {day_text(t.traded_at)}" if t.traded_at else text
+
+
+def is_recorded(row: dict, quantity: float | None, price: float | None, currency: str | None,
+                day: str | None) -> bool:
+    """Whether the holding already has these values; None stands for not given."""
+    return (quantity is None or math.isclose(quantity, row["holding"]["quantity"])) \
+        and (price is None or (row["entry_price"] is not None and math.isclose(price, row["entry_price"], rel_tol=1e-6)
+                               and currency in (None, row["price_currency"]))) \
+        and day in (None, row["holding"]["purchase_date"])
+
+
+def needs_a_date(symbol: str) -> bool:
+    """Whether a buy without a date is taken as today's. An undated buy counts as the first of all,
+    which is right only when nothing is recorded yet."""
+    return bool(_entries(symbol))
+
+
+def buy(asset: AssetCandidate, before: dict | None, quantity: float, price: float | None = None,
+        currency: str | None = None, day: str | None = None, source: str = "assistant") -> Change:
+    entries = _entries(asset.symbol)
+    if price is None and before and before["holding"] and before["entry_price"] is not None:
+        raise InvalidChange(
+            f"What did you pay per share? Without it the return of {asset.symbol} can't be worked out any "
+            f"more. For example: bought {quantity:g} {asset.symbol} at 50.")
+    new = _entry(
+        symbol=asset.symbol, kind="buy", quantity=quantity, price=price,
+        traded_at=day or (date.today().isoformat() if entries else None),
+        currency=currency or ((before or {}).get("price_currency") if entries else None) or asset.price_currency,
+        source=source, name=asset.name, asset_id=asset.asset_id, asset_type=asset.asset_type,
+        regions=asset.regions, sectors=asset.sectors, themes=asset.themes)
+    return _change(asset, before, [*entries, _as_stored(new, _NEW_ID)], Trade(add=[new]))
+
+
+def sell(asset: AssetCandidate, before: dict, quantity: float, price: float | None = None,
+         currency: str | None = None, day: str | None = None) -> Change:
+    new = _entry(symbol=asset.symbol, kind="sell", quantity=quantity, price=price,
+                 traded_at=day or date.today().isoformat(),
+                 currency=currency or before["price_currency"], source="assistant")
+    return _change(asset, before, [*_entries(asset.symbol), _as_stored(new, _NEW_ID)], Trade(add=[new]))
+
+
+def correct(asset: AssetCandidate, before: dict, quantity: float | None = None, price: float | None = None,
+            currency: str | None = None, day: str | None = None) -> Change | None:
+    """Change what was recorded; None when it says so already. Only possible while one entry holds
+    the whole story: with several, no one can tell which of them is wrong."""
+    if is_recorded(before, quantity, price, currency, day):
+        return None
+    entries = _entries(asset.symbol)
+    if len(entries) != 1:
+        raise InvalidChange(
+            f"{asset.symbol} has several recorded buys and sells, so I can't tell which one to correct. "
+            "Open it on the Portfolio page and change the wrong one, or tell me what you bought or sold.")
+    old = entries[0]
+    values = {k: v for k, v in old.model_dump().items() if k in TransactionInput.model_fields}
+    if quantity is not None:
+        values["quantity"] = quantity
+    if price is not None:
+        values |= {"price": price, "currency": currency or before["price_currency"], "fee": 0.0}
+    if day is not None:
+        values["traded_at"] = day
+    new = _entry(**values)
+    return _change(asset, before, [_as_stored(new, old.tx_id)], Trade(correct={old.tx_id: new}))
+
+
+def remove(asset: AssetCandidate, before: dict) -> Change:
+    """Take the asset out, with its record when it is owned. What was sold earlier stays recorded
+    when it is only watched now."""
+    return asset_change(asset.symbol, asset.name, before, None,
+                        Trade(forget=True) if before["holding"] else None)

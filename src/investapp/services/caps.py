@@ -101,6 +101,11 @@ def tag_cap(caps: dict[str, float], dimension: str, tag: str) -> tuple[float, st
     return caps[dimension], dimension
 
 
+def ignored_tags(dimension: str) -> frozenset[str]:
+    """Tags no limit applies to (diversified, Global, ...), in lower case."""
+    return frozenset(_IGNORED_BY_DIMENSION[dimension])
+
+
 def canonical_label_key(repo: AppRepository, key: str) -> str | None:
     """The key spelled as the catalog spells the label, or None when it is not a valid override.
 
@@ -212,6 +217,19 @@ def remove_override(repo: AppRepository, settings: AppSettingsService, key: str)
     cid = repo.insert_cap_change(match, caps[match], REMOVED_OVERRIDE, "applied", "user",
                                  "override removed")
     return _row(repo, cid)
+
+
+def set_by_user(
+    repo: AppRepository, settings: AppSettingsService, key: str, value: float, reason: str,
+) -> None:
+    """The user sets a generic cap, up or down, within the outer bound. An open AI proposal for
+    the key is superseded: it was made against the old value."""
+    if key not in CAP_KEYS:
+        raise LookupError(f"unknown cap {key}")
+    current = current_caps(repo, settings)[key]
+    _supersede_open(repo, key, "user")
+    repo.insert_cap_change(key, current, clamp_cap(key, value, outer_bounds(settings)),
+                           "applied", "user", reason)
 
 
 def decide(
