@@ -17,6 +17,7 @@ from investapp.models import (
     PortfolioSummary,
     PortfolioValueHistory,
     PortfolioValuePoint,
+    RiskTolerance,
 )
 from investapp.services.fx import FxService, cooling_down, normalize_currency
 from investapp.services.fx import normalize_money as _normalize_money
@@ -39,6 +40,21 @@ def _catalog_index() -> dict[str, AssetCandidate]:
 def _catalog_by_symbol() -> dict[str, AssetCandidate]:
     """Catalog symbol (uppercase) → AssetCandidate, lazy-built from the full catalog."""
     return by_symbol(load_catalog())
+
+
+def _catalog_asset(asset_id: str, symbol: str) -> AssetCandidate | None:
+    return _catalog_index().get(asset_id) or _catalog_by_symbol().get(symbol.upper())
+
+
+def asset_for_holding(h: EnrichedHolding) -> AssetCandidate:
+    """The holding as an asset: catalog facts under the symbol it is held by, else its own."""
+    known = None if h.is_external else _catalog_asset(h.asset_id, h.symbol)
+    if known:
+        return known.model_copy(update={"symbol": h.symbol})
+    return AssetCandidate(
+        asset_id=h.asset_id, symbol=h.symbol, name=h.name, asset_type=h.asset_type,
+        regions=h.regions, sectors=h.sectors, themes=h.themes, notes="",
+        risk_level=h.risk_level or RiskTolerance.balanced)
 
 
 def _utc_now() -> str:
@@ -105,9 +121,7 @@ class PortfolioService:
                 continue  # skip watchlist entries with no holdings metadata (quantity)
 
             # Resolve allocation tags: catalog takes priority over manually stored metadata.
-            catalog_asset = _catalog_index().get(entry.asset_id) or _catalog_by_symbol().get(
-                entry.symbol.upper()
-            )
+            catalog_asset = _catalog_asset(entry.asset_id, entry.symbol)
             if catalog_asset and not meta.is_external:
                 asset_type = catalog_asset.asset_type
                 regions = catalog_asset.regions

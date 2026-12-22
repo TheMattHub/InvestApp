@@ -13,6 +13,7 @@
     <button type="button" class="form-tab active" role="tab" aria-selected="true" data-form-tab="holdings">Holdings</button>
     <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="trades">Returns</button>
     <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="mix">Mix</button>
+    <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="plan">Plan</button>
     <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="limits">Review and limits</button>
   </div>
 
@@ -40,6 +41,18 @@
     </div>
     <!-- Companies held through ETFs, and ETF overlap (JS rendered; empty without ETFs) -->
     <div id="portfolio-look-through"></div>
+  </div>
+
+  <!-- What to do next. Works with nothing owned. -->
+  <div id="ftab-plan" class="form-tab-pane">
+    <!-- New money divided towards the plan (JS rendered) -->
+    <div class="card" id="money-split">
+      <div class="card-head">
+        <h2><label for="split-amount">This month's money</label></h2>
+        <div class="row gap-6" id="split-input"><input id="split-amount" type="number" class="form-control" min="0" step="any" inputmode="decimal" style="width:120px;" oninput="_splitTyped()"><span id="split-currency" class="text-sm text-muted"></span></div>
+      </div>
+      <div id="split-body" aria-live="polite"></div>
+    </div>
   </div>
 
   <div id="ftab-limits" class="form-tab-pane"><div class="grid-2-eq">

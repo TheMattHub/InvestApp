@@ -1010,6 +1010,55 @@
       ${out.length ? `<p class="text-sm text-amber" style="margin-top:8px;">Left out: ${out.map(([s, w]) => `${_esc(s)} (${why[w]})`).join(', ')}.</p>` : ''}</div>`;
   }
 
+  const _PLAN_PARTS = { global_equities: 'Shares worldwide', bonds: 'Bonds', cash_or_short_duration: 'Cash or money market' };
+  let _splitGen = 0, _splitTimer = null;
+  function _splitTyped() { clearTimeout(_splitTimer); _splitTimer = setTimeout(loadSplit, 300); }
+  async function loadSplit() {
+    const inputBox = document.getElementById('split-input'), input = document.getElementById('split-amount');
+    const gen = ++_splitGen;
+    // First load: the server fills in the monthly budget from the profile.
+    const query = input.dataset.ready ? '?amount=' + (parseFloat(input.value) || 0) : '';
+    let s;
+    try {
+      const resp = await fetch('/api/portfolio/split' + query);
+      inputBox.style.display = resp.status === 404 ? 'none' : '';
+      if (resp.status === 404) {
+        document.getElementById('split-body').innerHTML = '<p class="text-sm text-muted"><a href="#profile">Save your profile</a> first: the split follows its plan.</p>';
+        return;
+      }
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      s = await resp.json();
+    } catch (e) {
+      if (gen === _splitGen) document.getElementById('split-body').innerHTML = '<p class="text-sm text-muted">Could not work this out right now.</p>';
+      return;
+    }
+    if (gen !== _splitGen) return;
+    if (!input.dataset.ready) { input.dataset.ready = '1'; input.value = s.amount || ''; }
+    const cur = _esc(s.base_currency);
+    document.getElementById('split-currency').textContent = s.base_currency;
+    const names = why => Object.keys(s.left_out).filter(k => s.left_out[k] === why).map(_esc).join(', ');
+    const notes = [
+      s.cash_unknown ? 'Money in your bank account is not in the app, so cash simply gets its share of the plan.' : '',
+      names('not_in_plan') ? `Not part of the plan, so not counted: ${names('not_in_plan')}.` : '',
+      names('no_value') ? `Not counted, no price: ${names('no_value')}.` : '',
+    ].filter(Boolean).join(' ');
+    document.getElementById('split-body').innerHTML = !s.amount
+      ? '<p class="text-sm text-muted">Enter what you want to invest to see how to split it towards your plan.</p>'
+      : '<div class="arows">' + s.parts.map(p => {
+        const i = p.idea, cash = p.part === 'cash_or_short_duration';
+        const what = p.amount < 0.01 ? 'Already at its target'
+          : !i ? (cash ? 'Keep it in your account' : 'Nothing in the lists fits your profile here')
+          : `${i.owned ? 'More of' : 'For example'} ${_esc(i.name)} (${_esc(i.symbol)})${i.units ? `, about ${Number(i.units.toPrecision(3)).toLocaleString()} units` : ''}`;
+        const trade = i && { kind: 'buy', first: !i.owned, symbol: i.symbol, name: i.name, assetId: i.asset_id, assetType: i.asset_type, currency: i.currency || '' };
+        return `<div class="arow"><div class="arow-main is-split">
+          <div><span class="arow-sym">${_PLAN_PARTS[p.part] || _esc(_cap(p.part))}</span><p class="text-sm text-muted">${what}</p></div>
+          <div class="arow-num">${_fmt(p.amount)} <span class="text-subtle">${cur}</span>
+            <span class="text-xs text-muted">${p.current_pct != null ? `now ${_pct1(p.current_pct)}, ` : ''}plan ${Math.round(p.target_pct)}%</span></div>
+          ${trade && p.amount >= 0.01 ? `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify(trade))})">I bought it</button>` : '<span></span>'}
+        </div></div>`;
+      }).join('') + `</div><p class="text-sm text-muted" style="margin-top:12px;">Moves your portfolio towards the plan without selling anything. Ideas to look into, not advice. ${notes}</p>`;
+  }
+
   let _trades = [];
   const _TRADE_NAMES = { buy: 'Bought', sell: 'Sold', dividend: 'Dividend', fee: 'Fee' };
   const _TRADES_SHOWN = 8;
@@ -1235,7 +1284,7 @@
     if ((summary.price_data_coverage || 0) < holdings.length) {
       notes.push(`Prices for ${summary.price_data_coverage || 0}/${holdings.length} holdings. The rest count at cost.`);
     }
-    // Nothing owned: one invitation instead of four empty tabs.
+    // Nothing owned: only Holdings (an invitation) and Plan have something to show.
     document.getElementById('portfolio-tabs').classList.toggle('is-empty', !holdings.length);
     const total = holdings.reduce((n, h) => n + (h.current_value || 0), 0);
     document.getElementById('portfolio-holdings').innerHTML = !holdings.length
@@ -1252,6 +1301,7 @@
     renderCurrencyExposure(summary);
     loadTrades();
     loadReturns();
+    loadSplit();
     loadLookThrough();
     loadDeepDiveSuggestions();
     loadAssessmentLatest();

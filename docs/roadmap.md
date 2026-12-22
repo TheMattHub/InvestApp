@@ -25,7 +25,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - A range around each hit rate on the scorecard, so a lucky streak is not read as skill.
    - Checks on earnings quality, and on how much growth the price already assumes.
    - Alerts when a condition that would change the deep dive's verdict is met.
-   - Splitting new money towards the parts of the portfolio below target.
+   - Splitting new money towards the parts of the portfolio below target (built).
    - A record of buys, sells and dividends (built), for true returns over time. Tier 3 needs it too.
 3. **Gaps found by using the app as a new investor** (22 December 2026, compared with Ghostfolio, Wealthfolio and getquin; proposed order):
    - First start: search, ticker recognition and prices work without setup (built).

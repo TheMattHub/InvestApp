@@ -286,3 +286,9 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Ruling: money-weighted, not time-weighted, because it needs no daily valuation of assets already sold and answers
   "was it worth picking these over an index fund?". Cost if wrong: it is not comparable with published fund returns.
 - The index side has no trading fees or taxes, so it is slightly flattered.
+
+### 2026-12-22 (this month's money)
+- Portfolio page: "This month's money" divides an amount between shares, bonds and cash towards the plan from the
+  profile, names one fund for each, and "I bought it" opens the purchase dialog.
+- Ruling: only the three core parts count, not the satellite themes, because those overlap with shares.
+- Ruling: bond and cash ideas prefer the user's own currency. The ranking seldom holds bonds, so ideas also come from the active list.
