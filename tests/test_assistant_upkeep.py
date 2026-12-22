@@ -160,6 +160,7 @@ def test_a_position_over_the_limit_keeps_its_percentage_out_of_the_title(repo) -
                                asset_type="etf", regions=[], sectors=[], themes=[], current_price=1, current_value=value)
     found = checkup_module._limits(repo, [held("ENEL.MI", 90), held("VWCE.DE", 10)])
     assert found and found[0].key == "over:ENEL.MI"
+    assert (found[0].page, found[0].tab) == ("portfolio", "limits")
     assert "%" in found[0].detail and not any(c.isdigit() for c in found[0].title)
 
 

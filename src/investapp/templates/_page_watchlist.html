@@ -36,7 +36,7 @@
       {% endfor %}
     </div>
     {% else %}
-      {{ empty('star', 'Nothing here yet', 'Press Watch on any asset in Markets, or add one by its ticker.') }}
+      {{ empty('star', 'Nothing here yet', 'Press Watch on any asset in Markets, or add one by its ticker.', 'Browse the markets', "showPage('markets')") }}
     {% endif %}
   </div>
 

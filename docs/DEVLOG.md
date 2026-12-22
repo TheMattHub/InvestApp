@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 887 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 888 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -60,6 +60,15 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22 (one product)
+
+- Looked at every page after the assistant, the trade record and the licence work, on desktop and phone, light and dark, with holdings and without.
+- Portfolio had become one very long page. It now has four tabs: Holdings, Trades, Mix, Review and limits. With nothing owned it shows one invitation: add a holding or import a list.
+- The trade dialog says what it does ("Sell MSFT", with how many you own) and that InvestApp places no order.
+- One door for what you own: By ISIN, By hand or Import a list, from the dashboard, the empty portfolio and the dialog.
+- Assistant: its settings share one card, setup and import have the page to themselves, and the empty talk no longer fills the screen. On a phone it has its own tab. The Watchlist moved to More, with a link on Markets.
+- The dashboard's alerts say how many things the check-up found; a finding about a limit opens the limits.
 
 ### 2026-12-22 (assistant, buys and sells record)
 

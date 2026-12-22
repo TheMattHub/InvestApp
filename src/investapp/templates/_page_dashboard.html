@@ -5,12 +5,9 @@
       <h1>{% if profile_updated_at %}<span id="greeting-time">Good morning</span>, {{ profile.display_name }}{% else %}Welcome to {{ app_name }}{% endif %}</h1>
       <p>{% if latest_snapshot %}Markets checked <span data-timestamp="{{ latest_snapshot.created_at }}">{{ latest_snapshot.created_at }}</span>, {{ provider_screened_count }} of {{ provider_universe_size }} assets ranked for you{% elif profile_updated_at %}Check the markets to get your first ranking.{% else %}A few questions are enough to rank the markets for you.{% endif %}</p>
     </div>
-    {% if profile_updated_at %}<div class="page-actions" style="flex-wrap:nowrap;">
-      <button type="button" class="btn btn-ghost icon-on-phone" aria-label="Ask the assistant" onclick="showPage('assistant')">{{ ic('sparkles') }}Ask the assistant</button>
-      <form method="post" action="/dashboard/monitoring">
-        <button type="submit" class="btn btn-ghost icon-on-phone" aria-label="Check markets now" data-busy="Checking markets…">{{ ic('refresh-cw') }}Check markets now</button>
-      </form>
-    </div>{% else %}<button type="button" class="btn btn-primary" onclick="startAssistantSetup()">Set up {{ app_name }}</button>{% endif %}
+    {% if profile_updated_at %}<form method="post" action="/dashboard/monitoring">
+      <button type="submit" class="btn btn-ghost icon-on-phone" aria-label="Check markets now" data-busy="Checking markets…">{{ ic('refresh-cw') }}Check markets now</button>
+    </form>{% else %}<button type="button" class="btn btn-primary" onclick="startAssistantSetup()">Set up {{ app_name }}</button>{% endif %}
   </div>
 
   {% if status_message %}<div class="notice is-ok" role="status">{{ ic('check') }}<span>{{ status_message }}</span></div>{% endif %}
@@ -41,7 +38,9 @@
       <div class="card">
         <div class="card-head"><h2>Alerts</h2>{% if alerts|length > 3 %}<a href="#system">See all{{ ic('chevron-right') }}</a>{% endif %}</div>
         {% if alerts %}<div class="stack">{% for alert in alerts[:3] %}{{ alert_item(alert) }}{% endfor %}</div>
-        {% else %}<p class="text-sm text-muted">Nothing needs your attention.</p>{% endif %}
+        {% else %}<p class="text-sm text-muted" id="alerts-none">Nothing needs your attention.</p>{% endif %}
+        <!-- What the assistant's check-up found (JS rendered) -->
+        <a id="alerts-findings" class="card-link" href="#assistant" hidden></a>
       </div>
 
       {% if profile_updated_at %}
