@@ -1,9 +1,14 @@
 import json
+import os
+import tempfile
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Body, File, HTTPException, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.background import BackgroundTask
 
+from investapp.services import db_backup
 from investapp.services.git_backup import get_git_backup_service
 from investapp.storage import AppRepository
 
@@ -23,6 +28,25 @@ def export_data() -> Response:
         content=json.dumps(payload, indent=2, ensure_ascii=True),
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/full-copy")
+def download_full_copy() -> FileResponse:
+    """The whole database without keys or passwords. Leaves the nightly copies alone."""
+    handle, name = tempfile.mkstemp(suffix=".db.gz")
+    os.close(handle)
+    path = Path(name)
+    try:
+        db_backup.write_copy(path)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return FileResponse(
+        path,
+        media_type="application/gzip",
+        filename=db_backup.copy_name(),
+        background=BackgroundTask(path.unlink, missing_ok=True),
     )
 
 

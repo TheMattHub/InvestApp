@@ -28,3 +28,39 @@ jobs:
 
       - name: Test
         run: pytest tests/ -q
+
+  # Builds the image and starts it through the compose file. The unit tests run from the
+  # repository, so they cannot see a file missing from the image.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuses to start without a login
+        run: |
+          docker build -t investapp-check .
+          if docker run --rm investapp-check > start.log 2>&1; then exit 1; fi
+          grep -q "needs a login" start.log
+
+      - name: Start with a login
+        run: |
+          cp .env.example .env
+          sed -i -e 's/^INVESTAPP_AUTH_USERNAME=.*/INVESTAPP_AUTH_USERNAME=ci/' \
+                 -e 's/^INVESTAPP_AUTH_PASSWORD=.*/INVESTAPP_AUTH_PASSWORD=ci-only-password/' \
+                 -e 's/^INVESTAPP_MARKET_PROVIDER=.*/INVESTAPP_MARKET_PROVIDER=demo/' .env
+          docker compose up -d --build --wait --wait-timeout 180
+
+      - name: Assets present, data survives replacing the container
+        run: |
+          api() { curl -sf -u ci:ci-only-password "$@"; }
+          api -X POST localhost:8080/api/system/initialize-catalog | tee seed.json
+          python3 -c "import json; assert json.load(open('seed.json'))['active'] > 1000"
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          api localhost:8080/api/system/catalog-status | tee after.json
+          python3 -c "import json; assert json.load(open('after.json'))['active'] > 1000"
+          docker compose exec -T investapp investapp backup
+
+      - name: Container log
+        if: failure()
+        run: docker compose logs

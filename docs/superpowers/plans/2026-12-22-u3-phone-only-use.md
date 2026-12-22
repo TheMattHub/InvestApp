@@ -3,8 +3,9 @@
 **Goal:** open InvestApp from the phone with no computer on. That needs a machine that is always
 on, a private way to reach it, and a home-screen icon.
 
-**Status (2026-12-22):** everything that does not depend on the host is built. The host is the
-user's decision. Nothing has been deployed and no account created.
+**Status (2026-12-22):** everything that does not depend on the host is built. The user
+wants no deployment yet, so the host choice is on hold. Nothing has been deployed and no account
+created.
 
 ## Recommendation
 
@@ -83,14 +84,14 @@ How the figures are built:
 
 ## Risks to check in the trial week
 
-- **Yahoo limits (the main risk):** on 2026-12-22, live quotes and company data failed with "Too Many
-  Requests" from one cloud environment, while price history worked. That is one address, not
-  proof about every provider, and no home connection or rented server was compared. Without live quotes
-  the app has no current prices, which is why the test comes first.
+- **Yahoo limits (the main risk):** on 2026-12-22, live quotes from one cloud environment were
+  unreliable: some runs failed with "Too Many Requests" or returned nothing, others got 473 of
+  500 quotes minutes later. No home connection or rented server was compared. Without live quotes the
+  app has no current prices, which is why the test comes first and runs several times.
 - **Machine name:** Tailscale's HTTPS publishes the machine name in a public certificate list
   ([docs](https://tailscale.com/docs/how-to/set-up-https-certificates)). Pick a neutral name.
-- **Copies:** nightly copies sit on the same disk as the database. Copy one elsewhere now and
-  then, or keep the provider's backups on.
+- **Copies:** nightly copies sit on the same disk as the database. Use "Download full copy"
+  on the Data page now and then, or keep the provider's backups on.
 
 ## Built (independent of the host)
 
@@ -101,6 +102,9 @@ How the figures are built:
 - [x] Docker image includes the asset lists and catalog scripts it needs; compose file with restart
       policy, health check and the database on a volume
 - [x] Weekly and monthly jobs missed during downtime run after the restart
+- [x] Works behind a login proxy such as Cloudflare Access (manifest cookie, 401 on expiry)
+- [x] CI builds the image, starts it and checks the data survives replacing the container
+- [x] Full copy download on the Data page
 - [x] Nightly database copies without keys or passwords; JSON import restores holdings
 
 There is no offline mode: without a connection the app does not open.

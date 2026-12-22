@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import os
 import re
 import sqlite3
 import struct
@@ -106,10 +107,13 @@ def test_database_backup_is_complete_and_has_no_secrets(repo, monkeypatch, tmp_p
 
     leftover = db_backup.backup_dir() / ".tmp-killed"
     leftover.mkdir(parents=True)
+    (db_backup.backup_dir() / ".tmp-in-use").mkdir()
+    os.utime(leftover, (0, 0))
     path = db_backup.create_backup(keep=7)
     raw = gzip.decompress(path.read_bytes())
     assert b"secret-value" not in raw
-    assert [p.name for p in db_backup.backup_dir().iterdir()] == [path.name]
+    assert [p.name for p in db_backup.backup_dir().iterdir() if p.name != ".tmp-in-use"] == [path.name]
+    assert (db_backup.backup_dir() / ".tmp-in-use").exists()
 
     restored = tmp_path / "restored.db"
     restored.write_bytes(raw)
@@ -119,6 +123,21 @@ def test_database_backup_is_complete_and_has_no_secrets(repo, monkeypatch, tmp_p
     assert connection.execute("SELECT key FROM app_settings").fetchall() == [("ai_provider",)]
     connection.close()
     assert repo.get_all_settings()["github_token"] == secrets["github_token"]  # original untouched
+
+
+def test_full_copy_download(repo, monkeypatch, tmp_path):
+    monkeypatch.setattr(db_backup.tempfile, "tempdir", str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+    repo.save_settings({"smtp_password": "secret-value"})
+    _save_holding(repo)
+    response = TestClient(create_app()).get("/api/data/full-copy")
+    assert response.status_code == 200
+    assert re.search(r'filename="investapp-\d{8}T\d{6}Z\.db\.gz"', response.headers["content-disposition"])
+    raw = gzip.decompress(response.content)
+    assert raw.startswith(b"SQLite format 3") and b"ACME" in raw and b"secret-value" not in raw
+    # Nothing stays behind, and the nightly copies are not touched.
+    assert list((tmp_path / "tmp").iterdir()) == []
+    assert list(db_backup.backup_dir().iterdir()) == []
 
 
 def test_old_database_backups_are_deleted(repo):

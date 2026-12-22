@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**541 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**542 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
@@ -21,7 +21,7 @@ Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pyda
 - `services/trend.py` — `analyze_all()` bulk history + per-symbol analysis
 - `services/history_backfill.py` — `HistoryBackfillService.backfill_symbols(symbols, years=10, max_workers=4)` daemon-thread post-monitoring. Env: `INVESTAPP_BACKFILL_ENABLED=1`, `_TOP_N=400`, `_YEARS=10`, `_MAX_WORKERS=4`.
 - `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`, AI keys (`ai_provider=none|anthropic|local`, `anthropic_api_key`, `ai_local_base_url`, `ai_local_model`, `ai_model_default`, `ai_model_thorough`, `ai_monthly_budget_usd=90`, `ai_tier3_share_pct=0`, `ai_share_portfolio_weights=0`)
-- `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. CLI `investapp backup`
+- `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)

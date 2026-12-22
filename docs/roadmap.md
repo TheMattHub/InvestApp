@@ -38,7 +38,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 ### B2 — Deferred items and phone · [plan](superpowers/plans/2026-10-31-ai-tier-b2-deferred-and-phone.md) · done
 
 - Batch API for the weekly analysis, AI-written ETF thesis, per-region and per-sector caps, cost basis at the purchase-date exchange rate.
-- Phone layout with a bottom tab bar. Next (U3, [plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)): use the app from the phone alone. Login, home-screen install, Docker and backup fixes are built; the always-on host is the user's choice.
+- Phone layout with a bottom tab bar. Next (U3, [plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)): use the app from the phone alone. Login, home-screen install, Docker and backup fixes are built; the host choice is on hold until the user wants to deploy.
 
 ### Phase C — Depth and accountability (plan written after Phase B ships)
 

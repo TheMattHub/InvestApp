@@ -4,7 +4,7 @@
 
 - Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 508 tests. B2 wave-end review fixed (b132bbd).
 - U3 host-independent part built 2026-12-22 (login, home-screen install, Docker, backups).
-- Next: the user's host choice for U3; Phase C plan.
+- Next: Phase C plan. U3 host choice on hold (user wants no deployment yet, 2026-12-22).
 
 ## Bug register
 

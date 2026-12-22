@@ -11,6 +11,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 _PREFIX = "investapp-"
 _SUFFIX = ".db.gz"
+_LEFTOVER_SECONDS = 3600
 # Free-text columns where an error message could quote a key (e.g. inside a request URL).
 _TEXT_COLUMNS = (
     ("notification_deliveries", "error_message"),
@@ -50,21 +52,25 @@ def _strip_secrets(connection: sqlite3.Connection, secret_values: list[str]) -> 
     connection.execute("PRAGMA journal_mode = DELETE")
 
 
-def create_backup(keep: int) -> Path:
-    """Write one compressed copy next to the database and delete all but the newest `keep`."""
-    target_dir = backup_dir()
-    target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # A killed run can leave an unfinished copy, secrets included.
+def _remove_leftovers(target_dir: Path) -> None:
+    """A killed run can leave an unfinished copy, secrets included. The age check spares a copy
+    that another request is writing right now."""
     for leftover in target_dir.glob(".tmp-*"):
-        shutil.rmtree(leftover, ignore_errors=True)
+        if time.time() - leftover.stat().st_mtime > _LEFTOVER_SECONDS:
+            shutil.rmtree(leftover, ignore_errors=True)
+
+
+def write_copy(target: Path) -> None:
+    """Write a compressed copy of the database, without secrets, to `target`."""
+    work_root = backup_dir()
+    work_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _remove_leftovers(work_root)
     settings = AppSettingsService()
     secret_values = [value for key in SECRET_KEYS if (value := settings.get(key))]
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    target = target_dir / f"{_PREFIX}{stamp}{_SUFFIX}"
 
-    # The unfinished copy still holds the secrets: it stays in a private directory, which is
-    # removed on any error. It is on the same disk so the final rename is atomic.
-    with tempfile.TemporaryDirectory(prefix=".tmp-", dir=target_dir) as work:
+    # The unfinished copy still holds the secrets: it stays in a private directory next to the
+    # database, which is removed on any error.
+    with tempfile.TemporaryDirectory(prefix=".tmp-", dir=work_root) as work:
         plain, packed = Path(work) / "copy.db", Path(work) / "copy.db.gz"
         source_path = resolve_path(get_settings().database_path)
         with (
@@ -76,9 +82,18 @@ def create_backup(keep: int) -> Path:
         with plain.open("rb") as raw, gzip.open(packed, "wb", compresslevel=6) as out:
             shutil.copyfileobj(raw, out)
         os.chmod(packed, 0o600)
-        os.replace(packed, target)
+        shutil.move(packed, target)
 
-    for old in sorted(target_dir.glob(f"{_PREFIX}*{_SUFFIX}"), reverse=True)[max(keep, 1):]:
+
+def copy_name() -> str:
+    return f"{_PREFIX}{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}{_SUFFIX}"
+
+
+def create_backup(keep: int) -> Path:
+    """Write one copy to the backups folder and delete all but the newest `keep`."""
+    target = backup_dir() / copy_name()
+    write_copy(target)
+    for old in sorted(target.parent.glob(f"{_PREFIX}*{_SUFFIX}"), reverse=True)[max(keep, 1):]:
         old.unlink()
     logger.info("Database backup written: %s", target.name)
     return target

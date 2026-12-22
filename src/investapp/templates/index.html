@@ -3247,13 +3247,18 @@
         <div class="card">
           <h2>Export backup</h2>
           <p class="text-sm text-muted" style="margin-bottom:16px;">
-            Downloads a <code>.json</code> file containing your profile, watchlist, alert history,
+            Downloads a <code>.json</code> file containing your profile, watchlist, holdings, alert history,
             and the last 20 recommendation snapshots. Price snapshots and job logs are excluded —
             they are re-fetched automatically.
           </p>
           <a href="/api/data/export" class="btn btn-primary" download>
             ↓ Download backup
           </a>
+          <p class="text-sm text-muted" style="margin:18px 0 12px;">
+            <strong>Full copy:</strong> everything, including AI history, caps and prices, but no API keys
+            or passwords. For moving or repairing an installation; restore it with the steps in the README.
+          </p>
+          <a href="/api/data/full-copy" class="btn btn-ghost" download>↓ Download full copy</a>
         </div>
 
         <!-- Import -->

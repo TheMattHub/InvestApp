@@ -230,6 +230,7 @@ Use the **Data** page to:
 - **Export** all your data as a `.json` file
 - **Import** a backup file from any InvestApp installation
 - **Push to GitHub** — automated backup to a private GitHub repo
+- **Download a full copy** of the database (see below)
 - **Pull from GitHub** — restore from any device's backup
 
 GitHub backup credentials are set on the Config page.
@@ -240,7 +241,7 @@ without quantities: export again.
 
 **Full database copy.** `investapp backup` writes a compressed copy of everything (AI history, caps
 and prices too) to a `backups` folder next to the database, with API keys, tokens and passwords
-removed. The Docker image does this nightly and keeps 7 (`INVESTAPP_DB_BACKUP_KEEP`).
+removed. "Download full copy" on the Data page gives you the same file. The Docker image does this nightly and keeps 7 (`INVESTAPP_DB_BACKUP_KEEP`).
 
 **Restore a full database copy** into the Docker volume:
 
