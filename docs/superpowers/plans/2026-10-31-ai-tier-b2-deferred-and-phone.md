@@ -142,7 +142,7 @@
   - a small cloud VM or container host with the same image, behind HTTPS and a login
 - Whatever the host: login required (the roadmap's "authentication" item moves earlier), HTTPS, secrets in env not in the DB dump, the database backed up, scheduled jobs keep running there.
 - Phone side: a web-app manifest and icon so the page installs to the home screen (PWA); no native app.
-- Decision needed from the user (host option) after U2; U3 gets its own short plan.
+- Decision needed from the user (host option) after U2; U3 has its own [plan](2026-12-22-u3-phone-only-use.md).
 
 ## Waves
 

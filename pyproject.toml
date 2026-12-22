@@ -44,6 +44,9 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+investapp = ["templates/*", "static/*", "static/icons/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

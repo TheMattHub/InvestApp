@@ -1,0 +1,26 @@
+# InvestApp on an always-on host. Copy .env.example to .env, set the login, then:
+#   docker compose up -d --build
+# Keys belong in .env on the host: it is never copied into the image or the backups.
+services:
+  investapp:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Repeated here because values in .env (written for a laptop) would override the image's,
+      # and a database outside /data is lost when the container is replaced.
+      INVESTAPP_ENV: production
+      INVESTAPP_DATABASE_PATH: /data/investapp.db
+      INVESTAPP_WEB_HOST: 0.0.0.0
+      INVESTAPP_WEB_PORT: "8080"
+      # Trust the proxy's X-Forwarded headers (HTTPS cookie, sign-in limit per address). Safe only
+      # because the port below is published on this machine alone.
+      FORWARDED_ALLOW_IPS: "*"
+    ports:
+      # Not reachable from outside: Tailscale Serve or an HTTPS proxy on the host forwards to it.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - investapp-data:/data
+
+volumes:
+  investapp-data:
