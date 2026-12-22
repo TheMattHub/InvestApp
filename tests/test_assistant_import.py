@@ -1,6 +1,7 @@
 """Holdings from a pasted list or a broker's file. The files below are invented."""
 import pytest
 from fastapi.testclient import TestClient
+from test_assistant import ASSETS, _asset
 
 from investapp.app import create_app
 from investapp.services.assistant import holdings_import as module
@@ -8,7 +9,6 @@ from investapp.services.assistant import service as service_module
 from investapp.services.assistant.changes import InvalidChange
 from investapp.services.assistant.holdings_import import Answers, HoldingsImport
 from investapp.storage import AppRepository, init_db
-from tests.test_assistant import ASSETS, _asset
 
 LISTED = [*ASSETS,
           _asset("EUNL.DE", "iShares Core MSCI World UCITS ETF", isin="IE00B4L5Y983"),

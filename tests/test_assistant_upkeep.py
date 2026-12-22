@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from test_assistant import ASSETS, _asset
 
 from investapp.app import create_app
 from investapp.services.app_settings import AppSettingsService
@@ -15,7 +16,6 @@ from investapp.services.assistant.tools import ToolBox
 from investapp.services.notifications import NotificationService
 from investapp.services.profile import ProfileService
 from investapp.storage import AppRepository, init_db
-from tests.test_assistant import ASSETS, _asset
 
 TODAY = date(2026, 12, 22)  # a Tuesday
 LISTED = [*ASSETS, _asset("VWCE.MI", "Vanguard FTSE All-World UCITS ETF", isin="IE00BK5BQT80")]

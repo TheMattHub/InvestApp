@@ -22,7 +22,7 @@ ruff check src/
 .venv/Scripts/python.exe -m pytest tests/ -q
 ```
 
-The test suite (157 tests) should pass. Tests marked `integration` hit live
+The test suite should pass. Tests marked `integration` hit live
 external APIs (Yahoo, Stooq, FRED, RSS) and are excluded by default; run them
 with `pytest -m integration` only if you're validating an upstream data
 contract, not as part of routine PR checks.
@@ -35,6 +35,19 @@ contract, not as part of routine PR checks.
 - Add or update tests for behavior changes.
 - Open an issue first for anything beyond a small fix, so we can align on
   approach before you invest the time.
+
+## Licence and contributor agreement
+
+InvestApp is under the [AGPL-3.0](LICENSE), and its owner also offers commercial licences. For both to
+stay possible, every outside contributor accepts the [contributor agreement](CLA.md) once. You
+keep the copyright to your work.
+
+- With your first pull request, post the sentence at the end of [CLA.md](CLA.md) as a comment. A
+  pull request is not merged before that.
+- If you copy code from another project, name it and its licence in the pull request. MIT, BSD, ISC
+  and Apache-2.0 code is fine with its notice added to
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). GPL and AGPL code from others is not, because it
+  could not be part of a commercial licence.
 
 ## Reporting bugs / requesting features
 

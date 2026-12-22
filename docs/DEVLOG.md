@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 804 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 807 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -88,6 +88,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - The made-up starter profile (a name, amounts and brokers) is gone. A new install opens on the setup questions, and "Check markets now" without a profile says to set one up.
 - Known gap: the asset lists have no tag for tobacco or weapons, so excluding them on the profile form does nothing. The assistant says so.
 - Checked in Chromium at 1280, 390 and 360 px, light and dark, with invented data. Not checked in Safari.
+
+### 2026-12-22 (licence)
+- The owner chose the AGPL-3.0 in place of the MIT License. Versions published before this, including v1.0.0, stay available under MIT.
+- `AGPL-3.0-only` rather than "or later": later versions of the licence apply only if the owner adopts them.
+- `CLA.md` is new: outside contributors let the owner license their work commercially too. There were none so far: every commit is by the owner, or by Claude working for the owner.
+- Every dependency and adapted part (MIT, BSD, ISC, Apache-2.0, PSF, MPL and the fonts' OFL) can be used in an AGPL app. `THIRD_PARTY_NOTICES.md` now ships with the package and the Docker image.
+- The app links to its source code from the sidebar, the More sheet and the sign-in page.
+- Neither the licence change nor the agreement has been reviewed by a lawyer.
 
 ### 2026-12-22 (redesign)
 - The owner asked for a professional, modern, uncluttered look with a theme. Direction: an engraved share

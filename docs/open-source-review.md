@@ -4,7 +4,7 @@ For each roadmap idea: how the project it came from has changed, whether somethi
 
 **How it was checked.** Licences were read in each repository. For the projects under "Borrow", the relevant source files or documentation were read, but nothing was installed or run. Most of these projects are weeks or months old and little used, and several showed no GitHub stars when checked. So the default is to copy small, tested pieces, not to depend on them.
 
-**Licence rule.** InvestApp is public and MIT. Code under MIT, BSD or Apache-2.0 can be copied with its notice added to `THIRD_PARTY_NOTICES.md`. AGPL and EPL projects are for ideas only. No licence means no copying.
+**Licence rule.** InvestApp is public under the AGPL-3.0, and its owner wants to be able to sell commercial licences too. Code under MIT, BSD, ISC or Apache-2.0 can be copied with its notice added to `THIRD_PARTY_NOTICES.md`. GPL, AGPL and EPL projects are for ideas only: their code could not be part of a commercial licence. No licence means no copying.
 
 ## Borrow, in this order
 
