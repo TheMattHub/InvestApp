@@ -36,6 +36,7 @@ from investapp.storage import AppRepository
 
 MAX_TEXT = 2_000_000
 MAX_ASSETS = 300
+MAX_LINE, MAX_LINES = 300, 5000  # of a list without column titles
 _HEADER_WITHIN = 40  # broker files often start with the account's details
 
 # Column titles in English, Italian, German, French and Spanish, as _plain() leaves them.
@@ -160,8 +161,14 @@ def _options(**labels: str) -> list[Option]:
 def _tables(text: str) -> Iterable[list[list[str]]]:
     for delimiter in "\t;,|":
         if delimiter in text:
-            yield [[c.strip() for c in row]
-                   for row in csv.reader(text.splitlines(), delimiter=delimiter, skipinitialspace=True)]
+            try:
+                table = list(csv.reader(text.splitlines(keepends=True), delimiter=delimiter, skipinitialspace=True))
+                stray_quote = any("\n" in cell for row in table for cell in row)
+            except csv.Error:
+                stray_quote = True
+            if stray_quote:  # one quote that never closes would swallow the lines after it
+                table = [[c.strip().strip('"') for c in line.split(delimiter)] for line in text.splitlines()]
+            yield [[c.strip() for c in row] for row in table]
 
 
 def _find_header(text: str, answers: Answers) -> tuple[list[str], list[list[str]], dict[str, int]] | None:
@@ -243,9 +250,16 @@ def _from_lines(text: str) -> tuple[list[_Row], list[str]]:
         r"(?:,?\s*(?:(?:bought|on|in|since)\s+)*(?P<d>\d{4}-\d\d?-\d\d?|\d\d?[./-]\d\d?[./-]\d{4}))?", re.IGNORECASE)
     trailing = re.compile(rf"(?P<name>.*?[^\W\d].*?):?\s+(?P<q>{_NUMBER})(?:\s+(?:at |@ ?)?{money.format('a')}\s*"
                           rf"(?P<p>{_NUMBER})\s*{money.format('b')})?", re.IGNORECASE)
-    for line in text.splitlines():
+    lines = text.splitlines()
+    if len(lines) > MAX_LINES:
+        raise InvalidChange(f"This list has more than {MAX_LINES:,} lines and no column titles I know. Check the file.")
+    for line in lines:
+        line = line if len(line) <= 4 * MAX_LINE else line[: 4 * MAX_LINE]
         line = re.sub(r"\s+", " ", re.sub(r"\t", ";", line)).strip(" -*•;")
         if not line:
+            continue
+        if len(line) > MAX_LINE:  # not a holding, and slow to search
+            unread.append(f"{line[:80]}…")
             continue
         tight = line.count(",") > 1 and not re.search(r"[;|]|,\s", line)  # VWCE,10,110
         cells = [c.strip() for c in re.split(r"," if tight else r";|\||,\s|,(?=\D)|(?<=\D),", line) if c.strip()]

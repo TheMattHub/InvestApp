@@ -148,7 +148,10 @@ class ToolBox:
                 out["weights"] = {k: {n: f"{v}%" for n, v in part.items()} for k, part in weights.items()}
             else:
                 out["weights"] = "not shared; the person can allow percentages under Settings"
-            out["to_check"] = [f.title for f in checkup.check(self._repo)][:6]
+            out["to_check"] = [
+                f.title for f in checkup.check(self._repo)
+                # "above your limit" next to the limits gives away a least weight.
+                if self._share or not f.key.startswith("over:")][:6]
         else:
             out["holdings"] = "none recorded"
         return compact(out)

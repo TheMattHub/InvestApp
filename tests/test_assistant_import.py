@@ -166,6 +166,24 @@ def test_unreadable_input_is_explained(repo) -> None:
     assert reply.left_out == ["“some words only”, which I could not read"]
 
 
+def test_a_stray_quote_does_not_swallow_the_file(repo) -> None:
+    rows = "\n".join(f"X{i},TV holder {i},1,1" for i in range(200))
+    text = 'Ticker,Name,Shares,Average price\nENEL,"5.5 TV with an unclosed quote,5,6.1\nVWCE,Vanguard FTSE All-World UCITS ETF,10,110\n'
+    assert _rows(_read(repo, text, assets={"ENEL": "ENEL.MI"}))["VWCE.DE"][:2] == (10, 110)
+    long = text + rows + "\n" + "Y,filler,1,1\n" * 12_000  # past the csv module's field limit
+    assert _read(repo, long, assets={"ENEL": "ENEL.MI"}).left_out
+
+
+def test_a_wrong_paste_is_refused_quickly(repo) -> None:
+    import time
+    start = time.monotonic()
+    reply = _read(repo, "10 VWCE at 110\n" + "word 1 " * 280_000)
+    assert _rows(reply)["VWCE.DE"][0] == 10 and len(reply.left_out) == 1
+    with pytest.raises(InvalidChange, match="lines"):
+        _read(repo, "a b 1 2 x\n" * 100_000)
+    assert time.monotonic() - start < 2
+
+
 def test_api(repo) -> None:
     client = TestClient(create_app())
     ok = client.post("/api/assistant/import", json={"text": "10 VWCE at 100"}).json()

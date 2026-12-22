@@ -303,3 +303,35 @@ def test_spelled_numbers_become_digits_only_before_a_unit() -> None:
     assert commands.digits("two thousand five hundred euros") == "2500 euros"
     assert commands.digits("max four percent per stock") == "max 4% per stock"
     assert commands.digits("watch Capital One") == "watch Capital One"
+
+
+@pytest.mark.parametrize("said", [
+    "I have 5000EUR", "I have 12500usd", "EUR5000 to invest", "I own 10shares of it", "VWCE x20", "ho 2mila euro",
+    "about 1e5", "raise my budget to 2000", "sold my car for 2000", "from 1950 to 2050", "I put in 2000", "I paid in 2000",
+    "I invested it in 2000", "add 2000 a month", "in 2000 a month", "EUR1,250.50 each", "sell DAX 5000", "MSCI 2000 please",
+    "7k5 or so", "99999.HK", "ABC1234567890", "limit 1950.5", "I get 3000CHF.", "budget:2000", "5_000 now",
+])
+def test_an_amount_in_disguise_is_hidden(said) -> None:
+    from investapp.services.assistant.masking import Vault
+    vault = Vault()
+    sent = vault.mask(said)
+    assert not any(c.isdigit() for c in vault.without_labels(sent)), sent
+    assert vault.fill(sent) == said
+
+
+def test_years_indices_and_listed_tickers_stay_readable() -> None:
+    from investapp.services.assistant.masking import Vault
+    for said in ("What happened in 2008?", "since 2020 and until 2030", "the S&P 500 or the Stoxx Europe 600",
+                 "is IE00BK5BQT80 good", "results in Q4", "0700.HK", "over 10 years at 5%"):
+        assert Vault().mask(said) == said
+
+
+def test_a_limit_finding_is_kept_from_the_ai_unless_percentages_are_shared(repo, monkeypatch) -> None:
+    from investapp.services.assistant import checkup
+    monkeypatch.setattr(checkup, "check", lambda r: [
+        checkup.Finding(key="over:AAPL", title="AAPL is above your limit", detail=""),
+        checkup.Finding(key="no-date:AAPL", title="The purchase date is missing", detail="")])
+    service = service_module.AssistantService(repo)
+    service.log.apply(service.handle("I own 10 VWCE at 110").change_set.set_id)
+    assert "above your limit" not in tools.ToolBox(repo, Vault(), False, False).run("get_situation", {})
+    assert "above your limit" in tools.ToolBox(repo, Vault(), True, False).run("get_situation", {})
