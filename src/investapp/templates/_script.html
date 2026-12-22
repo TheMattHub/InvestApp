@@ -647,13 +647,14 @@
     return `<div class="arow" data-symbol="${_esc(r.symbol)}" data-name="${_esc(r.name)}" data-isin="${_esc(r.isin)}" data-asset-type="${_esc(r.asset_type)}">
       <div class="arow-main" onclick="toggleRow(this, event)">
         <div class="arow-id"><span class="arow-sym">${_esc(r.symbol)}</span><span class="arow-name">${_esc(r.name)}</span></div>
-        <div class="arow-tags"><span class="pill pill-default">${_esc(r.asset_type)}</span></div>
+        <div class="arow-tags">${r.not_sold ? '<span class="pill pill-amber" title="Usually not sold to private investors in the EU and UK">Not sold in EU</span>' : ''}<span class="pill pill-default">${_esc(r.asset_type)}</span></div>
         <div class="arow-num">${price != null ? `${_fmt(price)} <span class="text-xs text-subtle" style="display:inline">${_esc(r.price_currency)}</span>` : '<span class="text-subtle">–</span>'}</div>
         <span class="hide-phone"></span>
         <div class="arow-actions"><button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for ${_esc(r.symbol)}">${_ic('chevron-down')}</button></div>
       </div>
       <div class="arow-more is-flush">
         <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}</dl>
+        ${r.not_sold ? `<p>{{ not_sold_label }}</p>` : ''}
         <div class="btn-row">${chart}
           <button class="btn btn-ghost btn-sm" onclick="quickAddToWatchlist(${sym},${name},${aid},${atype},this)">${_ic('star')}Watch</button>
           <button class="btn btn-ghost btn-sm" onclick="openPortfolioModal(${sym},${name},${aid},${atype},${price},${cur})">${_ic('plus')}Add to portfolio</button>

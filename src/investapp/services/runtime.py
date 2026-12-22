@@ -3,6 +3,7 @@ import logging
 import threading
 from datetime import UTC, datetime
 
+from investapp.catalog import by_symbol, load_catalog
 from investapp.config import get_settings
 from investapp.models import (
     AlertPreview,
@@ -234,9 +235,20 @@ class MonitoringWorkflow:
         symbols = [e.symbol for e in extra_entries]
         quotes = stack.quote_provider.fetch_quotes(symbols)
 
+        catalog = by_symbol(load_catalog())
         extra_candidates: list[AssetCandidate] = []
         for entry in extra_entries:
             quote = quotes.get(entry.symbol.upper()) or quotes.get(entry.symbol)
+            asset = catalog.get(entry.symbol.upper())
+            if asset is not None:  # left out by the profile's filters, but its facts are known
+                extra_candidates.append(asset.model_copy(update={
+                    "symbol": entry.symbol,
+                    "latest_price": quote.latest_price if quote else None,
+                    "price_currency": quote.price_currency if quote else asset.price_currency,
+                    "price_change_percent": quote.price_change_percent if quote else None,
+                    "data_source": quote.source if quote else "watchlist",
+                }))
+                continue
             extra_candidates.append(
                 AssetCandidate(
                     asset_id=entry.asset_id or entry.symbol,

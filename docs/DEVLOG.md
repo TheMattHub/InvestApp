@@ -207,6 +207,11 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - A typed `AAPL` is stored as `AAPL.US`, the catalog's spelling. Holdings saved earlier under the plain ticker keep it and now get their region and sector.
 - A new holding stood at cost with a 0% return until the next refresh. Saving it now fetches its price. When that fails, the Dashboard and Portfolio say there is no price instead of showing 0%.
 
+### 2026-12-22 (ETFs not sold in the EU)
+- For the Italian starter profile, 7 of the 10 assets scoring 100 were US ETFs, which brokers may not sell to private investors in the EU without an EU information sheet (PRIIPs). They are now left out of the ranking when the profile's country is in the EU, EEA or UK, or when every trading platform chosen serves only those countries (owner's request), and marked in search.
+- Ruling: no broker is treated as selling them to EU residents; the other platforms also serve clients elsewhere, so they decide nothing by themselves. US ETFs are told by listing or ISIN. Cost if wrong: an investor classed as professional, who may buy them, has to find them through search.
+- A watched or held asset that the profile's filters leave out now keeps its own sectors, regions and risk in the ranking, instead of being treated as a global balanced ETF.
+
 ### 2026-12-22 (automated trading on simulated money)
 - Built `services/trading/`, `routers/trading.py`, the Trading page, the 5-minute `trading_check` job and `investapp trading-reset`. Design and threat model: `docs/superpowers/specs/2026-12-22-automated-trading-design.md`.
 - Ruling: limits, locks and results are read back from the hash-chained log, so there is no second copy to tamper with. Cost: the whole chain is read at each request.

@@ -18,6 +18,7 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `services/universe_loader.py` — reads `data/universes/*.csv`, thread-safe; `_slugify(symbol) = re.sub(r"[^a-z0-9]+", "-", symbol.lower())`
 - `services/providers.py` — `YahooBatchedQuoteProvider` (100/batch, 4 workers), `YahooQuoteProvider`, `ScreeningEngine`, `_CANDIDATE_LIMIT=400`
 - `services/yahoo_health.py` — last Yahoo refusal (401/403/429) per area (`quotes`, `prices`, `fundamentals`), in memory; `warnings()` feeds the Dashboard and Provider Stack card; 15 min pause after a refused crumb. Batched quotes with no answer fall back to the chart endpoint (one request per symbol, 20 s limit, answers shared 5 min). `fetch_quotes_checked(symbols) → (quotes, unanswered)`: unanswered says nothing about the symbol, so `verify_batch` never counts it as a failure
+- `services/platforms.py` — broker availability; `not_sold_to(profile, …)`: US ETFs brokers may not sell to private investors in the EU/EEA/UK (PRIIPs). Applies when the profile's country is there, or when every chosen platform serves only those countries (`_EU_UK_ONLY_PLATFORMS`). Left out of the ranking for those people, ranked last when watched, marked "Not sold in EU" (`not_sold` in `/api/universe/search`). Everyone else gets no restriction
 - `services/recommendations.py` — `_score_candidate()` (Scoring table below)
 - `services/discovery.py` — `DiscoveryService.get_summary(profile, *, live_tiers, repo)`
 - `services/runtime.py` — monitoring cycle, tier refresh, catalog build/verify, `recompute_active_universe()`
