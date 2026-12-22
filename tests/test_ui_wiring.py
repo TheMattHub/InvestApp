@@ -37,7 +37,7 @@ def test_portfolio_tabs_have_panes_and_new_features_lead_to_each_other(monkeypat
     html = _page(monkeypatch, tmp_path)
     page = html.split('<section id="page-portfolio"', 1)[1].split("</section>", 1)[0]
     tabs = re.findall(r'data-form-tab="(\w+)"', page)
-    assert tabs == ["holdings", "trades", "mix", "limits"]
+    assert tabs == ["holdings", "trades", "mix", "plan", "limits"]
     assert all(f'id="ftab-{t}"' in page for t in tabs)
     # A finding about a limit opens the tab that shows the limits.
     assert "openPortfolioTab(f.tab)" in html

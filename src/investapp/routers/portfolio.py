@@ -7,6 +7,7 @@ from investapp.models import (
     AllocationBreakdown,
     HoldingMetadata,
     IsinLookupResult,
+    MoneySplit,
     PortfolioSummary,
     PortfolioValueHistory,
     TransactionInput,
@@ -16,6 +17,7 @@ from investapp.routers.prices import daily_history
 from investapp.routers.transactions import save
 from investapp.services import company_exposure
 from investapp.services.isin_lookup import IsinLookupService
+from investapp.services.money_split import split_money
 from investapp.services.portfolio import PortfolioService
 from investapp.services.transactions import TransactionService
 from investapp.services.true_returns import true_returns
@@ -36,6 +38,19 @@ def portfolio_summary(
     repo: AppRepository = Depends(get_repository),
 ) -> PortfolioSummary:
     return portfolio_service.get_portfolio_summary(profile_id, repo)
+
+
+@router.get("/split", response_model=MoneySplit)
+def split_new_money(
+    amount: float | None = Query(None, ge=0, le=1e9, allow_inf_nan=False),
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> MoneySplit:
+    """Divide new money towards the plan; without an amount, the profile's monthly budget."""
+    saved = repo.get_profile(profile_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Save your profile first.")
+    return split_money(repo, saved[0], amount, profile_id)
 
 
 @router.get("/returns", response_model=TrueReturns)
