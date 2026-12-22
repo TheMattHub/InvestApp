@@ -1744,6 +1744,8 @@
                               onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆ Watch</button>
                       <button class="btn btn-ghost btn-sm"
                               onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋ Portfolio</button>
+                      <button class="btn btn-ghost btn-sm" data-dd-symbol="{{ c.symbol }}" data-dd-name="{{ c.name }}"
+                              onclick="event.stopPropagation(); openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">🔬 Deep dive</button>
                     </div>
                     {% if entry.recommendation.platform_availability %}
                       <div class="text-xs text-muted" style="margin-top:6px;">{{ entry.recommendation.platform_availability.label }}</div>
@@ -2115,11 +2117,13 @@
                           {% endif %}
                         </div>
                       {% endif %}
-                      <div style="display:flex;gap:4px;margin-top:6px;">
+                      <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap;">
                         <button class="btn btn-ghost btn-sm btn-xs"
                                 onclick="event.stopPropagation(); quickAddToWatchlist({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, this)">☆ Watch</button>
                         <button class="btn btn-ghost btn-sm btn-xs"
                                 onclick="event.stopPropagation(); openPortfolioModal({{ c.symbol|tojson }}, {{ c.name|tojson }}, {{ c.asset_id|tojson }}, {{ c.asset_type|tojson }}, {{ c.latest_price|tojson }}, {{ (c.price_currency or '')|tojson }})">＋ Portfolio</button>
+                        <button class="btn btn-ghost btn-sm btn-xs" data-dd-symbol="{{ c.symbol }}" data-dd-name="{{ c.name }}"
+                                onclick="event.stopPropagation(); openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">🔬 Deep dive</button>
                       </div>
                     </div>
                     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
@@ -2779,6 +2783,9 @@
 
       <!-- KPI row (JS rendered) -->
       <div id="portfolio-kpis" class="kpi-grid" style="margin-bottom:20px;"></div>
+
+      <!-- Held assets whose AI view turned negative (JS rendered; hidden when there are none) -->
+      <div id="deep-dive-suggestions" class="card-sm" style="display:none;margin-bottom:12px;"></div>
 
       <!-- Holdings list (JS rendered) -->
       <div id="portfolio-holdings" style="margin-bottom:4px;"></div>
@@ -4159,7 +4166,8 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         <button class="btn btn-ghost btn-sm" style="font-size:0.75rem;padding:4px 10px;"
           onclick="event.stopPropagation(); quickAddToWatchlist(${sym},${name},${aid},${atype},this)">☆ Watch</button>
         <button class="btn btn-ghost btn-sm" style="font-size:0.75rem;padding:4px 10px;"
-          onclick="event.stopPropagation(); openPortfolioModal(${sym},${name},${aid},${atype},${price},${cur})">＋ Portfolio</button>`;
+          onclick="event.stopPropagation(); openPortfolioModal(${sym},${name},${aid},${atype},${price},${cur})">＋ Portfolio</button>
+        ${_deepDiveBtn(r.symbol, r.name, 'font-size:0.75rem;padding:4px 10px;')}`;
 
       if (r.active) {
         // Active card — shows price if available
@@ -4537,6 +4545,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
 
       renderAllocation(allocation);
       renderCurrencyExposure(summary);
+      loadDeepDiveSuggestions();
       loadAssessmentLatest();
       loadCaps();
       setTimeout(initAnimations, 30);
@@ -4578,6 +4587,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           <span style="font-size:0.8rem;color:${pnlColor};font-weight:600;">${pnlStr}</span>
           ${h.entry_price != null ? `<span class="text-xs text-muted">avg ${Number(h.entry_price).toFixed(2)} ${_esc(h.price_currency||'')}</span>` : ''}
           ${h.cost_at_today_fx ? '<span class="text-xs text-muted" title="No purchase-date exchange rate: cost converted at today\'s rate">cost at today\'s rate</span>' : ''}
+          ${_deepDiveBtn(h.symbol, h.name, 'margin-left:auto;')}
         </div>
       </div>`;
     }
@@ -5349,6 +5359,169 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       } catch (e) { _capsMsg(e.message, true); }
     }
 
+    // ── Deep dive (one asset, on demand) ──────────────
+    let _ddAsset = null;     // {symbol, name} shown in the modal; null when it is closed
+    let _ddRunning = null;   // symbol of the run being polled
+    let _ddPoll = null;
+    let _ddGen = 0;          // drops estimate/report replies that a newer request overtook
+    const _DD_STEPS = ['Collecting data and building the case for it…', 'Building the case against it…', 'Weighing both sides…'];
+
+    function _deepDiveBtn(symbol, name, style) {
+      return `<button class="btn btn-ghost btn-sm" style="${style || ''}" data-dd-symbol="${_esc(symbol)}" data-dd-name="${_esc(name)}"
+          onclick="event.stopPropagation(); openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">🔬 Deep dive</button>`;
+    }
+    function _ddShows(symbol) { return _ddAsset !== null && _ddAsset.symbol === symbol; }
+    function _ddMsg(text, isErr) {
+      const el = document.getElementById('dd-status');
+      el.textContent = text || '';
+      el.style.color = isErr ? 'var(--red)' : '';
+    }
+    function _ddSetRun(html) { document.getElementById('dd-run').innerHTML = html; }
+
+    async function openDeepDive(symbol, name) {
+      symbol = symbol.trim().toUpperCase();
+      _ddAsset = { symbol, name: name || symbol };
+      document.getElementById('dd-symbol').textContent = symbol;
+      document.getElementById('dd-name').textContent = _ddAsset.name;
+      document.getElementById('dd-report').innerHTML = '';
+      _ddMsg('');
+      _ddSetRun('');
+      document.getElementById('dd-backdrop').classList.add('open');
+      loadDeepDiveLatest(symbol);
+      // A run started before a page reload is still going on the server: pick it up again.
+      try {
+        const j = await (await fetch('/api/ai/jobs/current')).json();
+        if (j.status === 'running' && j.kind === 'deep_dive' && j.subject === symbol) {
+          _ddStartPolling(symbol);
+          return;
+        }
+      } catch (e) { /* the estimate below reports a server that is down */ }
+      if (_ddShows(symbol)) deepDiveEstimate(false);
+    }
+    function closeDeepDive() {
+      document.getElementById('dd-backdrop').classList.remove('open');
+      _ddAsset = null;
+    }
+
+    async function loadDeepDiveLatest(symbol) {
+      try {
+        const r = await fetch(`/api/ai/deep-dive/${encodeURIComponent(symbol)}/latest`);
+        const d = r.ok ? (await r.json()).deep_dive : null;
+        if (d && _ddShows(symbol)) _renderDeepDive(d);
+      } catch (e) { if (_ddShows(symbol)) _ddMsg(e.message, true); }
+    }
+
+    async function deepDiveEstimate(thorough) {
+      const { symbol } = _ddAsset;
+      const gen = ++_ddGen;
+      _ddMsg('Estimating…');
+      try {
+        const r = await fetch('/api/ai/deep-dive/estimate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol, thorough }) });
+        const j = await r.json();
+        if (gen !== _ddGen || !_ddShows(symbol)) return;
+        if (!r.ok) { _ddMsg('No deep dive is possible for this symbol.', true); return; }
+        if (!j.ok) { _ddMsg(j.detail || 'Deep dive is not available.', true); return; }
+        _ddMsg('');
+        const short = Number(j.estimated_cost_usd) > Number(j.remaining_usd);
+        _ddSetRun(`<div class="card-sm">
+          <div class="text-sm">One AI argues for this asset, one against it, and a third decides.</div>
+          <div class="text-sm" style="margin-top:6px;">Costs at most ${_usd(j.estimated_cost_usd)} · ${_usd(j.remaining_usd)} left this month</div>
+          ${j.warning ? `<div class="text-sm" style="margin-top:6px;color:var(--amber);">${_esc(j.warning)}</div>` : ''}
+          <label class="text-sm" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:32px;">
+            <input type="checkbox" id="dd-thorough" style="width:auto;" ${thorough ? 'checked' : ''} onchange="deepDiveEstimate(this.checked)" />
+            Thorough: a stronger model makes the decision</label>
+          <button class="btn btn-primary btn-sm" style="margin-top:8px;" ${short ? 'disabled' : ''} onclick="deepDiveRun()">Run deep dive</button>
+          ${short ? '<span class="text-xs" style="color:var(--red);margin-left:8px;">Not enough AI budget left.</span>' : ''}
+        </div>`);
+      } catch (e) { if (gen === _ddGen && _ddShows(symbol)) _ddMsg(e.message, true); }
+    }
+
+    async function deepDiveRun() {
+      const { symbol } = _ddAsset;
+      const thorough = document.getElementById('dd-thorough').checked;
+      ++_ddGen;
+      _ddSetRun('');
+      _ddMsg('Starting…');
+      try {
+        const r = await fetch('/api/ai/deep-dive/run', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol, thorough }) });
+        const j = await r.json();
+        if (r.ok && j.ok) { _ddStartPolling(symbol); return; }
+        if (!_ddShows(symbol)) return;
+        await deepDiveEstimate(thorough);
+        if (_ddShows(symbol)) _ddMsg(r.status === 409 ? 'AI is busy with another job. Try again when it has finished.' : (j.detail || 'Run failed'), true);
+      } catch (e) { if (_ddShows(symbol)) _ddMsg(e.message, true); }
+    }
+
+    // The run goes on when the modal is closed: a toast then says that it is ready.
+    function _ddStartPolling(symbol) {
+      _ddRunning = symbol;
+      clearInterval(_ddPoll);
+      _ddPoll = setInterval(_ddTick, 2000);
+      _ddTick();
+    }
+    async function _ddTick() {
+      const symbol = _ddRunning;
+      let j;
+      try { j = await (await fetch('/api/ai/jobs/current')).json(); } catch (e) { return; }  // next tick retries
+      if (_ddRunning !== symbol) return;
+      const ours = j.kind === 'deep_dive' && j.subject === symbol;
+      if (ours && j.status === 'running') {
+        if (_ddShows(symbol)) _ddMsg(`Step ${Math.min(j.done + 1, 3)} of 3: ${_DD_STEPS[Math.min(j.done, 2)]}`);
+        return;
+      }
+      clearInterval(_ddPoll);
+      _ddRunning = null;
+      loadDeepDiveSuggestions();
+      const ready = !ours || j.result !== null;  // another job may already have replaced our outcome
+      if (_ddShows(symbol)) {
+        if (ready) loadDeepDiveLatest(symbol);
+        await deepDiveEstimate(false);
+        if (!ready && _ddShows(symbol)) _ddMsg(j.detail || 'The deep dive failed. See the server log.', true);
+      } else {
+        showBuildToast(ready ? `Deep dive on ${symbol} is ready` : `Deep dive on ${symbol} did not finish: ${j.detail || 'see the server log'}`, ready ? 'success' : 'error');
+      }
+    }
+
+    function _renderDeepDive(d) {
+      const list = (title, items) => (items || []).length
+        ? `<div style="margin-top:10px;"><strong class="text-sm">${title}</strong><ul class="text-sm" style="margin:4px 0 0 18px;">${items.map(i => `<li>${_esc(i)}</li>`).join('')}</ul></div>` : '';
+      const full = (title, text) => text
+        ? `<details style="margin-top:10px;"><summary class="text-sm" style="cursor:pointer;min-height:32px;">${title}</summary><div class="text-sm" style="white-space:pre-wrap;overflow-wrap:anywhere;">${_esc(text)}</div></details>` : '';
+      const months = Math.max(1, Math.round((d.horizon_days || 0) / 21));
+      const head = d.status === 'done'
+        ? `<div class="row gap-6" style="flex-wrap:wrap;align-items:center;">${_ratingPill(d.rating)}
+            <span class="text-sm">${Math.round(d.confidence)}% confident · over about ${months} month${months === 1 ? '' : 's'}, against its regional benchmark</span></div>
+          <p class="text-sm" style="margin:8px 0;">${_esc(d.thesis)}</p>`
+        : `<div class="text-sm" style="color:var(--amber);">${_esc(d.detail || 'This run did not finish.')} No rating was recorded.</div>`;
+      const news = (d.headlines || []).map(h => h.title + (h.published ? ` (${h.published})` : ''));
+      document.getElementById('dd-report').innerHTML = `<div style="margin-top:14px;">
+        <div class="text-xs text-muted" style="margin-bottom:6px;">Report of ${_esc((d.created_at || '').slice(0, 10))}${d.thorough ? ' · thorough' : ''}</div>
+        ${head}
+        ${list('For', d.bull_points)}${list('Against', d.bear_points)}
+        ${list('Key risks', d.key_risks)}${list('What would change this view', d.would_change_my_mind)}
+        ${full('Full case for', d.bull_case)}${full('Full case against', d.bear_case)}
+        ${news.length ? full('Headlines used', news.join('\n')) : ''}
+        <div class="text-xs text-muted" style="margin-top:10px;overflow-wrap:anywhere;">Missing or weak data: ${_esc((d.data_gaps || []).map(g => g.replace(/^missing:/, 'no ').replace(/_/g, ' ')).join(', ') || 'none found')}</div>
+        <div class="text-xs text-muted">Cost ${_usd(d.cost_usd)} · ${_esc((d.models || []).join(', '))}</div>
+        <div class="text-xs text-muted">${_SEGMENT_NOTES}</div></div>`;
+    }
+
+    async function loadDeepDiveSuggestions() {
+      const el = document.getElementById('deep-dive-suggestions');
+      try {
+        const r = await fetch('/api/ai/deep-dive/suggestions');
+        const rows = r.ok ? (await r.json()).suggestions : [];
+        el.innerHTML = rows.length ? `<strong class="text-sm">The AI view is negative on assets you hold. Consider a deep dive:</strong>
+          ${rows.map(s => `<div class="row gap-6" style="margin-top:6px;flex-wrap:wrap;align-items:center;">
+            <span class="text-sm"><strong>${_esc(s.symbol)}</strong></span>${_ratingPill(s.rating)}
+            <span class="text-xs text-muted">since ${_esc(s.since)}</span>${_deepDiveBtn(s.symbol, s.name)}</div>`).join('')}` : '';
+        el.style.display = rows.length ? '' : 'none';
+      } catch (e) { el.style.display = 'none'; }
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && _ddAsset) closeDeepDive(); });
+
     function _esc(s) {
       return String(s || '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -5686,6 +5859,23 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
           <button id="pam-submit" class="btn btn-green btn-sm" onclick="submitPortfolioModal()">Add to Portfolio</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Deep dive modal -->
+  <div id="dd-backdrop" class="trend-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="dd-title"
+       onclick="closeDeepDive()">
+    <div class="trend-modal" onclick="event.stopPropagation()">
+      <div class="trend-modal-header">
+        <div>
+          <div class="trend-modal-title" id="dd-title">🔬 Deep dive: <span id="dd-symbol"></span></div>
+          <div class="trend-modal-sub" id="dd-name"></div>
+        </div>
+        <button class="trend-modal-close" aria-label="Close" onclick="closeDeepDive()">✕</button>
+      </div>
+      <div id="dd-status" class="text-sm text-muted" role="status" style="min-height:20px;"></div>
+      <div id="dd-run"></div>
+      <div id="dd-report"></div>
     </div>
   </div>
 

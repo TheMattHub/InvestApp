@@ -909,6 +909,41 @@ class RebalancingIdea(BaseModel):
     reason: str = ""
 
 
+class DeepDive(BaseModel):
+    """One debate about an asset: a case for it, a case against it, then a decision.
+
+    done: decided. incomplete: a later call failed and the finished parts are kept.
+    unparseable: both cases are there but the decision could not be read.
+    """
+    deep_dive_id: int | None = None
+    created_at: str
+    symbol: str
+    name: str = ""
+    status: Literal["done", "incomplete", "unparseable"]
+    rating: Literal["Buy", "Overweight", "Hold", "Underweight", "Sell"] | None = None
+    confidence: float | None = None  # 0-100, how sure the judge is of the rating
+    conviction: float | None = None  # signed, inside the rating's band (blend.rating_for)
+    horizon_days: int | None = None  # trading days
+    thesis: str = ""
+    bull_points: list[str] = Field(default_factory=list)
+    bear_points: list[str] = Field(default_factory=list)
+    key_risks: list[str] = Field(default_factory=list)
+    would_change_my_mind: list[str] = Field(default_factory=list)
+    bull_case: str = ""
+    bear_case: str = ""
+    headlines: list[dict] = Field(default_factory=list)  # {"title", "published"}
+    data_gaps: list[str] = Field(default_factory=list)
+    thorough: bool = False
+    models: list[str] = Field(default_factory=list)
+    cost_usd: float = 0.0  # of the finished calls
+    detail: str | None = None  # why a run is incomplete
+
+
+class DeepDiveRequest(BaseModel):
+    symbol: str = Field(pattern=r"^\s*[A-Za-z0-9.\-=^]{1,24}\s*$")
+    thorough: bool = False
+
+
 class PortfolioAssessment(BaseModel):
     """One whole-portfolio review (spec §13a). Amounts are computed locally, never by the AI.
 

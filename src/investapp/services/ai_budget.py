@@ -105,19 +105,26 @@ class AiBudget:
         with _lock:
             return self._remaining_unlocked(tier)
 
-    def reserve(self, tier: int, estimate_usd: float) -> str:
-        """Hold estimate_usd against the tier's remaining budget until settle() or release()."""
+    def reserve(self, tier: int, estimate_usd: float, hold: str | None = None) -> str:
+        """Hold estimate_usd against the tier's remaining budget until settle() or release().
+
+        `hold` is an earlier reservation, same tier, made for a run of several calls: the amount
+        is moved out of it first, so the run's later calls cannot lose their money to another job.
+        Release the hold when the run ends."""
         self._check_tier(tier)
         # `not (x >= 0)` also rejects NaN. A negative estimate would shrink the reserved sum.
         if not (estimate_usd >= 0):
             raise ValueError(f"Reservation estimate must be a non-negative number, got {estimate_usd!r}")
         with _lock:
-            remaining = self._remaining_unlocked(tier)
+            held = _reservations.get(hold, (tier, 0.0))[1] if hold else 0.0
+            remaining = self._remaining_unlocked(tier) + held
             if estimate_usd > remaining:
                 raise BudgetExceeded(
                     f"AI budget exhausted for tier {tier}: need ${estimate_usd:.4f}, "
                     f"${remaining:.4f} left this month (cap ${self.tier_cap(tier):.2f})"
                 )
+            if hold in _reservations:
+                _reservations[hold] = (tier, max(0.0, held - estimate_usd))
             reservation_id = uuid.uuid4().hex
             _reservations[reservation_id] = (tier, estimate_usd)
             return reservation_id

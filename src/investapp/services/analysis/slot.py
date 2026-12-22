@@ -2,7 +2,8 @@
 AI batches never run at once (same pattern as routers/system.py `_build_active`).
 
 It also keeps the outcome of the most recent job (`set_last` / `last`), which `/api/ai/jobs/current`
-shows once nothing is running. Job kinds: "segment_analysis", "assessment", "weekly_ai_analysis".
+shows once nothing is running. Job kinds: "segment_analysis", "assessment", "weekly_ai_analysis",
+"deep_dive" (its `subject` is the asset's symbol).
 """
 import threading
 from datetime import UTC, datetime
@@ -12,13 +13,13 @@ _job: dict | None = None
 _last: dict | None = None
 
 
-def try_acquire_ai_slot(kind: str) -> bool:
+def try_acquire_ai_slot(kind: str, subject: str | None = None) -> bool:
     """Take the slot for a job of `kind` (e.g. "weekly_ai_analysis"). False when busy."""
     global _job
     if not _lock.acquire(blocking=False):
         return False
     _job = {"kind": kind, "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "done": 0, "total": 0}
+            "done": 0, "total": 0, "subject": subject}
     return True
 
 

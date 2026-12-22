@@ -352,6 +352,16 @@ _SCHEMA_STATEMENTS: list[str] = [
         model TEXT,
         cost_usd REAL NOT NULL DEFAULT 0
     )""",
+    # One row per deep dive with at least one finished call (models.DeepDive in result_json).
+    """CREATE TABLE IF NOT EXISTS ai_deep_dives (
+        deep_dive_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('done', 'incomplete', 'unparseable')),
+        result_json TEXT NOT NULL,
+        cost_usd REAL NOT NULL DEFAULT 0
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_ai_deep_dives_symbol ON ai_deep_dives(symbol, deep_dive_id)",
 ]
 
 
@@ -2394,6 +2404,33 @@ class AppRepository:
                 "SELECT * FROM portfolio_assessments ORDER BY assessment_id DESC LIMIT 1"
             ).fetchone()
         return dict(row) if row else None
+
+    # --- Deep dives ---
+
+    def insert_deep_dive(self, created_at: str, symbol: str, status: str, result_json: str,
+                         cost_usd: float) -> int:
+        with get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO ai_deep_dives (created_at, symbol, status, result_json, cost_usd) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (created_at, symbol, status, result_json, cost_usd),
+            )
+            return int(cur.lastrowid)
+
+    def latest_deep_dive(self, symbol: str, status: str | None = None) -> dict[str, Any] | None:
+        sql = "SELECT * FROM ai_deep_dives WHERE symbol = ?" + (" AND status = ?" if status else "")
+        with get_connection() as conn:
+            row = conn.execute(sql + " ORDER BY deep_dive_id DESC LIMIT 1",
+                               (symbol, status) if status else (symbol,)).fetchone()
+        return dict(row) if row else None
+
+    def list_decision_ratings(self, symbol: str, source: str) -> list[dict[str, Any]]:
+        """(created_at, rating) of every decision for one symbol and source, newest first."""
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT created_at, rating FROM ai_decisions WHERE symbol = ? AND source = ? "
+                "ORDER BY created_at DESC, decision_id DESC", (symbol, source)).fetchall()
+        return [dict(r) for r in rows]
 
     def list_cap_changes(self, cap_key: str | None = None) -> list[dict[str, Any]]:
         """All rows oldest first, optionally for one key."""

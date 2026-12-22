@@ -42,7 +42,7 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 ### Phase C — Depth and accountability (plan written after Phase B ships)
 
-- **5. TradingAgents deep dive:** optional pinned extra; on demand with a cost confirmation; full report stored.
+- **5. Deep dive (built):** a debate about one asset inside InvestApp (a case for, a case against, a decision), on demand with a cost confirmation. It replaces the planned TradingAgents extra, whose current version is no longer a Python library. This approach is a working choice that the owner has not confirmed.
 - **6. Scorecard:** AI views settled at their horizon against regional benchmarks; hit rate and excess return per source.
 
 Later in tier 2: fund analysis from UCITS KID documents; SEC EDGAR fallback if Yahoo shows gaps; optional paid data key.

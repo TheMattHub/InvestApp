@@ -113,3 +113,12 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Fix round done (b132bbd, tests 504): R2-1..R2-6 fixed; removed `HistoryProvider` test hook. New minor R2-7.
 - Minor items fixed ("fix: minor open items", tests 508): D4-1 exchange-date daily bars for all callers (flag removed; old rows keep UTC dates, no migration); R2-7 `raise_errors` for `rate_on`; D3-1 `catalog_tag_spelling` (json_each) replaces the 2000-row scan; U2-3 tab bar up to 960 px, icon rail removed. Browser: no sideways scroll at 360/800/1920.
 - Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).
+
+### 2026-12-22 (Phase C: deep dive)
+- Built `analysis/deep_dive.py`, the `/api/ai/deep-dive/*` endpoints, the "Deep dive" button and window, and a suggestion on the Portfolio page for held assets whose AI view turned negative. New table `ai_deep_dives`. Tests 563.
+- Ruling (working choice, not confirmed by the owner): a debate inside InvestApp instead of TradingAgents, whose 1.0 release is no longer a Python library.
+- Ruling: a stock without company figures gets no debate, so a Yahoo outage costs nothing. Cost if wrong: such stocks cannot be deep-dived at all.
+- Ruling: the judge's confidence is mapped into its rating's conviction band. Taken as a free number it could contradict the rating, and the scorecard reads the conviction.
+- Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.
+- Not tried with a real AI provider; tests use a fake one.
+- Found (open, not fixed here): the card buttons "Watch" and "+ Portfolio" do nothing. `tojson` and `JSON.stringify` put double quotes inside double-quoted `onclick` attributes, so the browser cuts the handler off.
