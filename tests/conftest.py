@@ -74,6 +74,10 @@ def _fast_test_defaults(request, monkeypatch):
     monkeypatch.setattr(_fx.FxService, "_fetch_rates", lambda self, pairs: {})
     monkeypatch.setattr(_fx.FxService, "_fetch_history", lambda self, pair, start, end: [])
     monkeypatch.setattr(_fx, "_last_failed_at", None)  # a failed fetch in one test must not leak
+    from investapp.services import yahoo_health as _yahoo_health
+    from investapp.services.providers import YahooBatchedQuoteProvider as _Batched
+    _yahoo_health.reset()  # a refusal in one test must not pause the next
+    _Batched._fallback_cache.clear()
     from investapp.services import portfolio as _portfolio_svc
     monkeypatch.setattr(_portfolio_svc, "backfill_entry_fx", lambda *a, **k: 0)
     # The weekly/monthly AI jobs must never fire from a test (it would build a real AiClient).
@@ -82,3 +86,5 @@ def _fast_test_defaults(request, monkeypatch):
     monkeypatch.setattr(_runner, "collect_ai_batches", lambda *a, **k: 0)
     from investapp.services import portfolio_assessment as _assessment
     monkeypatch.setattr(_assessment, "run_monthly_job", lambda *a, **k: None)
+    from investapp.services.analysis import scorecard as _scorecard
+    monkeypatch.setattr(_scorecard, "run_settlement_job", lambda *a, **k: None)

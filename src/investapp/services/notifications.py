@@ -755,7 +755,8 @@ class NotificationService:
                 status="failed",
                 subject=subject,
                 body=body,
-                error_message=str(exc),
+                # httpx errors quote the request URL, which contains the token.
+                error_message=str(exc).replace(telegram_bot_token, "[token]"),
             )
 
         return self.repository.create_notification_delivery(

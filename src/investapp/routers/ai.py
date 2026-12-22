@@ -9,7 +9,7 @@ from investapp.models import AiRequest, DeepDiveRequest, Segment
 from investapp.services import portfolio_assessment as assessment_svc
 from investapp.services.ai_budget import AiBudget, _month_start_iso
 from investapp.services.ai_client import AiClient
-from investapp.services.analysis import deep_dive, slot
+from investapp.services.analysis import deep_dive, scorecard, slot
 from investapp.services.analysis.runner import analyse_symbols, shortlist_size
 from investapp.services.analysis.segment_report import build_report, estimate
 from investapp.services.analysis.segments import shortlist
@@ -58,6 +58,12 @@ def ai_status() -> JSONResponse:
         "by_job_type": _repository.ai_cost_by_job_type(since),
         "share_portfolio_weights": settings.get_bool("ai_share_portfolio_weights"),
     })
+
+
+@router.get("/scorecard")
+def ai_scorecard() -> JSONResponse:
+    """Track record per source. Works without an AI provider: it only reads the decision log."""
+    return JSONResponse(scorecard.summary(_repository))
 
 
 @router.post("/test")

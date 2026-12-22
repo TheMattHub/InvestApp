@@ -2,8 +2,9 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 508 tests. B2 wave-end review fixed (b132bbd).
-- Next: merge into `main` locally; clean-up before any public push; U3 (always-on host, login, PWA) needs the user's host choice; Phase C plan.
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 640 tests.
+- Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
+- Waiting on the owner: the host for U3.
 
 ## Bug register
 
@@ -18,10 +19,21 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | C2 | fixed (d76a9c0..69bfb63) | Server-rendered cards never get AI views (ui.py skips attach_ai_views) |
 | C3 | fixed (d76a9c0..69bfb63) | Segment estimate offers "~$0.00" when AI is not configured; error only after Run |
 | C4 | merged into U1-1 | At 360 px Markets (filter bar) and Portfolio scroll horizontally |
+| U3-1 | fixed | JSON export left out `entry_id`: importing a backup dropped every holding |
+| U3-2 | fixed | JSON import could attach virtual holdings to the wrong portfolio when one of the same name existed |
+| U3-3 | fixed | Docker image lacked `data/universes` and `scripts`: empty universe, catalog jobs failed |
+| U3-4 | fixed | Failed Telegram sends stored the bot token in `notification_deliveries.error_message` |
+| U3-5 | fixed | A password with non-ASCII characters never matched; one of username/password alone silently disabled the login |
+| U3-6 | fixed | Other websites could post to the app with the browser's saved login |
+| U3-7 | fixed | In Docker, a made-up `X-Forwarded-For` address per attempt got around the sign-in limit; only the host's proxy is trusted now |
 | R2-7 | fixed | `fetch_historical_prices` swallows network errors as `[]`, so the entry-FX backfill treats an outage as no data (no cooldown; bounded by 50/run) |
 | U2-3 | fixed | 641–960 px icon rail still unlabelled |
 | D3-1 | fixed | Label validation scans up to 2000 LIKE rows; repo exact-tag filter would be cleaner |
 | D4-1 | fixed | Other `fetch_historical_prices` callers label daily bars by UTC date (one day early for some markets) |
+| Y-1 | fixed | A Yahoo refusal (login token 401/403/429) left quotes and fundamentals silently empty; now shown in the app, and prices fall back to the chart endpoint |
+| Y-2 | fixed | Refused or unreachable quotes counted as verification failures, so three in a row hid real catalog assets as `dead` |
+| Y-3 | fixed | Chart quotes compared the price with the close before the 5-day window, so "daily" change was a 5-day change |
+| Y-4 | fixed | Yahoo may answer `USDEUR=X` as `EUR=X`; the rate was dropped |
 | R2-1 | fixed (b132bbd) | Removed label override reappears after the generic cap changes (sizing can exceed the cap) |
 | R2-2 | fixed (b132bbd) | Expired batch releases its reservation with zero usage although billed |
 | R2-3 | fixed (b132bbd) | Entry-FX backfill breaks on one no-data holding (starves the rest); empty data sets the FX cooldown |
@@ -48,6 +60,16 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22
+- U3, host-independent part ([plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)), bugs U3-1 to U3-6 above.
+  - `auth.py` replaces the inline Basic Auth: sign-in page, signed 30-day cookie keyed on the credentials
+    (no session table), limit on failed attempts, cross-site check in every mode. Basic still works for scripts.
+  - Weekly/monthly jobs are recorded in `job_runs`; one missed during downtime runs after the restart. A job
+    that never ran waits for its normal time, so a first start triggers no AI spending.
+  - `db_backup.py`: full compressed copy without secrets; nightly in Docker.
+  - Checked in a real container: refuses to start without a login; data survives replacing the container;
+    Chromium reports the page installable. Not checked: a real iPhone or Android phone.
 
 ### 2026-10-30
 - Phase A merged into `feature/ai-tier` (commits 0b77d00..ae2eb95); final review clean.
@@ -114,9 +136,18 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Minor items fixed ("fix: minor open items", tests 508): D4-1 exchange-date daily bars for all callers (flag removed; old rows keep UTC dates, no migration); R2-7 `raise_errors` for `rate_on`; D3-1 `catalog_tag_spelling` (json_each) replaces the 2000-row scan; U2-3 tab bar up to 960 px, icon rail removed. Browser: no sideways scroll at 360/800/1920.
 - Wave 2 started: D3 per-label caps ∥ U2 phone fixes (index.html only) ∥ D4 entry-date FX (from d2096c8; UI label wired by coordinator after U2).
 
+### 2026-12-22 (Phase C: scorecard)
+- Confirmed first: `ai_decisions` had the settlement columns, but nothing wrote them.
+- Built `analysis/scorecard.py`, the `settle_ai_views` job (01:30 and at start-up), `GET /api/ai/scorecard` and the System page card. New column `settlement_note`.
+- Ruling: horizons (252, 126) are trading days, so 365 and 182 calendar days. Cost if wrong: views settle about 45% later than intended.
+- Ruling: both ends are refetched as adjusted closes instead of using the logged prices. A split would otherwise read as a loss, and price-only returns would penalise dividend payers against accumulating benchmark ETFs. The logged prices stay as evidence.
+- Ruling: Hold-range views are settled but take no side, so they stay out of the hit rate.
+- Known limits: blends are logged weekly, so their scores overlap (the card shows the asset count). Delisted assets lose their price history and end up "not scorable".
+- Not yet run against live Yahoo data; adjusted closes are tested on a fixed payload.
+
 ### 2026-12-22 (Phase C: deep dive)
 - Built `analysis/deep_dive.py`, the `/api/ai/deep-dive/*` endpoints, the "Deep dive" button and window, and a suggestion on the Portfolio page for held assets whose AI view turned negative. New table `ai_deep_dives`. Tests 563.
-- Ruling (working choice, not confirmed by the owner): a debate inside InvestApp instead of TradingAgents, whose 1.0 release is no longer a Python library.
+- Ruling (working choice; the owner approved merging it on 2026-12-22): a debate inside InvestApp instead of TradingAgents, whose 1.0 release is no longer a Python library.
 - Ruling: a stock without company figures gets no debate, so a Yahoo outage costs nothing. Cost if wrong: such stocks cannot be deep-dived at all.
 - Ruling: the judge's confidence is mapped into its rating's conviction band. Taken as a free number it could contradict the rating, and the scorecard reads the conviction.
 - Known limit: the privacy check also reads the AI's own text. If the first case contains a number equal to one of the user's figures, the run stops there and that call is paid for.

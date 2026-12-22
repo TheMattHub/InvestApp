@@ -289,7 +289,8 @@ _SCHEMA_STATEMENTS: list[str] = [
         cost_usd REAL NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ai_usage_recorded ON ai_usage(recorded_at)",
-    # Append-only decision log. Phase C settlement fills settled_at/excess_return later.
+    # Append-only decision log. Settlement (analysis/scorecard.py) fills settled_at once per row,
+    # with excess_return, or with settlement_note when the view could not be scored.
     """CREATE TABLE IF NOT EXISTS ai_decisions (
         decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
         created_at TEXT NOT NULL,
@@ -309,7 +310,8 @@ _SCHEMA_STATEMENTS: list[str] = [
         data_gaps_json TEXT NOT NULL DEFAULT '[]',
         cost_usd REAL NOT NULL DEFAULT 0,
         settled_at TEXT,
-        excess_return REAL
+        excess_return REAL,
+        settlement_note TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ai_decisions_cache_key ON ai_decisions(cache_key)",
     "CREATE INDEX IF NOT EXISTS idx_ai_decisions_symbol ON ai_decisions(symbol, created_at)",
@@ -378,6 +380,7 @@ _MIGRATION_STATEMENTS: list[str] = [
     "ALTER TABLE holding_metadata ADD COLUMN entry_fx_rate REAL",
     "ALTER TABLE holding_metadata ADD COLUMN entry_fx_date TEXT",
     "ALTER TABLE holding_metadata ADD COLUMN entry_fx_pair TEXT",
+    "ALTER TABLE ai_decisions ADD COLUMN settlement_note TEXT",
 ]
 
 
@@ -1509,7 +1512,7 @@ class AppRepository:
                 dict(row)
                 for row in connection.execute(
                     """
-                    SELECT profile_id, symbol, asset_id, name,
+                    SELECT entry_id, profile_id, symbol, asset_id, name,
                            entry_price, price_currency, notes, added_at
                     FROM watchlist_entries
                     """
@@ -1625,7 +1628,13 @@ class AppRepository:
                     if "entry_id" in row:
                         entry_id_map[str(row["entry_id"])] = int(cursor.lastrowid)
                 except sqlite3.IntegrityError:
-                    pass  # symbol already on watchlist for this profile
+                    # Symbol already on the watchlist: attach the imported holding to that entry.
+                    existing = connection.execute(
+                        "SELECT entry_id FROM watchlist_entries WHERE profile_id = ? AND symbol = ?",
+                        (row["profile_id"], row["symbol"]),
+                    ).fetchone()
+                    if existing and "entry_id" in row:
+                        entry_id_map[str(row["entry_id"])] = existing["entry_id"]
 
             for row in data.get("holding_metadata", []):
                 old_entry_id = str(row.get("entry_id", ""))
@@ -1720,9 +1729,15 @@ class AppRepository:
                             row.get("strategy_notes", ""),
                         ),
                     )
-                    counts["virtual_portfolios"] += 1
+                    counts["virtual_portfolios"] += cursor.rowcount
                     if "portfolio_id" in row:
-                        portfolio_id_map[str(row["portfolio_id"])] = int(cursor.lastrowid)
+                        # Not lastrowid: it is stale when the portfolio already existed.
+                        saved = connection.execute(
+                            "SELECT portfolio_id FROM virtual_portfolios "
+                            "WHERE profile_id = ? AND name = ?",
+                            (row["profile_id"], row["name"]),
+                        ).fetchone()
+                        portfolio_id_map[str(row["portfolio_id"])] = saved["portfolio_id"]
                 except sqlite3.IntegrityError:
                     pass
 
@@ -2287,7 +2302,7 @@ class AppRepository:
                 self._insert_ai_usage(conn, usage)
             return True
 
-    # --- AI decision log (append-only: no update/delete methods by design) ---
+    # --- AI decision log (append-only: the only update is settle_ai_decision, once per row) ---
 
     def insert_ai_decision(self, row: dict[str, Any]) -> int:
         """Append one decision. `benchmark` is required; created_at defaults to now."""
@@ -2336,6 +2351,27 @@ class AppRepository:
                 for r in conn.execute(sql, params).fetchall():
                     out[r["symbol"]] = self._decision_dict(r)  # later rows overwrite earlier
         return out
+
+    def list_ai_decision_outcomes(self, unsettled_only: bool = False) -> list[dict[str, Any]]:
+        """Every decision's scoring fields (no thesis text), oldest first."""
+        sql = ("SELECT decision_id, created_at, symbol, source, rating, conviction, horizon_days, "
+               "benchmark, settled_at, excess_return, settlement_note FROM ai_decisions"
+               + (" WHERE settled_at IS NULL" if unsettled_only else "")
+               + " ORDER BY created_at, decision_id")
+        with get_connection() as conn:
+            return conn.execute(sql).fetchall()
+
+    def settle_ai_decision(
+        self, decision_id: int, excess_return: float | None, note: str | None = None
+    ) -> bool:
+        """Close one decision. False when it was already settled: a row is never settled twice."""
+        with get_connection() as conn:
+            cur = conn.execute(
+                "UPDATE ai_decisions SET settled_at = ?, excess_return = ?, settlement_note = ? "
+                "WHERE decision_id = ? AND settled_at IS NULL",
+                (_utc_now(), excess_return, note, decision_id),
+            )
+            return cur.rowcount == 1
 
     @staticmethod
     def _decision_dict(r: Any) -> dict[str, Any]:

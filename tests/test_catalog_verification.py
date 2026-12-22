@@ -107,7 +107,7 @@ def test_verify_batch_marks_verified_on_success(repo):
     repo.bulk_upsert_catalog([(cand, "wikipedia", [])])
 
     mock_provider = MagicMock()
-    mock_provider.fetch_quotes.return_value = {"GOOD1": _quote("GOOD1")}
+    mock_provider.fetch_quotes_checked.return_value = ({"GOOD1": _quote("GOOD1")}, set())
 
     result = verify_batch(repo, batch_size=10, _provider=mock_provider)
 
@@ -123,7 +123,7 @@ def test_verify_batch_marks_failed_on_no_quote(repo):
     repo.bulk_upsert_catalog([(cand, "wikipedia", [])])
 
     mock_provider = MagicMock()
-    mock_provider.fetch_quotes.return_value = {}
+    mock_provider.fetch_quotes_checked.return_value = ({}, set())
 
     result = verify_batch(repo, batch_size=10, _provider=mock_provider)
 
@@ -136,7 +136,7 @@ def test_verify_batch_marks_dead_after_three_failures(repo):
     repo.bulk_upsert_catalog([(cand, "wikipedia", [])])
 
     mock_provider = MagicMock()
-    mock_provider.fetch_quotes.return_value = {}
+    mock_provider.fetch_quotes_checked.return_value = ({}, set())
 
     verify_batch(repo, batch_size=10, cooldown_days=_NO_COOLDOWN, _provider=mock_provider)
     verify_batch(repo, batch_size=10, cooldown_days=_NO_COOLDOWN, _provider=mock_provider)
@@ -148,7 +148,20 @@ def test_verify_batch_marks_dead_after_three_failures(repo):
 
 def test_verify_batch_returns_zero_when_nothing_to_verify(repo):
     result = verify_batch(repo, batch_size=10, _provider=MagicMock())
-    assert result == {"checked": 0, "verified": 0, "failed": 0, "dead": 0}
+    assert result == {"checked": 0, "verified": 0, "failed": 0, "dead": 0, "unanswered": 0}
+
+
+def test_verify_batch_never_counts_a_refusal_against_a_symbol(repo):
+    repo.bulk_upsert_catalog([(_make_candidate("REFUSED"), "wikipedia", [])])
+    provider = MagicMock()
+    provider.fetch_quotes_checked.return_value = ({}, {"REFUSED"})
+
+    for _ in range(4):
+        result = verify_batch(repo, batch_size=10, cooldown_days=_NO_COOLDOWN, _provider=provider)
+
+    assert result == {"checked": 1, "verified": 0, "failed": 0, "dead": 0, "unanswered": 1}
+    row = repo.get_catalog_entry("REFUSED")
+    assert row["data_quality"] == "unverified" and row["verification_failures"] == 0
 
 
 def test_verify_batch_handles_provider_exception(repo):
@@ -156,9 +169,10 @@ def test_verify_batch_handles_provider_exception(repo):
     repo.bulk_upsert_catalog([(cand, "wikipedia", [])])
 
     mock_provider = MagicMock()
-    mock_provider.fetch_quotes.side_effect = RuntimeError("network error")
+    mock_provider.fetch_quotes_checked.side_effect = RuntimeError("network error")
 
     result = verify_batch(repo, batch_size=10, _provider=mock_provider)
 
-    assert result["failed"] == 1
+    assert result["unanswered"] == 1  # an outage says nothing about the symbol
+    assert result["failed"] == 0
     assert result["dead"] == 0

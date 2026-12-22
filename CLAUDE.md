@@ -1,32 +1,36 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**564 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**640 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 ---
 
 ## Architecture (`src/investapp/`)
 
 - `app.py` — FastAPI app, routers, APScheduler jobs
+- `auth.py` — `AuthMiddleware` (sign-in page `/login`, signed cookie, Basic for scripts, cross-site POST refusal even with no login set), `check_auth_config()` (no start in production without a login). Public paths: `/health`, `/login`, `/static/*` only
+- `static/` — manifest, icons, vendored Chart.js (no CDN); everything here is public
 - `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT`
 - `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
 - `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
 - `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`.
 - `services/universe_loader.py` — reads `data/universes/*.csv`, thread-safe; `_slugify(symbol) = re.sub(r"[^a-z0-9]+", "-", symbol.lower())`
 - `services/providers.py` — `YahooBatchedQuoteProvider` (100/batch, 4 workers), `YahooQuoteProvider`, `ScreeningEngine`, `_CANDIDATE_LIMIT=400`
+- `services/yahoo_health.py` — last Yahoo refusal (401/403/429) per area (`quotes`, `prices`, `fundamentals`), in memory; `warnings()` feeds the Dashboard and Provider Stack card; 15 min pause after a refused crumb. Batched quotes with no answer fall back to the chart endpoint (one request per symbol, 20 s limit, answers shared 5 min). `fetch_quotes_checked(symbols) → (quotes, unanswered)`: unanswered says nothing about the symbol, so `verify_batch` never counts it as a failure
 - `services/recommendations.py` — `_score_candidate()` (Scoring table below)
 - `services/discovery.py` — `DiscoveryService.get_summary(profile, *, live_tiers, repo)`
 - `services/runtime.py` — monitoring cycle, tier refresh, catalog build/verify, `recompute_active_universe()`
 - `services/trend.py` — `analyze_all()` bulk history + per-symbol analysis
 - `services/history_backfill.py` — `HistoryBackfillService.backfill_symbols(symbols, years=10, max_workers=4)` daemon-thread post-monitoring. Env: `INVESTAPP_BACKFILL_ENABLED=1`, `_TOP_N=400`, `_YEARS=10`, `_MAX_WORKERS=4`.
 - `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`, AI keys (`ai_provider=none|anthropic|local`, `anthropic_api_key`, `ai_local_base_url`, `ai_local_model`, `ai_model_default`, `ai_model_thorough`, `ai_monthly_budget_usd=90`, `ai_tier3_share_pct=0`, `ai_share_portfolio_weights=0`)
+- `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
 - `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
 - `services/ai_client.py` — `AiClient.complete(req, input_tokens_estimate)` for Anthropic (lazy SDK) and OpenAI-compatible local models; `AiNotConfigured`, `AiRefusal`
-- `services/analysis/` — `base` (analyst base, benchmarks; `Segment` itself lives in `models.py`), `personas` (3 stock analysts), `lookthrough` (ETF, math only), `blend` (5-step rating), `runner` (segment jobs, decision log), `segments`, `segment_report`, `slot` (one AI job at a time + the last job's outcome: `set_last`/`last`)
 - `services/analysis/deep_dive.py` — `DeepDiveService`: bull, bear and judge calls about one asset, on demand; stored in `ai_deep_dives`; `suggestions(repo)` lists held assets whose blend turned negative
+- `services/analysis/` — `base` (analyst base, benchmarks; `Segment` itself lives in `models.py`), `personas` (3 stock analysts), `lookthrough` (ETF, math only), `blend` (5-step rating), `runner` (segment jobs, decision log), `segments`, `segment_report`, `scorecard` (settles views at their horizon, per-source track record), `slot` (one AI job at a time + the last job's outcome: `set_last`/`last`)
 - `services/sizing.py` — deterministic amounts within caps (AI never outputs amounts); `services/caps.py` — current caps, outer bounds, tighten-now / loosen-on-approval, append-only `cap_changes`
 - `services/market_context.py` — macro + regional valuations for the assessment; `services/ai_payload.py` also has `weights_view` (percentages only, by currency too)
 - `services/portfolio_assessment.py` — one AI call: diagnosis, 5 scores, proposed caps, rebalancing ideas (amounts computed locally); stored in `portfolio_assessments`
@@ -66,6 +70,7 @@ TIERS (cost partition)
 - `bulk_set_catalog_tier({symbol: tier})`, `reset_catalog_all_tiers()`
 - FX: `upsert_fx_rates({pair: rate})`, `get_fx_rates(pairs) → {pair: (rate, fetched_at)}`
 - Fundamentals: `upsert_fundamentals(snapshot)`, `get_fundamentals(symbols)`, `get_fundamentals_by_sector(sector)`, `get_stale_fundamentals_symbols(symbols, max_age_days)`
+- AI decisions: `insert_ai_decision(row)`, `latest_decisions(symbols, source)`, `list_ai_decision_outcomes(unsettled_only)`, `settle_ai_decision(id, excess, note) → bool` (False when already settled; the only update on the log)
 - Deep dives: `insert_deep_dive(...)`, `latest_deep_dive(symbol, status=None)`, `list_decision_ratings(symbol, source)` (newest first)
 - AI usage: `insert_ai_usage(row)`, `sum_ai_cost(since_iso, tier=None)`, `ai_cost_by_job_type(since_iso)`
 - `get_symbols_to_verify(limit, cooldown_days)`, `mark_verification_attempt_failed(symbol)`
@@ -89,10 +94,14 @@ TIERS (cost partition)
 | `refresh_fundamentals` | Sunday 07:30 |
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
+| `settle_ai_views` | daily 01:30, and at start-up |
 | `backfill_entry_fx` | at start-up, then daily (50 holdings/run) |
 | `monthly_portfolio_assessment` | day 1, 08:00 (skipped if AI not configured) |
 | `build_catalog` | Saturday 02:00 |
 | `verify_catalog` | every 2h |
+| `database_backup` | daily 05:00, only if `INVESTAPP_DB_BACKUP_KEEP` > 0 (Docker: 7) |
+
+`schedule_missed_jobs()` records the weekly/monthly jobs in `job_runs` and runs a missed one after start-up (`_CATCH_UP_JOBS`); never on a first start.
 
 ### Scripts (`scripts/`)
 
@@ -181,6 +190,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/system/initialize-catalog?include_web=false` → `{status, verified, active, message}`
 - `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
 - `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
+- `GET /api/ai/scorecard` → `{sources:[{source, pending, scored, hits, no_direction, unscored, assets, hit_rate, avg_excess_return}], next_due}`; needs no AI provider
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
 - `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: segment_analysis|assessment|weekly_ai_analysis|null, done, total, report, result, detail}` (running job, else the last outcome of any kind); `/segments/estimate` returns `{configured: false, detail}` when AI is not set up
 - `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
@@ -256,7 +266,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - **Daily bar dates**: `YahooQuoteProvider.fetch_historical_prices` labels every daily bar with its date in the exchange's time zone (`exchangeTimezoneName`), not UTC, for all callers (bars opening before midnight UTC, e.g. London-time FX, ASX). Rows stored before 2026-10-29 keep their UTC dates. Intraday (1d/5d) is unaffected.
 - **Sizing base**: `sizing.suggest` weighs against P = holdings value + deployable (lump sum + monthly budget); the assessment's `target_pct`, its caps clamp and its amounts use holdings value only (the weights sent are % of holdings).
 - **AI-view freshness**: cards show a blend younger than 30 days (`views.MAX_AGE`); `record_blend` and the look-through compare against the symbol's latest row for that source and write a new row when the key differs or that row is older than 7 days (`blend.REINSERT_AFTER`).
-- **UI**: Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.
+- **Scorecard** (`analysis/scorecard.py`): `horizon_days` are trading days (252 = 365 calendar days). A view settles once its horizon day is over: asset total return converted into the benchmark's currency (`FxService.rate_on` at both dates) minus the stored benchmark's. Both ends come from freshly fetched dividend- and split-adjusted closes (`fetch_historical_prices(adjusted=True)`, never stored), not from `price_at_decision`, which predates later splits. Close on the day or up to 10 days before. Missing data is retried nightly for 30 days past the horizon, then the row is closed with `settlement_note` (`no_price`, `no_benchmark_price`, `no_fx_rate`; at once: `no_horizon`, `is_benchmark`) and no `excess_return`. An outage never closes a row; three in a row stop the run's fetches. `excess_return` is stored unsigned by direction; the summary signs it. Hold-range convictions (|c| < 0.15) take no side and stay out of the hit rate.
+- **UI**: System page "AI scorecard" card; Markets "Analyse this segment" (report + AI view badges); Portfolio page has the assessment card, caps panel and exposure by currency (computed client-side from holdings). Pollers only react to their own `kind`.
 - Missing SDK with a key set -> `AiNotConfigured("Install the AI extra: pip install -e .[ai]")`.
 
 ---
@@ -266,6 +277,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 `.env` at repo root (see `.env.example` for the full list):
 - `INVESTAPP_MARKET_PROVIDER` (default `multi`)
 - `INVESTAPP_DATABASE_PATH`
+- `INVESTAPP_ENV` (`production` requires the login), `INVESTAPP_AUTH_USERNAME`, `INVESTAPP_AUTH_PASSWORD` (both or neither)
+- `INVESTAPP_DB_BACKUP_KEEP` (default 0 = off)
 - `INVESTAPP_ALPHA_VANTAGE_KEY` (optional, daily scout only)
 - `INVESTAPP_TWELVE_DATA_KEY` (optional)
 - `INVESTAPP_FUNDAMENTALS_ENABLED` (default on; `0` disables fundamentals job)

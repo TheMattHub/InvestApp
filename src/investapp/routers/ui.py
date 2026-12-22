@@ -18,6 +18,7 @@ from investapp.models import (
     TradingStyle,
     UserProfile,
 )
+from investapp.services import yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
@@ -110,6 +111,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
     return {
         "request": request,
         "app_name": settings.app_name,
+        "login_enabled": bool(settings.auth_username and settings.auth_password),
         "profile": profile,
         "profile_updated_at": updated_at,
         "fit_summary": _profile_service.summarize_fit(profile),
@@ -126,6 +128,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
         "scout_observations": scout_observations,
         "provider_name": settings.market_provider,
         "provider_status": discovery_summary.provider_status,
+        "data_warnings": yahoo_health.warnings(),
         "provider_universe_size": discovery_summary.universe_size,
         "provider_screened_count": discovery_summary.screened_count,
         "provider_quote_coverage": discovery_summary.quote_coverage_count,

@@ -9,6 +9,7 @@ Commands
   investapp restart  — stop then start
   investapp logs     — print the last lines of the server log
   investapp open     — start (if needed) then open the dashboard in a browser
+  investapp backup   — write a full database copy without keys or passwords
 """
 
 import argparse
@@ -288,6 +289,12 @@ def cmd_open() -> int:
     return 0
 
 
+def cmd_backup() -> int:
+    from investapp.services.db_backup import create_backup
+    print(create_backup(keep=max(get_settings().db_backup_keep, 7)))
+    return 0
+
+
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -311,6 +318,7 @@ def _build_parser() -> argparse.ArgumentParser:
     logs_p = sub.add_parser("logs", help="Print the last lines of the server log.")
     logs_p.add_argument("-n", type=int, default=40, metavar="N", help="Number of lines (default 40).")
     sub.add_parser("open",    help="Start (if needed) then open the dashboard in a browser.")
+    sub.add_parser("backup",  help="Write a full database copy without keys or passwords.")
     return p
 
 
@@ -328,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_logs(args.n)
     if args.command == "open":
         return cmd_open()
+    if args.command == "backup":
+        return cmd_backup()
     return 2
 
 

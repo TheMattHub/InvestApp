@@ -5,9 +5,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>{{ app_name }}</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
+  <!-- Home-screen install. iOS reads the apple-* tags, Android the manifest. -->
+  <meta name="theme-color" content="#070c18" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="{{ app_name }}" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials" />
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
+  <script src="/static/chart-4.4.0.umd.js" defer></script>
   <style>
     :root {
       --bg:        #070c18;
@@ -42,6 +51,9 @@
       color: var(--text);
       min-height: 100vh;
       display: flex;
+      /* Keeps content clear of the notch when an installed app is turned sideways. */
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
     }
 
     /* ── Scrollbar ── */
@@ -1615,6 +1627,7 @@
       <div class="status-dot"></div>
       <span class="sidebar-footer-text">{{ provider_status.provider_name|upper }} · {{ provider_status.mode }}</span>
     </div>
+    {% if login_enabled %}<form method="post" action="/logout" style="padding:0 16px 8px;"><button class="btn btn-ghost btn-sm" type="submit">Sign out</button></form>{% endif %}
     <div class="sidebar-disclaimer">Not financial advice — a personal research tool.</div>
   </nav>
 
@@ -1638,6 +1651,10 @@
           <span>{{ status_message }}</span>
         </div>
       {% endif %}
+
+      {% for warning in data_warnings %}
+        <div class="card text-sm" role="status" style="color:var(--amber);margin-bottom:12px;">⚠ {{ warning }}</div>
+      {% endfor %}
 
       <!-- KPI row -->
       <div class="kpi-grid">
@@ -2304,6 +2321,9 @@
             {% if provider_status.active_sources %}
               <div class="text-xs text-muted" style="margin-bottom:8px;">Sources: {{ provider_status.active_sources|join(', ') }}</div>
             {% endif %}
+            {% for warning in data_warnings %}
+              <div class="text-sm" style="color:var(--amber);margin-bottom:4px;">⚠ {{ warning }}</div>
+            {% endfor %}
             {% for note in provider_status.notes %}
               <div class="text-sm text-muted" style="margin-bottom:4px;">{{ note }}</div>
             {% endfor %}
@@ -3200,6 +3220,15 @@
         </div>
       </div>
 
+      <!-- AI scorecard -->
+      <div class="card" id="ai-scorecard-card" style="margin-bottom:20px;">
+        <h2>AI scorecard</h2>
+        <p class="text-sm text-muted" style="margin-bottom:10px;">
+          How past AI views did against their regional benchmark, once their horizon has passed.
+        </p>
+        <div id="ai-scorecard-body" class="text-sm text-muted">Loading…</div>
+      </div>
+
       <!-- All Alerts -->
       <div class="card">
         <h2>All Alerts</h2>
@@ -3241,13 +3270,18 @@
         <div class="card">
           <h2>Export backup</h2>
           <p class="text-sm text-muted" style="margin-bottom:16px;">
-            Downloads a <code>.json</code> file containing your profile, watchlist, alert history,
+            Downloads a <code>.json</code> file containing your profile, watchlist, holdings, alert history,
             and the last 20 recommendation snapshots. Price snapshots and job logs are excluded —
             they are re-fetched automatically.
           </p>
           <a href="/api/data/export" class="btn btn-primary" download>
             ↓ Download backup
           </a>
+          <p class="text-sm text-muted" style="margin:18px 0 12px;">
+            <strong>Full copy:</strong> everything, including AI history, caps and prices, but no API keys
+            or passwords. For moving or repairing an installation; restore it with the steps in the README.
+          </p>
+          <a href="/api/data/full-copy" class="btn btn-ghost" download>↓ Download full copy</a>
         </div>
 
         <!-- Import -->
@@ -3559,12 +3593,24 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
     <button class="more-row" data-tab="system"><em class="tab-icon">⚙</em>System</button>
     <button class="more-row" data-tab="data"><em class="tab-icon">⬆</em>Data</button>
     <button class="more-row" data-tab="config"><em class="tab-icon">🔧</em>Config</button>
+    {% if login_enabled %}<form method="post" action="/logout"><button class="more-row" type="submit"><em class="tab-icon">🚪</em>Sign out</button></form>{% endif %}
   </div>
 
   <!-- ═══════════════════════════════════════
        JAVASCRIPT
   ═══════════════════════════════════════ -->
   <script>
+    // An installed app can outlive its session: go to the sign-in page instead of failing silently.
+    const _nativeFetch = window.fetch;
+    window.fetch = async (input, init = {}) => {
+      // Tells a login proxy such as Cloudflare Access to answer 401, not redirect to another site.
+      const headers = new Headers(init.headers);
+      headers.set('X-Requested-With', 'XMLHttpRequest');
+      const response = await _nativeFetch(input, { ...init, headers });
+      if (response.status === 401) location.href = '/login';
+      return response;
+    };
+
     // ── Page navigation ──────────────────────
     let _pageHistoryReady = false;
     const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
@@ -3599,7 +3645,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
         _filterAutoMinimizedOnce = false;
         _setFilterBarMinimized(_isPhone());
       }
-      if (target === 'system') { _loadCatalogStatus(); _loadAiSpend(); }
+      if (target === 'system') { _loadCatalogStatus(); _loadAiSpend(); _loadAiScorecard(); }
     }
 
     document.querySelectorAll('.nav-btn').forEach(b =>
@@ -3619,7 +3665,7 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       s.classList.remove('open');
       document.getElementById('more-backdrop').classList.remove('open');
     }
-    document.querySelectorAll('.tab-btn, .more-row').forEach(b =>
+    document.querySelectorAll('.tab-btn, .more-row[data-tab]').forEach(b =>
       b.addEventListener('click', () => {
         if (b.dataset.tab !== 'more') { showPage(b.dataset.tab); window.scrollTo(0, 0); return; }
         const s = document.getElementById('more-sheet');
@@ -4873,6 +4919,58 @@ INVESTAPP_BACKUP_USERNAME=yourname</code>
       } catch (e) {
         line.textContent = 'AI spend unavailable';
       }
+    }
+
+    const _SCORECARD_SOURCES = {
+      blend: 'Combined rating', quality_compounder: 'Quality analyst', deep_value: 'Deep value analyst',
+      garp: 'Growth at a fair price analyst', etf_lookthrough: 'ETF look-through',
+      deep_dive: 'Deep dive',
+    };
+    async function _loadAiScorecard() {
+      const body = document.getElementById('ai-scorecard-body');
+      if (!body) return;
+      try {
+        const r = await fetch('/api/ai/scorecard', { credentials: 'same-origin' });
+        if (!r.ok) throw new Error(r.status);
+        body.innerHTML = _renderScorecard(await r.json());
+      } catch (e) {
+        body.textContent = 'Scorecard unavailable';
+      }
+    }
+    function _renderScorecard(d) {
+      if (!d.sources.length) {
+        return 'No AI views recorded yet. Run "Analyse this segment" in Markets to create the first ones.';
+      }
+      const sum = k => d.sources.reduce((n, s) => n + s[k], 0);
+      let note = '';
+      if (!sum('scored') && sum('pending') && d.next_due) {
+        const day = new Date(d.next_due + 'T00:00:00');
+        const when = day.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+        note = day > new Date()
+          ? `<p style="margin-bottom:10px;">No view has reached its horizon yet. The first one does on ${_esc(when)}.</p>`
+          : '<p style="margin-bottom:10px;">The first views have reached their horizon and are waiting for prices.</p>';
+      }
+      const pct = (v, sign) => v == null ? '–' : (sign && v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+      const color = v => v == null || v === 0 ? '' : `color:var(--${v > 0 ? 'green' : 'red'});`;
+      const cols = ['Source', 'Hit rate', 'Avg excess return', 'Scored', 'No side taken', 'Not scorable', 'Pending'];
+      const cell = 'padding:6px 10px 6px 0;white-space:nowrap;font-variant-numeric:tabular-nums;';
+      const rows = d.sources.map(s => `<tr style="border-top:1px solid var(--border);">
+          <td style="${cell}color:var(--text);">${_esc(_SCORECARD_SOURCES[s.source] || s.source)}</td>
+          <td style="${cell}">${pct(s.hit_rate)}</td>
+          <td style="${cell}${color(s.avg_excess_return)}">${pct(s.avg_excess_return, true)}</td>
+          <td style="${cell}">${s.scored}${s.scored ? ` on ${s.assets} asset${s.assets === 1 ? '' : 's'}` : ''}</td>
+          <td style="${cell}">${s.no_direction}</td>
+          <td style="${cell}">${s.unscored}</td>
+          <td style="${cell}">${s.pending}</td>
+        </tr>`).join('');
+      return `${note}<div style="overflow-x:auto;"><table class="text-sm" style="width:100%;border-collapse:collapse;">
+          <thead><tr>${cols.map(c => `<th style="${cell}text-align:left;font-weight:600;">${c}</th>`).join('')}</tr></thead>
+          <tbody>${rows}</tbody></table></div>
+        <p class="text-xs text-subtle" style="margin-top:10px;">
+          A hit is an asset that beat its benchmark after a positive view, or lagged it after a negative one.
+          Average excess return counts gains from following the view, dividends included, in the benchmark's currency.
+          The combined rating is logged again every week, so its scores overlap: read them with the number of assets.
+        </p>`;
     }
 
 

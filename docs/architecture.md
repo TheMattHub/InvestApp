@@ -71,6 +71,7 @@ Installed with the `ai` extra; the app runs unchanged without it.
 - `services/ai_budget.py` reserves the worst-case cost before every call against a monthly cap and settles real usage after.
 - `services/ai_payload.py` builds prompts from allow-listed fields only; `services/ai_privacy.py` blocks any cloud prompt that contains the user's amounts.
 - `services/analysis/` holds the stock analysts, the ETF look-through, the 5-step blend and the segment runner; every view goes to an append-only decision log.
+- `services/analysis/scorecard.py` settles each logged view once at its horizon against its regional benchmark and reports hit rate and excess return per source.
 - `services/analysis/deep_dive.py` runs a debate about one asset on request: a case for it, a case against it, then a decision. The cost of all three calls is reserved first, and finished debates go to the decision log.
 - `services/sizing.py` and `services/caps.py` turn ratings into amounts locally, within caps the AI may tighten but never loosen without approval.
 - `services/portfolio_assessment.py` runs the monthly whole-portfolio review.
@@ -132,6 +133,6 @@ Later, a learning layer can tune weights based on feedback, but it should never 
 
 ## Deployment path
 
-Today InvestApp runs as one process on one machine or VPS: FastAPI, APScheduler jobs inside the same process, one SQLite database, SMTP or Telegram notifications. Basic Auth (`INVESTAPP_AUTH_USERNAME` / `_PASSWORD`) is required whenever it is reachable from other devices. A Docker image is included.
+Today InvestApp runs as one process on one machine or VPS: FastAPI, APScheduler jobs inside the same process, one SQLite database, SMTP or Telegram notifications. A login (`INVESTAPP_AUTH_USERNAME` / `_PASSWORD`) is needed whenever it is reachable from other devices, and the app refuses to start without one when `INVESTAPP_ENV=production`. A Docker image and compose file are included, and the page installs to a phone's home screen.
 
-Next: an always-on host with login and HTTPS so the app can be used from a phone without a computer running, and a home-screen install. Postgres and separate workers only if more users or more provider traffic arrive.
+Next: choose the always-on host ([U3 plan](superpowers/plans/2026-12-22-u3-phone-only-use.md)) so the app can be used from a phone without a computer running. Postgres and separate workers only if more users or more provider traffic arrive.

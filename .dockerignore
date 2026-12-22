@@ -1,0 +1,12 @@
+# Only what the Dockerfile copies. Keeps .env and local databases out of the build.
+*
+!pyproject.toml
+!README.md
+!src/
+!scripts/
+!data/
+data/*
+!data/universes/
+**/__pycache__/
+**/*.pyc
+**/*.egg-info/

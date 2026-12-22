@@ -111,7 +111,7 @@ Key `.env` settings:
 ```
 INVESTAPP_WEB_PORT=8765          # change if 8765 is taken
 INVESTAPP_DATABASE_PATH=data/investapp.db
-INVESTAPP_AUTH_USERNAME=         # leave blank = no password (local dev)
+INVESTAPP_AUTH_USERNAME=         # leave both blank = no login (local use only)
 INVESTAPP_AUTH_PASSWORD=
 ```
 
@@ -121,6 +121,9 @@ INVESTAPP_AUTH_PASSWORD=
 
 The default provider is **multi** — Yahoo Finance (batched) as the primary quote source,
 cross-validated against Stooq / Twelve Data. Change it on the Config page at any time.
+
+Yahoo sometimes refuses a computer's requests for a while. The Dashboard then says so, and prices
+come from Yahoo's price history service until live quotes work again.
 
 | Provider | Description |
 |---|---|
@@ -157,6 +160,8 @@ pip install -e ".[ai]"
   and watchlist fresh, sent as one half-price Batch API request.
 - **Deep dive:** on any asset card, one AI argues for the asset, one against it, and a third
   decides. It shows the highest possible cost and runs only when you confirm.
+- **Scorecard:** once a view's horizon has passed, it is scored against its regional benchmark;
+  the System page shows hit rate and excess return per source.
 - **Portfolio assessment:** a monthly review of the whole portfolio against your profile and
   the market, with scores, rebalancing ideas and proposed position caps.
 - **Guardrails:** amounts are computed locally within caps (single stock, sector/theme fund,
@@ -177,10 +182,39 @@ Design and plans: [roadmap](docs/roadmap.md).
 
 Open the dashboard from your phone's browser on the same network
 (`http://<computer-ip>:8765`) after setting `INVESTAPP_WEB_HOST=0.0.0.0` (the default
-`127.0.0.1` only accepts connections from the computer itself). Set
-`INVESTAPP_AUTH_USERNAME` / `INVESTAPP_AUTH_PASSWORD` before exposing it beyond your own
-machine. The phone can reach the app only while the computer running it is on; an always-on
-host is on the [roadmap](docs/roadmap.md).
+`127.0.0.1` only accepts connections from the computer itself) and a login:
+
+```
+INVESTAPP_AUTH_USERNAME=you
+INVESTAPP_AUTH_PASSWORD=a-long-unique-password
+```
+
+You sign in once per device; the session lasts 30 days and renews while you use the app. After ten
+failed attempts an address has to wait five minutes. Scripts can use HTTP Basic with the same
+credentials. Changing the password signs every device out.
+
+**Add it to the home screen.** iPhone: Safari, Share, "Add to Home Screen". Android: Chrome menu,
+"Install app" (needs HTTPS; over plain HTTP you get a shortcut). There is no offline mode.
+
+---
+
+## Run on an always-on host (Docker)
+
+With the app on a machine that never sleeps, the phone is enough. The
+[U3 plan](docs/superpowers/plans/2026-12-22-u3-phone-only-use.md) compares hosts and costs.
+
+```
+cp .env.example .env      # set INVESTAPP_AUTH_USERNAME, INVESTAPP_AUTH_PASSWORD and your keys
+docker compose up -d --build
+```
+
+- The container does not start without a login.
+- It listens on `127.0.0.1:8080` of the host only. Put Tailscale Serve or an HTTPS proxy in front;
+  do not publish the port directly.
+- Data lives in the `investapp-data` volume and survives restarts and rebuilds
+  (`docker compose down -v` deletes it).
+- Weekly and monthly jobs missed while the host was down run shortly after it starts.
+- Keep keys in `.env`. Keys typed on the Config page are stored in the database instead.
 
 ---
 
@@ -203,9 +237,27 @@ Use the **Data** page to:
 - **Export** all your data as a `.json` file
 - **Import** a backup file from any InvestApp installation
 - **Push to GitHub** — automated backup to a private GitHub repo
+- **Download a full copy** of the database (see below)
 - **Pull from GitHub** — restore from any device's backup
 
 GitHub backup credentials are set on the Config page.
+
+These files hold your profile, watchlist, holdings and alerts, never API keys. Files exported before
+2026-12-22 lack the link between watchlist and holdings, so importing one restores the watchlist
+without quantities: export again.
+
+**Full database copy.** `investapp backup` writes a compressed copy of everything (AI history, caps
+and prices too) to a `backups` folder next to the database, with API keys, tokens and passwords
+removed. "Download full copy" on the Data page gives you the same file. The Docker image does this nightly and keeps 7 (`INVESTAPP_DB_BACKUP_KEEP`).
+
+**Restore a full database copy** into the Docker volume:
+
+```
+docker compose stop
+docker compose run --rm -T investapp sh -c \
+  "rm -f /data/investapp.db-wal /data/investapp.db-shm && gunzip -c > /data/investapp.db" < copy.db.gz
+docker compose up -d
+```
 
 ---
 
@@ -214,6 +266,7 @@ GitHub backup credentials are set on the Config page.
 ```
 src/investapp/
   app.py          FastAPI application + APScheduler lifespan
+  auth.py         Login page, sessions, cross-site protection
   manage.py       CLI process manager (investapp start/stop/...)
   config.py       Settings loaded from environment / .env
   storage.py      SQLite database layer
@@ -222,6 +275,7 @@ src/investapp/
   services/       Business logic (discovery, monitoring, notifications, FX, ...)
   services/analysis/  Optional AI analysts, look-through, blend, segment reports
   templates/      Single-page dashboard (index.html)
+  static/         Manifest, icons, chart library
 data/
   investapp.db    SQLite database (created on first run)
   logs/web.log    Server log

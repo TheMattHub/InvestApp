@@ -1,9 +1,9 @@
 # Security Policy
 
 InvestApp is a personal-use investment monitoring tool, currently v1.0.0. 
-It's not hardened for multi-tenant or public-internet deployment
-without review — see the Config/Auth notes in the README before exposing an
-instance beyond your local network.
+It has a single-user login, but it is not hardened for multi-tenant use, and a private
+network (such as Tailscale) is safer than a public address. See "Run on an always-on
+host" in the README before exposing an instance beyond your local network.
 
 ## Supported versions
 

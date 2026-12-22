@@ -39,7 +39,7 @@ def _media_css(html: str, width: int) -> str:
 
 
 def test_viewport_meta(page_html: str) -> None:
-    assert '<meta name="viewport" content="width=device-width, initial-scale=1.0" />' in page_html
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />' in page_html
 
 
 def test_bottom_tab_bar_has_five_tabs(page_html: str) -> None:
