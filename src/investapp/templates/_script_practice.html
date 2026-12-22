@@ -1,0 +1,310 @@
+<script>
+  // ── Practice page ────────────────────────
+  // Pretend money only. Every change goes to /api/trading/practice, which checks it again.
+  let _practice = null, _practiceId = null, _practiceChart = null;
+  let _practiceReview = null, _practiceRequest = null, _practicePicked = null, _practiceFind = 0, _practicePoll = null;
+  const _PRACTICE_COLORS = ['--green', '--blue', '--amber', '--purple', '--red'];
+  const _PRACTICE_RUN_BY = { me: 'You', ai: 'The AI', both: 'You and the AI' };
+  const _PRACTICE_BY = { user: ['default', 'You'], assistant: ['blue', 'AI, by itself'], approved: ['purple', 'AI, approved by you'] };
+
+  async function initPracticePage() {
+    try {
+      const r = await fetch('/api/trading/practice');
+      if (!r.ok) throw new Error();
+      _practiceRender(await r.json());
+    } catch (e) {
+      document.getElementById('practice-notice').innerHTML = `<div class="notice">${_ic('triangle-alert')}<span>Could not load this page's data. Reload to try again.</span></div>`;
+      return;
+    }
+    if (!_practicePoll) _practiceAiTick(true);
+  }
+  function _practiceNow() { return _practice.portfolios.find(p => p.account_id === _practiceId); }
+  // What rounds to nothing is a plain zero: no sign, no colour, no verdict.
+  function _practiceSign(x) { return Math.abs(x) < 0.005 ? 0 : Math.sign(x); }
+  function _practiceSigned(x, text) { return _practiceSign(x) ? (x < 0 ? '−' : '+') + text(Math.abs(x)) : '0'; }
+  function _practiceTone(x) { return { '-1': 'down', 1: 'up' }[_practiceSign(x)] || ''; }
+  function _practicePct(x) { return x == null ? '–' : `<span class="${_practiceTone(x)}">${_practiceSigned(x, v => v.toFixed(2))}%</span>`; }
+  function _practiceMoney(x) { return x == null ? '–' : _practiceSigned(x, _fmt); }
+  function _practiceShares(x) { return Number(x).toLocaleString(undefined, { maximumFractionDigits: 4 }); }
+
+  // ── Showing ──
+  function _practiceRender(d) {
+    _practice = d;
+    _tradeHasPassword = d.has_password;
+    const list = d.portfolios;
+    document.getElementById('practice-notice').innerHTML = d.log_ok ? '' :
+      `<div class="notice">${_ic('triangle-alert')}<span>Practice is stopped because the trading log failed its check: ${_esc(d.problem)}. See Automatic trading.</span></div>`;
+    document.getElementById('practice-empty').style.display = d.log_ok && !list.length ? '' : 'none';
+    document.getElementById('practice-body').style.display = list.length ? '' : 'none';
+    if (!list.length) return;
+    if (!_practiceNow()) _practiceId = list[0].account_id;
+    document.getElementById('practice-rows').innerHTML = list.map((p, i) =>
+      `<tr class="${p.account_id === _practiceId ? 'active' : ''}"><td><button class="link-btn" aria-pressed="${p.account_id === _practiceId}" onclick="practicePick('${_esc(p.account_id)}')"><i style="background:var(${_PRACTICE_COLORS[i % _PRACTICE_COLORS.length]})"></i>${_esc(p.name)}</button></td>
+        <td>${_PRACTICE_RUN_BY[p.run_by]}</td><td>${p.value == null ? 'no price' : _whole(p.value) + ' ' + _esc(p.currency)}</td><td>${_practicePct(p.result_pct)}</td><td>${_practicePct(p.index_pct)}</td></tr>`).join('');
+    _practiceDraw();
+    _practiceShow();
+  }
+  function practicePick(id) {
+    _practiceId = id;
+    _practiceReset();
+    _practiceRender(_practice);
+    _practiceAiTick(true);
+    document.getElementById('practice-name').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function _practiceShow() {
+    const p = _practiceNow(), cur = _esc(p.currency);
+    document.getElementById('practice-name').textContent = p.name;
+    document.getElementById('practice-goal').textContent = p.goal;
+    document.getElementById('practice-run-by').value = p.run_by;
+    const kpi = (label, value, sub) => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+    const lead = p.result_pct == null || p.index_pct == null || !_practiceSign(p.result_pct - p.index_pct) ? '' : `${Math.abs(p.result_pct - p.index_pct).toFixed(2)} points ${p.result_pct < p.index_pct ? 'behind' : 'ahead'}`;
+    document.getElementById('practice-kpis').innerHTML = [
+      kpi('Pretend value', p.value == null ? '–' : `${_whole(p.value)} <small>${cur}</small>`, p.missing.length ? 'No price for ' + _esc(p.missing.join(', ')) : `started at ${_whole(p.start_value)}`),
+      kpi('Result', _practicePct(p.result_pct), 'since ' + _day(p.created_at)),
+      kpi('World index', _practicePct(p.index_pct), lead || 'over the same days'),
+      kpi('Pretend cash', `${_whole(p.cash)} <small>${cur}</small>`, p.copied ? 'started from a copy of your holdings' : 'free to trade'),
+    ].join('');
+
+    document.getElementById('practice-trade').style.display = p.run_by === 'ai' ? 'none' : '';
+    document.getElementById('practice-ai').style.display = p.run_by === 'me' ? 'none' : '';
+    _practiceUnits();
+
+    document.getElementById('practice-positions').innerHTML = _tradeRows(p.positions.map(x => ({
+      title: x.symbol, sub: _esc(x.name),
+      side: `${x.value == null ? 'no price' : _fmt(x.value) + ' ' + cur}<span class="text-xs">${_practicePct(x.gain_pct)}</span>`,
+      more: `<p>${_practiceShares(x.quantity)} shares</p>${p.run_by === 'ai' ? '' : `<button class="btn btn-ghost btn-sm" onclick="practiceSell(${_esc(JSON.stringify(x.symbol))})">Sell</button>`}`,
+    })), 'Only cash so far.');
+
+    const rows = [];
+    if (p.copied) rows.push(['Holdings it started with', '', p.effect.start]);
+    if (p.run_by !== 'ai' || p.count.user) rows.push(['Your trades', p.count.user, p.effect.user]);
+    if (p.run_by !== 'me' || p.count.approved) rows.push(['AI trades you approved', p.count.approved, p.effect.approved]);
+    if (p.run_by !== 'me' || p.count.assistant) rows.push(['AI trades by itself', p.count.assistant, p.effect.assistant]);
+    document.getElementById('practice-effect').innerHTML = rows.map(([label, n, value]) =>
+      `<div class="mini-row"><span class="text-sm">${label}${n === '' ? '' : ` <span class="text-subtle">(${n})</span>`}</span><span class="text-sm ${_practiceTone(value)}">${_practiceMoney(value)} ${cur}</span></div>`).join('')
+      + '<p class="text-xs text-subtle" style="margin-top:12px;">Compared with not having made those trades, fees included. Together they are the whole result.</p>';
+
+    document.getElementById('practice-trades').innerHTML = _tradeRows(p.trades.map(t => {
+      const [color, who] = _PRACTICE_BY[t.by];
+      return {
+        title: t.symbol, sub: `${t.side === 'buy' ? 'Bought' : 'Sold'} ${_practiceShares(t.quantity)}, ${_day(t.at)}`,
+        side: `${_fmt(t.value)} ${cur}<br><span class="pill pill-${color}">${who}</span>`,
+        more: `<p>Fee ${_fmt(t.fee)} ${cur}</p>${t.note ? `<p>“${_esc(t.note)}”</p>` : ''}`,
+      };
+    }), 'No trades yet.');
+  }
+
+  function _practiceDraw() {
+    if (_practiceChart) { _practiceChart.destroy(); _practiceChart = null; }
+    const list = _practice.portfolios, days = [...new Set(list.flatMap(p => p.series.map(s => s.day)))].sort();
+    const box = document.getElementById('practice-chart-box'), msg = document.getElementById('practice-chart-msg');
+    const drawn = days.length > 1 && window.Chart;
+    box.style.display = drawn ? '' : 'none';
+    msg.textContent = drawn ? '' : 'The chart starts on the second day.';
+    if (!drawn) return;
+    const line = (label, p, key, color, extra) => {
+      const at = Object.fromEntries(p.series.map(s => [s.day, s[key]]));
+      return { label, data: days.map(d => at[d] ?? null), borderColor: _token(color), backgroundColor: _token(color), spanGaps: true, pointRadius: 0, pointHoverRadius: 4, tension: 0.1, ...extra };
+    };
+    const now = _practiceNow();
+    const sets = list.map((p, i) => line(p.name, p, 'pct', _PRACTICE_COLORS[i % _PRACTICE_COLORS.length],
+      { borderWidth: p === now ? 3 : 1.75, borderDash: i >= _PRACTICE_COLORS.length ? [6, 3] : [] }));
+    if (now.index_pct != null) sets.push(line(`World index, since ${now.name} began`, now, 'index_pct', '--subtle', { borderWidth: 1.5, borderDash: [2, 4] }));
+    const font = { family: 'Geist' }, muted = _token('--muted');
+    _practiceChart = new Chart(document.getElementById('practice-chart'), {
+      type: 'line', data: { labels: days.map(_day), datasets: sets },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'top', align: 'start', labels: { color: muted, font, boxWidth: 18, boxHeight: 2 } },
+          tooltip: { backgroundColor: _token('--text'), titleColor: _token('--bg'), bodyColor: _token('--bg'), padding: 10,
+            callbacks: { label: i => `${i.dataset.label}: ${_practiceSigned(i.parsed.y, v => v.toFixed(2))}%` } } },
+        scales: { x: { grid: { display: false }, ticks: { color: muted, font, maxRotation: 0, autoSkipPadding: 40 } },
+          y: { position: 'right', border: { display: false }, grid: { color: _token('--border') }, ticks: { color: muted, font, maxTicksLimit: 5, callback: v => Number(v.toFixed(2)) + '%' } } } },
+    });
+  }
+
+  // ── Portfolios ──
+  function practiceOpenNew() {
+    document.getElementById('practice-new').classList.add('open');
+    setTimeout(() => document.getElementById('practice-new-name').focus(), 60);
+  }
+  function practiceCloseNew() { document.getElementById('practice-new').classList.remove('open'); }
+  async function practiceCreate(event) {
+    event.preventDefault();
+    const form = event.target, name = document.getElementById('practice-new-name').value.trim();
+    await _tradePost('/practice', {
+      name, goal: document.getElementById('practice-new-goal').value, cash: Number(document.getElementById('practice-new-cash').value),
+      copy_holdings: document.getElementById('practice-new-copy').checked, run_by: document.querySelector('input[name="practice-new-by"]:checked').value,
+    }, d => {
+      practiceCloseNew();
+      form.reset();
+      _practiceId = d.portfolios[d.portfolios.length - 1].account_id;
+      _practiceReset();
+      _practiceRender(d);
+      if (d.done.length) document.getElementById('practice-notice').innerHTML = `<div class="notice">${_ic('triangle-alert')}<span>Left out of the copy, because no current price was found: ${_esc(d.done.join(', '))}.</span></div>`;
+      showBuildToast('Practice portfolio created.');
+    });
+    return false;
+  }
+  async function practiceSetRunBy(select) {
+    const wanted = select.value;
+    select.value = _practiceNow().run_by;  // until the server agrees
+    await _tradePost(`/practice/${encodeURIComponent(_practiceId)}/run-by`, { run_by: wanted }, _practiceRender);
+  }
+  async function practiceClose() {
+    const p = _practiceNow();
+    if (!confirm(`Close “${p.name}”? It leaves this page and trades no more.`)) return;
+    await _tradePost(`/practice/${encodeURIComponent(p.account_id)}/close`, {}, d => { _practiceReset(); _practiceRender(d); });
+  }
+
+  // ── Your trade: find, check, confirm ──
+  function _practiceSideNow() { return document.querySelector('input[name="practice-side"]:checked').value; }
+  function _practiceSide() { _practiceUnits(true); _practiceDropReview(); practiceSearch(document.getElementById('practice-symbol').value); }
+  function _practiceUnits(force) {
+    const select = document.getElementById('practice-unit'), sell = _practiceSideNow() === 'sell';
+    const units = [['amount', _practiceNow().currency], ['quantity', 'Shares'], ...(sell ? [['percent_of_position', '% of what it holds']] : [])];
+    const before = select.value;
+    select.innerHTML = units.map(([k, t]) => `<option value="${k}">${_esc(t)}</option>`).join('');
+    select.value = !force && units.some(u => u[0] === before) ? before : (sell ? 'percent_of_position' : 'amount');
+  }
+  function _practiceDropReview() {
+    _practiceReview = _practiceRequest = null;
+    document.getElementById('practice-review').innerHTML = '';
+    document.getElementById('practice-check-btn').style.display = '';
+  }
+  function _practiceReset() {
+    document.getElementById('practice-trade').reset();
+    document.getElementById('practice-found').innerHTML = '';
+    document.getElementById('practice-ai-body').innerHTML = '';
+    document.getElementById('practice-ai-btn').style.display = '';
+    _practicePicked = null;
+    _practiceDropReview();
+  }
+  function _practiceChoices(list) {
+    document.getElementById('practice-found').innerHTML = list.map(a =>
+      `<button type="button" class="practice-choice" onclick="practiceChoose(${_esc(JSON.stringify(a.symbol))}, ${_esc(JSON.stringify(a.name || ''))})"><strong>${_esc(a.symbol)}</strong><span>${_esc(a.name)}</span></button>`).join('');
+  }
+  async function practiceSearch(text) {
+    const gen = ++_practiceFind, q = text.trim().toLowerCase();
+    _practicePicked = null;
+    _practiceDropReview();
+    if (_practiceSideNow() === 'sell') {
+      _practiceChoices(_practiceNow().positions.filter(p => (p.symbol + ' ' + p.name).toLowerCase().includes(q)).slice(0, 6));
+      return;
+    }
+    if (q.length < 2) { _practiceChoices([]); return; }
+    await new Promise(r => setTimeout(r, 200));
+    if (gen !== _practiceFind) return;
+    try {
+      const d = await (await fetch('/api/universe/search?limit=6&verified_only=false&q=' + encodeURIComponent(q))).json();
+      if (gen === _practiceFind) _practiceChoices(d.results);
+    } catch (e) { /* the search field stays; checking the trade reports a server that is down */ }
+  }
+  function practiceChoose(symbol, name) {
+    ++_practiceFind;
+    _practicePicked = symbol;
+    document.getElementById('practice-symbol').value = name ? `${symbol}, ${name}` : symbol;
+    _practiceChoices([]);
+    _practiceDropReview();
+    document.getElementById('practice-size').focus();
+  }
+  function practiceSell(symbol) {
+    document.querySelector('input[name="practice-side"][value="sell"]').checked = true;
+    _practiceUnits(true);
+    document.getElementById('practice-size').value = 100;
+    practiceChoose(symbol, _practiceNow().positions.find(p => p.symbol === symbol).name);
+    document.getElementById('practice-trade').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function practiceCheck(event) {
+    event.preventDefault();
+    if (_practiceReview) return practiceConfirm();
+    if (!_practicePicked) { showBuildToast('Pick the asset from the list first.', 'error'); return false; }
+    const unit = document.getElementById('practice-unit').value;
+    const request = { request_id: 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2), symbol: _practicePicked, side: _practiceSideNow(), note: document.getElementById('practice-note').value };
+    const button = document.getElementById('practice-check-btn');
+    button.disabled = true;
+    _tradePost(`/practice/${encodeURIComponent(_practiceId)}/trade`, { ...request, [unit]: Number(document.getElementById('practice-size').value) }, d => {
+      const v = d.review, cur = _esc(v.currency);
+      _practiceReview = v;
+      _practiceRequest = request;
+      document.getElementById('practice-check-btn').style.display = 'none';
+      document.getElementById('practice-review').innerHTML = `<div class="practice-check">
+        <strong>${v.side === 'buy' ? 'Buy' : 'Sell'} ${_esc(v.name || v.symbol)}</strong> <span class="text-sm text-muted">${_esc(v.symbol)}</span>
+        <dl class="facts"><div><dt>Shares</dt><dd>${_practiceShares(v.quantity)}</dd></div><div><dt>Price</dt><dd>${_fmt(v.price)} ${_esc(v.price_currency)}</dd></div><div><dt>Total</dt><dd>${_fmt(v.value)} ${cur}</dd></div><div><dt>Fee, about</dt><dd>${_fmt(v.fee)} ${cur}</dd></div></dl>
+        ${v.asks.map(t => `<p class="text-sm">${_ic('triangle-alert')} ${_esc(t.charAt(0).toUpperCase() + t.slice(1))}${t.includes('closed') ? ' The last price is used, which a real order might not get.' : ''}</p>`).join('')}
+        <div class="btn-row" style="margin-top:12px;"><button type="submit" class="btn btn-primary">${_ic('check')}Confirm with pretend money</button><button type="button" class="btn btn-ghost" onclick="_practiceDropReview()">Cancel</button></div></div>`;
+    }).finally(() => { button.disabled = false; });
+    return false;
+  }
+  function practiceConfirm() {
+    const v = _practiceReview, button = document.querySelector('#practice-review .btn-primary');
+    button.disabled = true;
+    _tradePost(`/practice/${encodeURIComponent(_practiceId)}/trade`, { ..._practiceRequest, note: document.getElementById('practice-note').value, quantity: v.quantity, seen_unit: v.unit_value }, d => {
+      _practiceRender(d);
+      if (d.done.status === 'filled') { _practiceReset(); _practiceUnits(true); showBuildToast('Done, with pretend money.'); }
+      else { _practiceDropReview(); showBuildToast(d.done.message, 'error'); }
+    }).then(ok => { if (!ok) _practiceDropReview(); });
+    return false;
+  }
+
+  // ── The AI's trades ──
+  function _practiceAiSay(html) { document.getElementById('practice-ai-body').innerHTML = html; }
+  function _practiceAiButton(shown) { document.getElementById('practice-ai-btn').style.display = shown ? '' : 'none'; }
+  async function _practiceAiPost(what) {
+    const r = await fetch('/api/ai/practice/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ portfolio: _practiceId }) });
+    const j = await r.json();
+    if (r.status === 409) return { ok: false, detail: 'The AI is busy with another job. Try again when it has finished.' };
+    return r.ok ? j : { ok: false, detail: 'That did not work. See the server log.' };
+  }
+  async function practiceAiEstimate() {
+    const id = _practiceId;
+    _practiceAiSay('<p class="text-sm text-muted">Estimating…</p>');
+    try {
+      const j = await _practiceAiPost('estimate');
+      if (id !== _practiceId) return;
+      if (!j.ok) { _practiceAiSay(`<p class="text-sm">${_esc(j.detail)}</p>`); return; }
+      const short = j.estimated_cost_usd > j.remaining_usd;
+      _practiceAiButton(false);
+      _practiceAiSay(`<p class="text-sm">Costs at most ${_usd(j.estimated_cost_usd)} of real money. ${_usd(j.remaining_usd)} left this month.</p>
+        <div class="btn-row" style="margin-top:10px;"><button class="btn btn-primary"${short ? ' disabled' : ''} onclick="practiceAiRun()">Ask now</button><button class="btn btn-ghost" onclick="_practiceAiSay('');_practiceAiButton(true)">Cancel</button></div>`);
+    } catch (e) { _practiceAiSay('<p class="text-sm">No answer from InvestApp. Try again.</p>'); }
+  }
+  async function practiceAiRun() {
+    _practiceAiSay('<p class="text-sm text-muted">Starting…</p>');
+    try {
+      const j = await _practiceAiPost('run');
+      if (j.ok) { _practiceAiTick(); return; }
+      _practiceAiSay(`<p class="text-sm">${_esc(j.detail)}</p>`);
+    } catch (e) { _practiceAiSay('<p class="text-sm">No answer from InvestApp. Reload the page before trying again.</p>'); }
+    _practiceAiButton(true);
+  }
+  // `quiet`: on opening the page, show a run of this portfolio if there is one, and say nothing else.
+  async function _practiceAiTick(quiet) {
+    clearTimeout(_practicePoll);
+    _practicePoll = null;
+    const id = _practiceId;
+    if (!id) return;
+    let j;
+    try { j = await (await fetch('/api/ai/jobs/current')).json(); } catch (e) { if (!quiet) _practicePoll = setTimeout(_practiceAiTick, 4000); return; }
+    if (id !== _practiceId || j.kind !== 'practice_trades' || j.subject !== id) return;
+    if (j.status === 'running') {
+      _practiceAiButton(false);
+      _practiceAiSay('<p class="text-sm text-muted">The AI is thinking. This can take a minute.</p>');
+      _practicePoll = setTimeout(_practiceAiTick, 2000);
+      return;
+    }
+    _practiceAiButton(true);
+    if (!j.result || j.status !== 'done') { _practiceAiSay(`<p class="text-sm">${_esc(j.detail || 'The run failed. See the server log.')}</p>`); return; }
+    const pill = { filled: ['green', 'Done'], waiting: ['amber', 'Waits for you'], refused: ['red', 'Refused'], failed: ['red', 'Failed'], sending: ['amber', 'On its way'] };
+    const waits = j.result.trades.some(t => t.status === 'waiting');
+    _practiceAiSay(`<p class="text-sm">${_esc(j.result.comment)}</p>` + (j.result.trades.map(t => {
+      const [color, text] = pill[t.status] || ['default', t.status];
+      return `<div class="mini-row"><div><span class="text-sm">${t.side === 'buy' ? 'Buy' : 'Sell'} <strong>${_esc(t.symbol)}</strong> with ${Number(t.percent).toLocaleString()}% of the ${t.side === 'buy' ? 'cash' : 'position'}</span><div class="text-xs text-subtle">${_esc(t.reason)}${t.status === 'filled' || t.status === 'waiting' ? '' : '. ' + _esc(t.message)}</div></div><span class="pill pill-${color}">${text}</span></div>`;
+    }).join('') || '<p class="text-sm text-muted">It proposes no trades.</p>')
+      + (waits ? '<p class="text-sm" style="margin-top:10px;"><a href="#trading">Approve or decline in Automatic trading</a></p>' : ''));
+    if (!quiet) {
+      const r = await fetch('/api/trading/practice');
+      if (r.ok && id === _practiceId) _practiceRender(await r.json());
+    }
+  }
+</script>

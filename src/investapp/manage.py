@@ -295,6 +295,15 @@ def cmd_backup() -> int:
     return 0
 
 
+def cmd_trading_reset() -> int:
+    from investapp.services.trading import controls
+    from investapp.storage import init_db
+    init_db()
+    print(controls.reset())
+    print("The level is now at most Ask first, and trading is paused.")
+    return 0
+
+
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -319,6 +328,7 @@ def _build_parser() -> argparse.ArgumentParser:
     logs_p.add_argument("-n", type=int, default=40, metavar="N", help="Number of lines (default 40).")
     sub.add_parser("open",    help="Start (if needed) then open the dashboard in a browser.")
     sub.add_parser("backup",  help="Write a full database copy without keys or passwords.")
+    sub.add_parser("trading-reset", help="Remove a forgotten trading password, or a damaged trading log.")
     return p
 
 
@@ -338,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_open()
     if args.command == "backup":
         return cmd_backup()
+    if args.command == "trading-reset":
+        return cmd_trading_reset()
     return 2
 
 

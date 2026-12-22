@@ -1,0 +1,82 @@
+{% from "_macros.html" import ic %}
+<section id="page-practice" class="page">
+  <div class="page-header">
+    <div><h1>Practice</h1><p>Try strategies with pretend money at real prices, by yourself, with the AI, or together.</p></div>
+    <div class="page-actions"><button class="btn btn-primary" onclick="practiceOpenNew()">{{ ic('plus') }}New practice portfolio</button></div>
+  </div>
+  <div class="practice-strip">{{ ic('flask-conical') }}<strong>Pretend money</strong><span>Nothing here changes your real holdings.</span></div>
+  <div id="practice-notice" role="status"></div>
+
+  <div id="practice-empty" class="card" style="display:none;">
+    <div class="empty-state"><div class="empty-state-icon">{{ ic('flask-conical') }}</div><div class="empty-state-title">No practice portfolio yet</div><div class="empty-state-sub">Start one from any amount, or from a copy of your holdings. With several, you can compare your picks with the AI's.</div></div>
+  </div>
+
+  <div id="practice-body" style="display:none;">
+    <div class="card" style="margin-bottom:28px;">
+      <h2>Compare</h2>
+      <div id="practice-chart-box" class="practice-chart"><canvas id="practice-chart" role="img" aria-label="Result of each practice portfolio in percent, by day"></canvas></div>
+      <p id="practice-chart-msg" class="text-sm text-muted"></p>
+      <div class="table-wrap"><table class="practice-table">
+        <thead><tr><th scope="col">Portfolio</th><th scope="col">Run by</th><th scope="col">Value</th><th scope="col">Result</th><th scope="col">World index</th></tr></thead>
+        <tbody id="practice-rows"></tbody>
+      </table></div>
+      <p class="text-xs text-subtle" style="margin-top:12px;">Each result counts from that portfolio's own first day, and the index over the same days. The index is an ETF on world stocks that reinvests dividends. Practice portfolios receive no dividends, so they start with a small handicap.</p>
+    </div>
+
+    <div class="practice-head">
+      <div><h2 id="practice-name"></h2><p id="practice-goal" class="text-sm text-muted"></p></div>
+      <div class="btn-row"><label class="sr-only" for="practice-run-by">Run by</label><select id="practice-run-by" onchange="practiceSetRunBy(this)"><option value="me">Run by you</option><option value="ai">Run by the AI</option><option value="both">Run by you and the AI</option></select><button class="btn btn-danger" onclick="practiceClose()">Close portfolio</button></div>
+    </div>
+    <div id="practice-kpis" class="kpi-grid"></div>
+
+    <div class="grid-2" style="margin-bottom:20px;">
+      <div class="stack">
+        <form data-stays class="card" id="practice-trade" onsubmit="return practiceCheck(event)">
+          <h2>Trade</h2>
+          <div class="chips" role="radiogroup" aria-label="Buy or sell"><label class="chip-label"><input type="radio" name="practice-side" value="buy" checked onchange="_practiceSide()" />Buy</label><label class="chip-label"><input type="radio" name="practice-side" value="sell" onchange="_practiceSide()" />Sell</label></div>
+          <div class="form-group" style="margin-top:14px;"><label class="form-label" for="practice-symbol">Asset</label><input id="practice-symbol" type="search" autocomplete="off" placeholder="Name, symbol or ISIN" oninput="practiceSearch(this.value)" required /><div id="practice-found"></div></div>
+          <div class="form-grid" style="margin-top:14px;">
+            <div class="form-group"><label class="form-label" for="practice-size">How much</label><input id="practice-size" type="number" min="0" step="any" required oninput="_practiceDropReview()" /></div>
+            <div class="form-group"><label class="form-label" for="practice-unit">In</label><select id="practice-unit" onchange="_practiceDropReview()"></select></div>
+          </div>
+          <div class="form-group" style="margin-top:14px;"><label class="form-label" for="practice-note">Why, for your own record (optional)</label><input id="practice-note" type="text" maxlength="400" /></div>
+          <div id="practice-review" aria-live="polite"></div>
+          <div class="btn-row" style="margin-top:16px;"><button id="practice-check-btn" class="btn btn-ghost" type="submit">Check trade</button></div>
+        </form>
+        <div class="card" id="practice-ai">
+          <h2>Trades from the AI</h2>
+          <p class="text-sm text-muted">It looks at this portfolio, its goal, your profile and the ranking, and proposes up to five trades. Your level and limits in <a href="#trading">Automatic trading</a> decide which run by themselves and which wait for you.</p>
+          <div id="practice-ai-body" aria-live="polite" style="margin-top:14px;"></div>
+          <div class="btn-row" style="margin-top:14px;"><button id="practice-ai-btn" class="btn btn-ghost" onclick="practiceAiEstimate()">{{ ic('sparkles') }}Ask the AI for trades</button></div>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="card"><h2>Holds</h2><div id="practice-positions"></div></div>
+        <div class="card"><h2>What each did</h2><div id="practice-effect"></div></div>
+      </div>
+    </div>
+    <div class="card"><h2>Trades</h2><div id="practice-trades"></div></div>
+  </div>
+</section>
+
+<!-- New practice portfolio -->
+<div id="practice-new" class="pam-backdrop" role="dialog" aria-modal="true" aria-labelledby="practice-new-title" onclick="if (event.target === this) practiceCloseNew()">
+  <form data-stays class="pam-box is-wide" onsubmit="return practiceCreate(event)">
+    <div class="pam-header">
+      <div><div class="trend-modal-title" id="practice-new-title">New practice portfolio</div><div class="trend-modal-sub">Pretend money, real prices.</div></div>
+      <button type="button" class="trend-modal-close" aria-label="Close" onclick="practiceCloseNew()">{{ ic('x') }}</button>
+    </div>
+    <div class="field-stack">
+      <div><label class="form-label" for="practice-new-name">Name</label><input id="practice-new-name" type="text" maxlength="60" placeholder="e.g. Dividend shares" required /></div>
+      <div><label class="form-label" for="practice-new-goal">Goal or strategy (optional, the AI follows it)</label><textarea id="practice-new-goal" rows="2" maxlength="600"></textarea></div>
+      <div><label class="form-label" for="practice-new-cash">Cash to start with</label><input id="practice-new-cash" type="number" min="0" step="any" value="10000" required />
+        <label class="row gap-8 text-sm" style="margin-top:10px;"><input id="practice-new-copy" type="checkbox" />Also start with a copy of my holdings</label></div>
+      <div class="trade-levels" role="radiogroup" aria-label="Run by">
+        <label class="trade-level"><input type="radio" name="practice-new-by" value="me" checked /><span><strong>You</strong><small>Only you trade in it.</small></span></label>
+        <label class="trade-level"><input type="radio" name="practice-new-by" value="ai" /><span><strong>The AI</strong><small>Only the AI trades in it. At the levels that ask first, you approve its trades.</small></span></label>
+        <label class="trade-level"><input type="radio" name="practice-new-by" value="both" /><span><strong>You and the AI</strong><small>Both trade in it, and the record shows who did what.</small></span></label>
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;"><button type="button" class="btn btn-ghost" onclick="practiceCloseNew()">Cancel</button><button class="btn btn-primary" type="submit">Create</button></div>
+    </div>
+  </form>
+</div>
