@@ -66,7 +66,7 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
 A new install opens with a few questions and builds your profile from the answers. After that, type
 what you want on the **Assistant** page: "I own 10 VWCE at 110", "watch Enel", "less risk",
 "max 4% per stock". It shows a list of what would change; you confirm it, and can undo it later. It
-runs on your computer by fixed rules, needs no AI account, and cannot place trades.
+runs on your computer by fixed rules, needs no AI account, and cannot trade with real money.
 
 **Import what you own** reads a pasted list or the CSV file from your broker, with column titles in
 English, Italian, German, French or Spanish. It asks when a number, a date or a product could mean two
