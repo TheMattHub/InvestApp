@@ -438,7 +438,7 @@ class RecommendationService:
                     signal=InvestmentStrategySignal.hybrid,
                     suggested_lump_sum_pct=60.0,
                     rationale=(
-                        "Near cycle low — deploy 60% of your lump sum now to capture the entry, "
+                        "Near cycle low: deploy 60% of your lump sum now to capture the entry, "
                         "then continue PAC contributions monthly."
                     ),
                 )
@@ -446,14 +446,14 @@ class RecommendationService:
                 return InvestmentStrategy(
                     signal=InvestmentStrategySignal.lump_sum,
                     rationale=(
-                        "Near cycle low and not in downtrend — favourable conditions "
+                        "Near cycle low and not in downtrend: favourable conditions "
                         "to deploy your lump sum."
                     ),
                 )
             return InvestmentStrategy(
                 signal=InvestmentStrategySignal.pac,
                 rationale=(
-                    "Near cycle low — start PAC contributions now for a strong "
+                    "Near cycle low: start PAC contributions now for a strong "
                     "long-term cost basis."
                 ),
             )
@@ -464,7 +464,7 @@ class RecommendationService:
                 signal=InvestmentStrategySignal.hybrid,
                 suggested_lump_sum_pct=40.0,
                 rationale=(
-                    "Volatile growth asset and long investment horizon — invest 40% of your "
+                    "Volatile growth asset and long investment horizon: invest 40% of your "
                     "lump sum now and spread the rest via monthly PAC to reduce timing risk."
                 ),
             )
@@ -474,7 +474,7 @@ class RecommendationService:
             return InvestmentStrategy(
                 signal=InvestmentStrategySignal.pac,
                 rationale=(
-                    "Volatile asset — regular PAC contributions reduce entry-price risk "
+                    "Volatile asset: regular PAC contributions reduce entry-price risk "
                     "through cost averaging."
                 ),
             )

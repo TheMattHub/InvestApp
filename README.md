@@ -18,11 +18,11 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
 
 ## Screenshots
 
-![Dashboard — top picks, quick actions, allocation plan, and recent alerts](docs/screenshots/dashboard.png)
+![Dashboard: portfolio value over time, top picks, alerts and allocation plan](docs/screenshots/dashboard.png)
 
 | Markets Explorer | Price chart | Portfolio |
 | --- | --- | --- |
-| ![Markets Explorer — search, filter, and rank a live universe of stocks, ETFs, bonds, and funds](docs/screenshots/markets-explorer.png) | ![Price chart with selectable horizons and a reference line at the last price](docs/screenshots/price-chart.png) | ![Portfolio — holdings with live value, cost basis, and unrealized P&L](docs/screenshots/portfolio.png) |
+| ![Markets: search, filter and rank stocks, ETFs, bonds and funds](docs/screenshots/markets-explorer.png) | ![Price chart with selectable horizons and a reference line at the last price](docs/screenshots/price-chart.png) | ![Portfolio: holdings with value, share and return](docs/screenshots/portfolio.png) |
 
 ---
 
@@ -44,6 +44,9 @@ A personal finance monitoring and recommendation tool. It learns your profile, s
   available funding.
 - **Notifications** by email or Telegram: daily digests, instant alerts, and monitoring
   spotlights.
+- **Portfolio value over time.** The dashboard opens on what your holdings are worth and how that
+  moved over 1 month to 5 years.
+- **Light and dark.** Follows the device, or pick one in Settings.
 - **Works on a phone.** Below tablet width the sidebar becomes a bottom tab bar
   (Dashboard, Portfolio, Markets, Watchlist, More); pages fit the screen, and charts and
   forms open full-screen.
@@ -277,8 +280,9 @@ src/investapp/
   routers/        HTTP route handlers
   services/       Business logic (discovery, monitoring, notifications, FX, ...)
   services/analysis/  Optional AI analysts, look-through, blend, segment reports
-  templates/      Single-page dashboard (index.html)
-  static/         Manifest, icons, chart library
+  templates/      Single-page dashboard: index.html (shell), one _page_*.html per page,
+                  _styles.css, _script.html, _macros.html
+  static/         Manifest, icons, fonts, chart library
 data/
   investapp.db    SQLite database (created on first run)
   logs/web.log    Server log

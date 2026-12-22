@@ -642,6 +642,19 @@ class EnrichedHolding(BaseModel):
     cost_at_today_fx: bool = False
 
 
+class PortfolioValuePoint(BaseModel):
+    date: str
+    value: float
+
+
+class PortfolioValueHistory(BaseModel):
+    """Today's holdings priced on past days, at today's exchange rates."""
+
+    base_currency: str
+    points: list[PortfolioValuePoint]
+    missing_symbols: list[str] = Field(default_factory=list)
+
+
 class PortfolioSummary(BaseModel):
     profile_id: str
     generated_at: str

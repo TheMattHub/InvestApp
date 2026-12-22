@@ -1,14 +1,16 @@
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from investapp.models import (
     AllocationBreakdown,
     HoldingMetadata,
     IsinLookupResult,
     PortfolioSummary,
+    PortfolioValueHistory,
 )
+from investapp.routers.prices import daily_history
 from investapp.services import company_exposure
 from investapp.services.isin_lookup import IsinLookupService
 from investapp.services.portfolio import PortfolioService, record_entry_fx
@@ -29,6 +31,18 @@ def portfolio_summary(
     repo: AppRepository = Depends(get_repository),
 ) -> PortfolioSummary:
     return portfolio_service.get_portfolio_summary(profile_id, repo)
+
+
+@router.get("/history", response_model=PortfolioValueHistory)
+def portfolio_value_history(
+    horizon: str = Query("1a", pattern="^(1m|3m|6m|1a|3a|5a|ytd|max)$"),
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> PortfolioValueHistory:
+    """Value of today's holdings on each past day. Fetches missing price history on first use."""
+    return portfolio_service.get_value_history(
+        profile_id, repo, lambda symbol: daily_history(symbol, horizon)
+    )
 
 
 @router.get("/allocation", response_model=AllocationBreakdown)

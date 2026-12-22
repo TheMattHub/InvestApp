@@ -1,4 +1,5 @@
 """Integration tests for API routers: watchlist, portfolio, config, data, alerts, profile."""
+import re
 import json
 import io
 from pathlib import Path
@@ -675,9 +676,10 @@ def test_card_buttons_have_complete_click_handlers(client: TestClient, seg) -> N
 
 def test_c2_server_rendered_cards_show_a_fresh_ai_view(client: TestClient, seg) -> None:
     # seg stored a ranking snapshot (AAA > BBB): the page builds its board from it.
-    assert "🧠 AI view: Buy" not in client.get("/").text
+    badge = re.compile(r'ai-view-badge"[^>]*>.*?</svg>Buy <', re.S)
+    assert not badge.search(client.get("/").text)
     AppRepository().insert_ai_decision(_blend_row("AAA", age_days=2))
-    assert "🧠 AI view: Buy" in client.get("/").text
+    assert badge.search(client.get("/").text)
 
 
 def test_c3_segment_estimate_says_when_ai_is_not_configured(client, seg) -> None:

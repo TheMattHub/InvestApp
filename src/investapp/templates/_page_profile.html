@@ -1,0 +1,311 @@
+{% from "_macros.html" import ic, asset_row, empty, alert_item, allocation_plan, status_pill, change %}
+<section id="page-profile" class="page">
+  <div class="page-header">
+    <div><h1>Your profile</h1><p>{% if profile_updated_at %}Saved <span data-timestamp="{{ profile_updated_at }}">{{ profile_updated_at }}</span>. The ranking follows these answers.{% else %}This is a starter profile. Make it yours: the ranking follows these answers.{% endif %}</p></div>
+  </div>
+
+  <div class="grid-2-profile">
+    <!-- Form -->
+    <div class="card">
+      <form method="post" action="/dashboard/profile" data-form-tabs>
+
+        <!-- Inner tab bar -->
+        <div class="form-tabs">
+          <button type="button" class="form-tab active" data-form-tab="identity">Identity</button>
+          <button type="button" class="form-tab" data-form-tab="goals">Goals</button>
+          <button type="button" class="form-tab" data-form-tab="preferences">Preferences</button>
+          <button type="button" class="form-tab" data-form-tab="suitability">Suitability and alerts</button>
+        </div>
+
+        <!-- Identity -->
+        <div id="ftab-identity" class="form-tab-pane active">
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label">Display name</label>
+              <input type="text" name="display_name" value="{{ profile.display_name }}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Age range</label>
+              <select name="age_range">
+                {% for option in age_ranges %}
+                  <option value="{{ option }}" {% if profile.age_range == option %}selected{% endif %}>{{ option|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Country</label>
+              <input type="text" name="country" value="{{ profile.country }}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Base currency</label>
+              <input type="text" name="base_currency" value="{{ profile.base_currency }}" required />
+            </div>
+          </div>
+        </div>
+
+        <!-- Goals -->
+        <div id="ftab-goals" class="form-tab-pane">
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label">Lump sum amount</label>
+              <input type="number" step="0.01" min="0" name="lump_sum_amount" value="{{ profile.lump_sum_amount|int if profile.lump_sum_amount == profile.lump_sum_amount|int else profile.lump_sum_amount }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Monthly budget</label>
+              <input type="number" step="0.01" min="0" name="monthly_budget" value="{{ profile.monthly_budget|int if profile.monthly_budget == profile.monthly_budget|int else profile.monthly_budget }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Risk tolerance</label>
+              <select name="risk_tolerance">
+                {% for option in risk_tolerances %}
+                  <option value="{{ option }}" {% if profile.risk_tolerance.value == option %}selected{% endif %}>{{ option|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Investment horizon</label>
+              <select name="investment_horizon">
+                {% for option in investment_horizons %}
+                  <option value="{{ option }}" {% if profile.investment_horizon.value == option %}selected{% endif %}>{{ option|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group" style="grid-column:1/-1;">
+              <label class="form-label">Trading style</label>
+              <select id="ts-select" name="trading_style">
+                {% for opt in trading_style_options %}
+                  <option value="{{ opt.value }}"
+                    data-desc="{{ opt.description }}"
+                    {% if profile.trading_style.value == opt.value %}selected{% endif %}>{{ opt.label }}</option>
+                {% endfor %}
+              </select>
+              <div id="ts-desc" class="text-xs text-muted" style="margin-top:5px;">
+                {% for opt in trading_style_options %}{% if profile.trading_style.value == opt.value %}{{ opt.description }}{% endif %}{% endfor %}
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:16px;">
+            <div class="section-title">Objectives</div>
+            <div class="chips">
+              {% for option in objective_options %}
+                <label class="chip-label">
+                  <input type="checkbox" name="objectives" value="{{ option }}" {% if option in profile.objectives|map(attribute='value')|list %}checked{% endif %} />
+                  {{ option.replace('_', ' ')|capitalize }}
+                </label>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Preferences -->
+        <div id="ftab-preferences" class="form-tab-pane">
+          <div class="section-title">Preferred regions</div>
+          <div class="chips" style="margin-bottom:14px;">
+            {% for option in region_options %}
+              <label class="chip-label">
+                <input type="checkbox" name="preferred_regions" value="{{ option }}" {% if option in profile.preferred_regions %}checked{% endif %} />
+                {{ 'ETF' if option in ('etf', 'ETF') else option[0]|upper ~ option[1:] }}
+              </label>
+            {% endfor %}
+          </div>
+
+          <div class="section-title">Preferred sectors</div>
+          <div class="chips" style="margin-bottom:14px;">
+            {% for option in sector_options %}
+              <label class="chip-label">
+                <input type="checkbox" name="preferred_sectors" value="{{ option }}" {% if option in profile.preferred_sectors %}checked{% endif %} />
+                {{ 'ETF' if option in ('etf', 'ETF') else option[0]|upper ~ option[1:] }}
+              </label>
+            {% endfor %}
+          </div>
+
+          <div class="section-title">Preferred assets</div>
+          <div class="chips" style="margin-bottom:14px;">
+            {% for option in asset_options %}
+              <label class="chip-label">
+                <input type="checkbox" name="preferred_assets" value="{{ option }}" {% if option in profile.preferred_assets %}checked{% endif %} />
+                {{ 'ETF' if option in ('etf', 'ETF') else option[0]|upper ~ option[1:] }}
+              </label>
+            {% endfor %}
+          </div>
+
+          <div class="section-title">Trading platforms</div>
+          <div class="chips" style="margin-bottom:14px;">
+            {% for option in trading_platform_options %}
+              <label class="chip-label">
+                <input type="checkbox" name="trading_platforms" value="{{ option.value }}" {% if option.value in profile.trading_platforms %}checked{% endif %} />
+                {{ option.label }}
+              </label>
+            {% endfor %}
+          </div>
+
+          <div class="form-group" style="margin-bottom:14px;">
+            <label class="form-label">Max TER (total annual cost)</label>
+            <select name="max_ter_pct">
+              {% for opt in ter_limit_options %}
+                <option value="{{ opt.value }}"
+                  {% if profile.max_ter_pct is none and opt.value == "" %}selected
+                  {% elif profile.max_ter_pct is not none and opt.value == "%.2f"|format(profile.max_ter_pct) %}selected
+                  {% endif %}>{{ opt.label }}</option>
+              {% endfor %}
+            </select>
+            <div class="text-xs text-muted" style="margin-top:4px;">Hides ETFs and bond funds above this annual cost threshold. Individual stocks have no TER.</div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:14px;">
+            <label class="form-label">Excluded sectors</label>
+            <input type="text" name="excluded_sectors" value="{{ profile.excluded_sectors|join(', ') }}" placeholder="e.g. tobacco, weapons" />
+          </div>
+
+          <div class="section-title">Other preferences</div>
+          <div class="chips">
+            <label class="chip-label">
+              <input type="checkbox" name="dividend_preference" value="true" {% if profile.dividend_preference %}checked{% endif %} />
+              Dividend preference
+            </label>
+            <label class="chip-label">
+              <input type="checkbox" name="esg_preference" value="true" {% if profile.esg_preference %}checked{% endif %} />
+              ESG preference
+            </label>
+          </div>
+        </div>
+
+        <!-- Suitability & Alerts -->
+        <div id="ftab-suitability" class="form-tab-pane">
+          <div class="section-title">Suitability questionnaire</div>
+          <div class="form-grid" style="margin-bottom:14px;">
+            <div class="form-group">
+              <label class="form-label">Investing experience</label>
+              <select name="investing_experience">
+                {% for option in experience_options %}
+                  <option value="{{ option }}" {% if profile.suitability_profile.investing_experience.value == option %}selected{% endif %}>{{ option.replace('_', ' ')|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Income stability</label>
+              <select name="income_stability">
+                {% for option in income_stability_options %}
+                  <option value="{{ option }}" {% if profile.suitability_profile.income_stability.value == option %}selected{% endif %}>{{ option.replace('_', ' ')|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Emergency fund months</label>
+              <input type="number" min="0" max="36" name="emergency_fund_months" value="{{ profile.suitability_profile.emergency_fund_months }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Liquidity need</label>
+              <select name="liquidity_need">
+                {% for option in liquidity_need_options %}
+                  <option value="{{ option }}" {% if profile.suitability_profile.liquidity_need.value == option %}selected{% endif %}>{{ option|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Max drawdown comfort %</label>
+              <input type="number" min="0" max="100" name="max_drawdown_comfort" value="{{ profile.suitability_profile.max_drawdown_comfort }}" />
+            </div>
+          </div>
+          <div class="chips" style="margin-bottom:20px;">
+            <label class="chip-label">
+              <input type="checkbox" name="needs_portfolio_income" value="true" {% if profile.suitability_profile.needs_portfolio_income %}checked{% endif %} />
+              Need portfolio income
+            </label>
+          </div>
+
+          <div class="section-title">Notification channels</div>
+          <div class="form-grid" style="margin-bottom:14px;">
+            <div class="form-group">
+              <label class="form-label">Email address</label>
+              <input type="email" name="email_address"
+                value="{{ profile.notification_preferences.email_address or '' }}"
+                placeholder="you@example.com" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Telegram chat ID</label>
+              <input type="text" name="telegram_chat_id"
+                value="{{ profile.notification_preferences.telegram_chat_id or '' }}"
+                placeholder="123456789" />
+            </div>
+          </div>
+          <div class="chips">
+            <label class="chip-label">
+              <input type="checkbox" name="email_enabled" value="true" {% if profile.notification_preferences.email_enabled %}checked{% endif %} />
+              Email notifications
+            </label>
+            <label class="chip-label">
+              <input type="checkbox" name="telegram_enabled" value="true" {% if profile.notification_preferences.telegram_enabled %}checked{% endif %} />
+              Telegram notifications
+            </label>
+            <label class="chip-label">
+              <input type="checkbox" name="daily_digest_enabled" value="true" {% if profile.notification_preferences.daily_digest_enabled %}checked{% endif %} />
+              Daily digest
+            </label>
+            <label class="chip-label">
+              <input type="checkbox" name="instant_alerts_enabled" value="true" {% if profile.notification_preferences.instant_alerts_enabled %}checked{% endif %} />
+              Instant alerts
+            </label>
+          </div>
+        </div>
+
+        <hr class="sep">
+        <div>
+          <button type="submit" class="btn btn-primary">{{ ic('check') }}Save and update ranking</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Fit summary sidebar -->
+    <div class="stack">
+      <!-- Suitability score ring -->
+      <div class="card" style="text-align:center;">
+        <div class="big-score-ring"
+          data-score="{{ fit_summary.suitability_assessment.risk_capacity_score }}">
+          <svg width="100" height="100" viewBox="0 0 100 100">
+            <circle class="big-ring-bg" cx="50" cy="50" r="40"/>
+            <circle class="big-ring-fill" cx="50" cy="50" r="40"
+              style="stroke: var(--green)"/>
+          </svg>
+          <div class="big-ring-text">
+            {{ fit_summary.suitability_assessment.risk_capacity_score }}
+            <span class="big-ring-label">/ 100</span>
+          </div>
+        </div>
+        <div style="font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:4px;">Risk capacity</div>
+        <div class="row gap-6" style="justify-content:center;margin-bottom:10px;">
+          <span class="pill pill-default">Suggests a {{ fit_summary.suitability_assessment.recommended_risk_tolerance.value.replace('_', ' ') }} portfolio</span>
+        </div>
+        <div class="text-sm text-muted">{{ fit_summary.suitability_assessment.liquidity_posture }}</div>
+      </div>
+
+      {% if fit_summary.core_allocations %}
+      <div class="card"><h2>Your plan</h2>{{ allocation_plan(fit_summary) }}</div>
+      {% endif %}
+
+      <!-- Suitability notes -->
+      <div class="card">
+        <h2>What this means</h2>
+        <div class="stack" style="gap:8px;">
+          {% for note in fit_summary.suitability_assessment.notes %}
+            <div class="card-sm">
+              <div class="text-sm text-muted">{{ note }}</div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- Watchlist themes -->
+      {% if fit_summary.watchlist_themes %}
+      <div class="card">
+        <h2>Themes to watch</h2>
+        <div class="chips">
+          {% for theme in fit_summary.watchlist_themes %}
+            <span class="pill pill-default">{{ theme }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>

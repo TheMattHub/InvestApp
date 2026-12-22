@@ -79,11 +79,12 @@ def test_dashboard_home_renders(monkeypatch, tmp_path) -> None:
         response = client.get("/")
 
         assert response.status_code == 200
-        assert "Investor Profile" in response.text
-        assert "Suitability Score" in response.text
-        assert "Provider Stack" in response.text
-        assert "Markets Explorer" in response.text
-        assert "Telegram Spotlight" in response.text
+        for page in ("dashboard", "portfolio", "markets", "watchlist", "news",
+                     "profile", "notifications", "system", "data", "config"):
+            assert f'<section id="page-{page}"' in response.text
+        assert "Risk capacity" in response.text
+        assert "Data sources" in response.text
+        assert "Next Telegram spotlight" in response.text
     finally:
         get_settings.cache_clear()
 

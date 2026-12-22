@@ -8,7 +8,7 @@ import csv
 import time
 from dataclasses import dataclass, field
 from io import StringIO
-from threading import Lock
+from threading import Lock, Thread
 
 import httpx
 
@@ -171,19 +171,35 @@ class _CachedMacro:
 class MacroService:
     """Fetches macro context from FRED and ECB. Both are free, no API key.
     Returns an empty list on any network failure so it never blocks the main cycle.
-    Results are cached in-memory for 1 hour so the dashboard does not re-hit the
-    upstream APIs on every page load."""
+    Results are cached in memory for 1 hour, shared by every instance, so neither the
+    dashboard nor the other callers re-hit the upstream APIs."""
+
+    _cache: _CachedMacro | None = None
+    _cache_lock = Lock()
+    _refreshing = Lock()  # held while latest() refreshes in the background
 
     def __init__(self) -> None:
         self._fred = FREDMacroProvider()
         self._ecb = ECBMacroProvider()
-        self._cache: _CachedMacro | None = None
-        self._cache_lock = Lock()
+
+    def latest(self) -> list[MacroDataPoint]:
+        """The last known figures at once, however old. Stale ones are refreshed in the background."""
+        with MacroService._cache_lock:
+            cached = MacroService._cache
+        if (cached is None or not cached.is_fresh()) and MacroService._refreshing.acquire(blocking=False):
+            Thread(target=self._refresh, daemon=True, name="macro-refresh").start()
+        return list(cached.items) if cached is not None else []
+
+    def _refresh(self) -> None:
+        try:
+            self.get_context()
+        finally:
+            MacroService._refreshing.release()
 
     def get_context(self) -> list[MacroDataPoint]:
-        with self._cache_lock:
-            if self._cache is not None and self._cache.is_fresh():
-                return list(self._cache.items)
+        with MacroService._cache_lock:
+            if MacroService._cache is not None and MacroService._cache.is_fresh():
+                return list(MacroService._cache.items)
 
         results: list[MacroDataPoint] = []
         try:
@@ -195,6 +211,8 @@ class MacroService:
         except Exception:
             pass
 
-        with self._cache_lock:
-            self._cache = _CachedMacro(items=list(results))
+        with MacroService._cache_lock:
+            if not results and MacroService._cache is not None:
+                results = list(MacroService._cache.items)  # an outage must not blank known figures
+            MacroService._cache = _CachedMacro(items=list(results))
         return results

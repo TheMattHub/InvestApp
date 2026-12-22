@@ -1,0 +1,78 @@
+{% from "_macros.html" import ic, change, empty %}
+<section id="page-watchlist" class="page">
+  <div class="page-header">
+    <div><h1>Watchlist</h1><p>Assets you are considering.{% if owned_count %} The {{ owned_count }} you own {{ 'is' if owned_count == 1 else 'are' }} in your <a href="#portfolio">portfolio</a>.{% endif %}</p></div>
+    <button class="btn btn-primary" onclick="openWatchModal()">{{ ic('plus') }}Add asset</button>
+  </div>
+
+  <div class="card">
+    {% if watch_rows %}
+    <div class="arows">
+      {% for row in watch_rows %}{% set e = row.entry %}{% set q = row.quote %}
+      <div class="arow" data-symbol="{{ e.symbol }}" data-name="{{ e.name }}" data-isin="{{ row.isin or '' }}" data-asset-type="{{ row.asset_type or '' }}">
+        <div class="arow-main is-watch" onclick="toggleRow(this, event)">
+          <div class="arow-id"><span class="arow-sym">{{ e.symbol }}</span><span class="arow-name">{{ e.name }}</span></div>
+          <div class="arow-tags">{% if row.since_pct is not none %}<span class="pill pill-default pill-extra">Since your price {{ change(row.since_pct) }}</span>{% endif %}</div>
+          <div class="arow-num">{% if q %}{{ "{:,.2f}".format(q.price) }} <span style="display:inline" class="text-xs text-subtle">{{ q.price_currency or '' }}</span>{{ change(q.change_percent) }}{% else %}<span class="text-subtle">No price yet</span>{% endif %}</div>
+          <div class="arow-actions">
+            <button class="icon-btn hide-phone" aria-label="Price chart for {{ e.symbol }}" title="Price chart" onclick="openTrendModal(this.closest('[data-symbol]'))">{{ ic('chart-line') }}</button>
+            <button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for {{ e.symbol }}">{{ ic('chevron-down') }}</button>
+          </div>
+        </div>
+        <div class="arow-more is-flush">
+          <dl class="facts">
+            <div><dt>Added</dt><dd data-day="{{ e.added_at[:10] }}">{{ e.added_at[:10] }}</dd></div>
+            {% if e.entry_price is not none %}<div><dt>Your reference price</dt><dd>{{ "{:,.2f}".format(e.entry_price) }} {{ e.price_currency or '' }}</dd></div>{% endif %}
+          </dl>
+          {% if e.notes %}<p>{{ e.notes }}</p>{% endif %}
+          <div class="btn-row">
+            <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">{{ ic('chart-line') }}Price chart</button>
+            <button class="btn btn-ghost btn-sm" onclick="openPortfolioModal({{ e.symbol|tojson|forceescape }}, {{ e.name|tojson|forceescape }}, {{ e.asset_id|tojson|forceescape }}, {{ (row.asset_type or '')|tojson|forceescape }}, {{ (q.price if q else none)|tojson|forceescape }}, {{ ((q.price_currency if q else '') or '')|tojson|forceescape }})">{{ ic('plus') }}I bought it</button>
+            <button class="btn btn-ghost btn-sm" data-dd-symbol="{{ e.symbol }}" data-dd-name="{{ e.name }}" onclick="openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">{{ ic('microscope') }}Deep dive</button>
+            <form method="post" action="/dashboard/watchlist/remove/{{ e.symbol }}"><button type="submit" class="btn btn-danger btn-sm">{{ ic('trash-2') }}Remove</button></form>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+      {{ empty('star', 'Nothing here yet', 'Press Watch on any asset in Markets, or add one by its ticker.') }}
+    {% endif %}
+  </div>
+
+  {% if scout_observations %}
+  <div class="card" style="margin-top:20px;">
+    <h2 style="margin-bottom:4px;">Found by the daily scout</h2>
+    <p class="text-sm text-muted" style="margin-bottom:12px;">Assets outside your usual list that a daily Alpha Vantage scan picked up.</p>
+    {% for obs in scout_observations %}
+    <div class="mini-row" data-symbol="{{ obs.symbol }}" data-name="{{ obs.symbol }}">
+      <div><div class="arow-sym">{{ obs.symbol }}</div><div class="text-xs text-subtle"><span data-day="{{ obs.recorded_at }}">{{ obs.recorded_at }}</span>, {{ obs.data_source|replace('_', ' ') }}</div></div>
+      <div class="row gap-10" style="flex-wrap:nowrap;">
+        <div class="arow-num">{{ "{:,.2f}".format(obs.price) }} <span style="display:inline" class="text-xs text-subtle">{{ obs.price_currency or '' }}</span>{{ change(obs.change_percent) }}</div>
+        <button class="icon-btn" aria-label="Add {{ obs.symbol }} to the watchlist" title="Add to watchlist" onclick="openWatchModal({{ obs.symbol|tojson|forceescape }})">{{ ic('plus') }}</button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<!-- Add to watchlist -->
+<div id="watch-backdrop" class="pam-backdrop" role="dialog" aria-modal="true" aria-labelledby="watch-title" onclick="if (event.target === this) closeWatchModal()">
+  <div class="pam-box">
+    <div class="pam-header">
+      <div><div class="trend-modal-title" id="watch-title">Add to watchlist</div><div class="trend-modal-sub">Already own it? Add it to your portfolio instead.</div></div>
+      <button class="trend-modal-close" aria-label="Close" onclick="closeWatchModal()">{{ ic('x') }}</button>
+    </div>
+    <form method="post" action="/dashboard/watchlist/add" class="field-stack">
+      <div class="form-group"><label class="form-label" for="watch-symbol">Ticker</label><input type="text" id="watch-symbol" name="symbol" placeholder="e.g. NVDA" required /></div>
+      <div class="form-group"><label class="form-label" for="watch-name">Name</label><input type="text" id="watch-name" name="name" placeholder="e.g. NVIDIA" required /></div>
+      <div class="form-grid" style="grid-template-columns:2fr 1fr;">
+        <div class="form-group"><label class="form-label" for="watch-price">Reference price (optional)</label><input type="number" id="watch-price" step="0.01" min="0" name="entry_price" /></div>
+        <div class="form-group"><label class="form-label" for="watch-currency">Currency</label><input type="text" id="watch-currency" name="price_currency" placeholder="USD" maxlength="4" /></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="watch-notes">Note (optional)</label><input type="text" id="watch-notes" name="notes" /></div>
+      <button type="submit" class="btn btn-primary">Add to watchlist</button>
+    </form>
+  </div>
+</div>

@@ -1,6 +1,7 @@
 import logging
 from collections import defaultdict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import lru_cache
@@ -10,11 +11,15 @@ from investapp.models import (
     AllocationBreakdown,
     AllocationBucket,
     AssetCandidate,
+    AssetPriceSnapshot,
     EnrichedHolding,
     PortfolioAllocationContext,
     PortfolioSummary,
+    PortfolioValueHistory,
+    PortfolioValuePoint,
 )
 from investapp.services.fx import FxService, cooling_down, normalize_currency
+from investapp.services.providers import is_bad_close
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 logger = logging.getLogger(__name__)
@@ -328,6 +333,59 @@ class PortfolioService:
             cost_at_today_fx_count=len(at_today_fx),
             cost_at_today_fx_symbols=at_today_fx,
         )
+
+    def get_value_history(
+        self,
+        profile_id: str,
+        repo: AppRepository,
+        load_daily: Callable[[str], list[AssetPriceSnapshot]],
+    ) -> PortfolioValueHistory:
+        """What today's holdings were worth on each past day, at today's exchange rates.
+
+        This follows the prices of what is held now; it does not replay past purchases and sales.
+        Days start where every included holding has a price. A holding without price history, or
+        whose history is much shorter than the others', is left out and listed.
+        """
+        base, converted, _ = self._convert_holdings(profile_id, repo)
+        held = [c for c in converted if c.rate is not None]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            histories = list(pool.map(lambda c: load_daily(c.holding.symbol), held))
+
+        series: list[tuple[_Converted, dict[str, float]]] = []
+        missing = [c.holding.symbol for c in converted if c.rate is None]
+        for c, history in zip(held, histories, strict=True):
+            closes = {h.recorded_at[:10]: _normalize_money(h.price, h.price_currency)[0]
+                      for h in history if h.price is not None}
+            days = sorted(closes)
+            for before, day, after in zip(days, days[1:], days[2:]):
+                if before in closes and is_bad_close([closes[before], closes[day]], closes[after]):
+                    del closes[day]  # the close before it is carried forward
+            if len(closes) < 2:
+                missing.append(c.holding.symbol)
+            else:
+                series.append((c, closes))
+        if series:
+            earliest = min(date.fromisoformat(min(closes)) for _, closes in series)
+            latest = date.fromisoformat(max(max(closes) for _, closes in series))
+            # A newly listed asset must not cut everyone else's history down to a few days.
+            limit = (earliest + (latest - earliest) / 2).isoformat()
+            short = [c.holding.symbol for c, closes in series if min(closes) > limit]
+            missing += short
+            series = [(c, closes) for c, closes in series if min(closes) <= limit]
+
+        points: list[PortfolioValuePoint] = []
+        start = max((min(closes) for _, closes in series), default="")
+        last: dict[int, float] = {}
+        for day in sorted({d for _, closes in series for d in closes}):
+            total = 0.0
+            for c, closes in series:
+                price = closes.get(day, last.get(c.holding.entry_id))
+                if price is not None:
+                    last[c.holding.entry_id] = price
+                    total += price * c.holding.quantity * c.rate
+            if day >= start:
+                points.append(PortfolioValuePoint(date=day, value=round(total, 2)))
+        return PortfolioValueHistory(base_currency=base, points=points, missing_symbols=missing)
 
     def get_allocation_breakdown(
         self,

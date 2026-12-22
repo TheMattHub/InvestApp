@@ -265,7 +265,7 @@ _LOGIN_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#070c18" />
+  <meta name="theme-color" content="#0c3328" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="{{name}}" />
@@ -274,19 +274,26 @@ _LOGIN_HTML = """<!DOCTYPE html>
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <title>Sign in · {{name}}</title>
   <style>
+    @font-face { font-family: "Geist"; src: url("/static/fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: "Newsreader Display"; src: url("/static/fonts/newsreader-display-latin.woff2") format("woff2"); font-weight: 400 600; font-display: swap; }
     * { box-sizing: border-box; margin: 0; }
-    body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
-           background: #070c18; color: #e2e8f4; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-    form { width: 100%; max-width: 340px; display: grid; gap: 16px; }
-    img { width: 64px; height: 64px; border-radius: 14px; }
-    h1 { font-size: 1.4rem; }
-    label { display: grid; gap: 6px; font-size: 0.9rem; color: #a3b0c6; }
-    input { font: inherit; font-size: 1rem; padding: 12px; border-radius: 10px; color: #e2e8f4;
-            background: #19233a; border: 1px solid rgba(255,255,255,0.2); }
-    button { font: inherit; font-weight: 600; padding: 13px; border: 0; border-radius: 10px;
-             background: #7b93ff; color: #070c18; cursor: pointer; }
-    input:focus-visible, button:focus-visible { outline: 2px solid #e2e8f4; outline-offset: 2px; }
-    .error { color: #ff8b9a; }
+    body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; overflow: hidden;
+           background: linear-gradient(160deg, #14513f, #0c3328); color: #f6f1e2;
+           font-family: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body::before { content: ""; position: fixed; inset: 50% auto auto 50%; width: 900px; height: 900px; translate: -50% -50%;
+                   background: url("/static/guilloche.svg") center / contain no-repeat; opacity: 0.16; }
+    form { position: relative; width: 100%; max-width: 360px; display: grid; gap: 18px; padding: 32px 28px;
+           background: #fff; color: #13201b; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.35); }
+    img { width: 52px; height: 52px; border-radius: 13px; }
+    h1 { font-family: "Newsreader Display", Georgia, serif; font-size: 1.9rem; font-weight: 500; line-height: 1.1; letter-spacing: -0.015em; }
+    label { display: grid; gap: 6px; font-size: 0.9rem; font-weight: 500; }
+    input { font: inherit; font-weight: 400; font-size: 1rem; padding: 11px 12px; border-radius: 9px; color: inherit;
+            background: #fff; border: 1px solid #bfcac4; }
+    button { font: inherit; font-weight: 600; padding: 13px; border: 0; border-radius: 9px;
+             background: #14523e; color: #fff; cursor: pointer; }
+    button:hover { background: #0e3f2f; }
+    input:focus-visible, button:focus-visible { outline: 2px solid #14523e; outline-offset: 2px; }
+    .error { color: #b8332a; font-size: 0.92rem; }
   </style>
 </head>
 <body>

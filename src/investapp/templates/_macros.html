@@ -1,0 +1,72 @@
+{% macro ic(name) %}<svg class="ic" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{% endmacro %}
+
+{# AI view badge: shared by asset rows. Autoescaped. #}
+{% macro ai_badge(rec) %}{% if rec.ai_view and rec.ai_view.rating %}<span class="pill pill-purple ai-view-badge" data-asof="{{ rec.ai_view.as_of }}" title="AI view. AI opinion, not advice.{% if rec.ai_view.data_gaps %} Gaps: {{ rec.ai_view.data_gaps|join(', ') }}{% endif %}">{{ ic('sparkles') }}{{ rec.ai_view.rating }} <span class="ai-view-age pill-extra"></span></span>{% endif %}{% endmacro %}
+
+{% macro ai_sizing_block(rec) %}{% set z = rec.ai_sizing %}{% if z %}<p class="ai-sizing"><strong class="{{ 'text-green' if z.action == 'buy' else ('text-red' if z.action == 'trim' else '') }}">{% if z.action == 'none' %}AI suggests no trade{% else %}AI suggests: {{ z.action }}{% endif %}{% if z.amount is not none %} {{ '%.0f'|format(z.amount) }} {{ z.currency }}{% endif %}{% if z.resulting_weight_pct is not none %}, taking it to {{ '%.1f'|format(z.resulting_weight_pct) }}% of the portfolio{% endif %}.</strong>{% if z.limiting_cap %} Capped by {{ z.limiting_cap }}.{% endif %}{% if z.notes %} {{ z.notes|join(' · ')|capitalize }}.{% endif %} <span class="text-subtle">AI opinion, not advice.</span></p>{% endif %}{% endmacro %}
+
+{% macro change(pct) %}{% if pct is not none %}<span class="{{ 'up' if pct >= 0 else 'down' }}">{{ '+' if pct >= 0 else '−' }}{{ "%.2f"|format(pct|abs) }}%</span>{% endif %}{% endmacro %}
+
+{# The four things to do with an asset. Arguments go through tojson|forceescape into onclick. #}
+{% macro asset_buttons(c) %}<div class="btn-row">
+  <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">{{ ic('chart-line') }}Price chart</button>
+  <button class="btn btn-ghost btn-sm" onclick="quickAddToWatchlist({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, this)">{{ ic('star') }}Watch</button>
+  <button class="btn btn-ghost btn-sm" onclick="openPortfolioModal({{ c.symbol|tojson|forceescape }}, {{ c.name|tojson|forceescape }}, {{ c.asset_id|tojson|forceescape }}, {{ c.asset_type|tojson|forceescape }}, {{ c.latest_price|tojson|forceescape }}, {{ (c.price_currency or '')|tojson|forceescape }})">{{ ic('plus') }}Add to portfolio</button>
+  <button class="btn btn-ghost btn-sm" data-dd-symbol="{{ c.symbol }}" data-dd-name="{{ c.name }}" onclick="openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">{{ ic('microscope') }}Deep dive</button>
+</div>{% endmacro %}
+
+{# One ranked asset: a line that opens to the full reasoning. `board` marks rows the Markets filters act on. #}
+{% macro asset_row(entry, board=false) %}
+{% set rec = entry.recommendation %}{% set c = rec.candidate %}{% set score = rec.match_score %}
+{% set tier = 'high' if score >= 80 else ('medium' if score >= 60 else 'low') %}
+{% set tc = rec.trend_context %}{% set s = rec.investment_strategy %}
+<div class="arow{% if board %} market-board-entry{% endif %}"
+     data-asset-type="{{ c.asset_type }}"
+     data-asset-types="{{ (c.asset_categories if c.asset_categories else [c.asset_type]) | join(',') }}"
+     data-sectors="{{ c.sectors | join(',') }}" data-score-tier="{{ tier }}" data-risk="{{ c.risk_level.value }}"
+     data-symbol="{{ c.symbol }}" data-isin="{{ c.isin or '' }}" data-name="{{ c.name }}">
+  <div class="arow-main" onclick="toggleRow(this, event)">
+    <div class="arow-id">
+      <span class="arow-rank" title="Rank for your profile">{{ entry.overall_rank }}</span>
+      <span class="arow-sym">{{ c.symbol }}</span>
+      <span class="arow-name">{{ c.name }}</span>
+    </div>
+    <div class="arow-tags">
+      {% if tc and tc.signal == 'buy_now' %}<span class="pill pill-green pill-extra" title="{{ tc.signal_reason }}">Good entry</span>
+      {% elif tc and tc.signal == 'watch_wait' %}<span class="pill pill-amber pill-extra" title="{{ tc.signal_reason }}">Watch and wait</span>{% endif %}
+      {{ ai_badge(rec) }}
+    </div>
+    <div class="arow-num">{% if c.latest_price is not none %}{{ "{:,.2f}".format(c.latest_price) }} <span style="display:inline" class="text-xs text-subtle">{{ c.price_currency }}</span>{% else %}<span class="text-subtle">–</span>{% endif %}{{ change(c.price_change_percent) }}</div>
+    <div class="score is-{{ tier }}" title="Match with your profile, out of 100">{{ score }}<i style="--v:{{ score }}%"></i></div>
+    <div class="arow-actions">
+      <button class="icon-btn hide-phone" aria-label="Price chart for {{ c.symbol }}" title="Price chart" onclick="openTrendModal(this.closest('[data-symbol]'))">{{ ic('chart-line') }}</button>
+      <button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for {{ c.symbol }}">{{ ic('chevron-down') }}</button>
+    </div>
+  </div>
+  <div class="arow-more">
+    <dl class="facts">
+      <div><dt>Match</dt><dd>{{ score }} of 100</dd></div>
+      <div><dt>Role</dt><dd>{{ rec.portfolio_role }}</dd></div>
+      <div><dt>Risk</dt><dd>{{ (rec.risk_classification or c.risk_level.value)|capitalize }}</dd></div>
+      {% if c.ter_pct is not none %}<div><dt>Yearly cost (TER)</dt><dd>{{ "%.2f"|format(c.ter_pct) }}%</dd></div>{% endif %}
+      {% if c.isin %}<div><dt>ISIN</dt><dd>{{ c.isin }}</dd></div>{% endif %}
+      {% if rec.platform_availability %}<div><dt>Where to buy</dt><dd>{{ rec.platform_availability.label|replace('Available on ', '') }}</dd></div>{% endif %}
+    </dl>
+    {% if rec.reasons %}<p>{{ rec.reasons[:3]|join(' ') }}</p>{% endif %}
+    {% if tc and tc.signal != 'neutral' %}<p><strong>{{ 'Good entry point' if tc.signal == 'buy_now' else 'Watch and wait' }}.</strong> {{ tc.signal_reason }}</p>{% endif %}
+    {{ ai_sizing_block(rec) }}
+    {% if s and not rec.ai_sizing %}<p><strong>{{ {'lump_sum': 'Lump sum', 'pac': 'Monthly plan (PAC)', 'hybrid': 'Part now, part monthly', 'wait': 'Wait'}.get(s.signal, s.signal) }}{% if s.signal == 'hybrid' and s.suggested_lump_sum_pct %} ({{ s.suggested_lump_sum_pct|int }}% now){% endif %}.</strong> {{ s.rationale }}</p>{% endif %}
+    {{ asset_buttons(c) }}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro empty(icon, title, sub) %}<div class="empty-state"><div class="empty-state-icon">{{ ic(icon) }}</div><div class="empty-state-title">{{ title }}</div><div class="empty-state-sub">{{ sub }}</div></div>{% endmacro %}
+
+{% macro alert_item(alert) %}{% set sev = alert.severity|lower %}<div class="card-sm">
+  <div class="row gap-8" style="margin-bottom:4px;"><span class="pill {{ 'sev-' ~ sev if sev in ('critical', 'warning', 'info', 'success') else 'pill-default' }}">{{ alert.severity|capitalize }}</span><span class="text-xs text-subtle" data-timestamp="{{ alert.created_at }}">{{ alert.created_at }}</span></div>
+  <div class="item-title">{{ alert.title }}</div><div class="text-sm text-muted">{{ alert.message }}</div></div>{% endmacro %}
+
+{% macro status_pill(status) %}<span class="pill {{ 'pill-green' if status in ('ok', 'active', 'success', 'completed', 'sent') else ('pill-red' if status in ('failed', 'error') else ('pill-amber' if status in ('warning', 'running') else 'pill-default')) }}">{{ status|replace("_", " ")|capitalize }}</span>{% endmacro %}
+
+{% macro allocation_plan(fit) %}{% for slice in fit.core_allocations %}<div class="alloc-row"><div class="alloc-label">{{ slice.sleeve.replace('_', ' ')|capitalize }}</div><div class="alloc-pct">{{ slice.target_weight }}%</div><div class="alloc-track"><div class="alloc-fill" data-pct="{{ slice.target_weight }}"></div></div></div>{% endfor %}{% endmacro %}

@@ -1,0 +1,2486 @@
+<script>
+  // An installed app can outlive its session: go to the sign-in page instead of failing silently.
+  const _nativeFetch = window.fetch;
+  window.fetch = async (input, init = {}) => {
+    // Tells a login proxy such as Cloudflare Access to answer 401, not redirect to another site.
+    const headers = new Headers(init.headers);
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+    const response = await _nativeFetch(input, { ...init, headers });
+    if (response.status === 401) location.href = '/login';
+    return response;
+  };
+
+  function _ic(name) { return `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
+
+  // ── Appearance ───────────────────────────
+  // The choice is applied in <head>, before first paint. Charts read their colours when drawn.
+  function setTheme(choice) {
+    try { localStorage.setItem('investapp-theme', choice); } catch (e) { /* storage blocked: stays automatic */ }
+    _applyTheme();
+    _markTheme();
+    if (_trendCurrent) _loadTrendChart();
+  }
+  function _markTheme() {
+    document.querySelectorAll('[data-theme-choice]').forEach(b => {
+      const on = b.dataset.themeChoice === _themeChoice();
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on);
+    });
+  }
+  _themeMedia.addEventListener('change', _applyTheme);
+  function _token(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  // ── Asset rows open to their details ─────
+  function toggleRow(main, event) {
+    if (event.target.closest('.icon-btn:not(.arow-toggle), a')) return;
+    const row = main.closest('.arow');
+    const open = row.classList.toggle('open');
+    row.querySelector('.arow-toggle').setAttribute('aria-expanded', open);
+  }
+
+  // ── Page navigation ──────────────────────
+  let _pageHistoryReady = false;
+  const _VALID_PAGES = ['dashboard', 'portfolio', 'markets', 'profile', 'watchlist', 'news', 'notifications', 'system', 'data', 'config'];
+  function showPage(target) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    const page = document.getElementById('page-' + target);
+    const btn  = document.querySelector('[data-target="' + target + '"]');
+    if (page) page.classList.add('active');
+    if (btn)  btn.classList.add('active');
+    // Tab bar: pages without their own tab light up "More".
+    const ownTab = document.querySelector('.tab-btn[data-tab="' + target + '"]');
+    document.querySelectorAll('.tab-btn').forEach(b =>
+      b.classList.toggle('active', ownTab ? b === ownTab : b.dataset.tab === 'more'));
+    document.querySelectorAll('.more-row').forEach(b =>
+      b.classList.toggle('active', b.dataset.tab === target));
+    closeMoreSheet();
+    // Push an entry so back/forward walk through pages; the first call (page load)
+    // and hashchange-driven calls (hash already equal) must not add one.
+    if (location.hash !== '#' + target) {
+      history[_pageHistoryReady ? 'pushState' : 'replaceState'](null, '', '#' + target);
+    }
+    _pageHistoryReady = true;
+    setTimeout(initAnimations, 30);
+    if (target === 'news') initNewsPage();
+    if (target === 'dashboard') loadValueHero();
+    if (target === 'portfolio') initPortfolioPage();
+    if (target === 'markets') {
+      _loadExplorerDynamicChips();
+      _applyExplorer();
+      _filterAutoMinimizedOnce = false;
+      _setFilterBarMinimized(true);
+    }
+    if (target === 'system') { _loadCatalogStatus(); _loadAiSpend(); _loadAiScorecard(); }
+  }
+
+  document.querySelectorAll('.nav-btn').forEach(b =>
+    b.addEventListener('click', () => showPage(b.dataset.target))
+  );
+
+  // ── Tab bar + More sheet (≤960 px) ────────
+  // Phone-only behaviour (folds, folded filter bar): same breakpoint as the CSS ≤640 px block.
+  function _isPhone() { return window.matchMedia('(max-width: 640px)').matches; }
+  function openMoreSheet() {
+    document.getElementById('more-sheet').classList.add('open');
+    document.getElementById('more-backdrop').classList.add('open');
+  }
+  function closeMoreSheet() {
+    const s = document.getElementById('more-sheet');
+    if (!s) return;
+    s.classList.remove('open');
+    document.getElementById('more-backdrop').classList.remove('open');
+  }
+  document.querySelectorAll('.tab-btn, .more-row[data-tab]').forEach(b =>
+    b.addEventListener('click', () => {
+      if (b.dataset.tab !== 'more') { showPage(b.dataset.tab); window.scrollTo(0, 0); return; }
+      const s = document.getElementById('more-sheet');
+      s.classList.contains('open') ? closeMoreSheet() : openMoreSheet();
+    })
+  );
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    closeMoreSheet(); closePortfolioModal(); closeHoldingModal(); closeWatchModal();
+  });
+
+  // Folded cards (.fold <details>) start open for desktop; close them on phones.
+  if (_isPhone()) document.querySelectorAll('details.fold').forEach(d => { d.open = false; });
+  // Desktop summaries are not clickable, so widening past 640 px must reopen the folds.
+  window.matchMedia('(max-width: 640px)').addEventListener('change', e => {
+    if (!e.matches) document.querySelectorAll('details.fold').forEach(d => { d.open = true; });
+  });
+
+  // ── Inner form tabs ───────────────────────
+  document.querySelectorAll('.form-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const container = tab.closest('[data-form-tabs]');
+      container.querySelectorAll('.form-tab').forEach(t => t.classList.remove('active'));
+      container.querySelectorAll('.form-tab-pane').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      const pane = document.getElementById('ftab-' + tab.dataset.formTab);
+      if (pane) pane.classList.add('active');
+    });
+  });
+
+  // ── Trading style description ─────────────
+  const ss = document.getElementById('ts-select');
+  const sd = document.getElementById('ts-desc');
+  if (ss && sd) {
+    ss.addEventListener('change', () => {
+      sd.textContent = ss.options[ss.selectedIndex].dataset.desc || '';
+    });
+  }
+
+  // ── Animation engine ─────────────────────
+  function initAnimations() {
+    // Big score ring (profile sidebar)
+    document.querySelectorAll('.big-score-ring[data-score]').forEach(r => {
+      const fill = r.querySelector('.big-ring-fill');
+      if (fill) {
+        fill.style.strokeDashoffset = 251 * (1 - (+r.dataset.score / 100));
+      }
+    });
+    // Allocation bars
+    document.querySelectorAll('.alloc-fill[data-pct]').forEach(b => {
+      b.style.width = b.dataset.pct + '%';
+    });
+  }
+
+  // ── Git backup ───────────────────────────
+  {% if git_backup_configured %}
+  (function () {
+    const userSelect   = document.getElementById('git-user-select');
+    const fileSelect   = document.getElementById('git-file-select');
+    const importBtn    = document.getElementById('git-import-btn');
+    const pushBtn      = document.getElementById('git-push-btn');
+    const pushResult   = document.getElementById('git-push-result');
+    const importResult = document.getElementById('git-import-result');
+
+    function setLoading(el, msg) {
+      el.style.display = 'block';
+      el.style.color = 'var(--muted)';
+      el.textContent = msg;
+    }
+    function setOk(el, msg) {
+      el.style.display = 'block';
+      el.style.color = 'var(--green)';
+      el.textContent = msg;
+    }
+    function setErr(el, msg) {
+      el.style.display = 'block';
+      el.style.color = 'var(--red)';
+      el.textContent = msg;
+    }
+
+    function formatFilename(f) {
+      // "alex_2026-05-08T14-30-00.json" → "2026-05-08  14:30:00"
+      const m = f.match(/_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})\.json$/);
+      return m ? `${m[1]}  ${m[2]}:${m[3]}:${m[4]}` : f;
+    }
+
+    // Load username list on page init
+    fetch('/api/data/git-backups')
+      .then(r => r.json())
+      .then(json => {
+        userSelect.innerHTML = '<option value="">Choose an account</option>';
+        json.usernames.forEach(u => {
+          const o = document.createElement('option');
+          o.value = u;
+          o.textContent = u;
+          // Pre-select the configured username
+          if (u === '{{ git_backup_username }}') o.selected = true;
+          userSelect.appendChild(o);
+        });
+        // If pre-selected, load files immediately
+        if (userSelect.value) userSelect.dispatchEvent(new Event('change'));
+      })
+      .catch(() => { userSelect.innerHTML = '<option value="">Error loading accounts</option>'; });
+
+    // Load file list when account changes
+    userSelect.addEventListener('change', () => {
+      const u = userSelect.value;
+      fileSelect.disabled = true;
+      fileSelect.style.opacity = '0.5';
+      importBtn.disabled = true;
+      importBtn.style.opacity = '0.5';
+      fileSelect.innerHTML = u ? '<option value="">Loading…</option>' : '<option value="">Select an account first</option>';
+      if (!u) return;
+
+      fetch(`/api/data/git-backups?username=${encodeURIComponent(u)}`)
+        .then(r => r.json())
+        .then(json => {
+          fileSelect.innerHTML = '<option value="">Choose a backup</option>';
+          json.files.forEach(f => {
+            const o = document.createElement('option');
+            o.value = f;
+            o.textContent = formatFilename(f);
+            fileSelect.appendChild(o);
+          });
+          fileSelect.disabled = false;
+          fileSelect.style.opacity = '1';
+        })
+        .catch(() => { fileSelect.innerHTML = '<option>Error loading files</option>'; });
+    });
+
+    fileSelect.addEventListener('change', () => {
+      const has = Boolean(fileSelect.value);
+      importBtn.disabled = !has;
+      importBtn.style.opacity = has ? '1' : '0.5';
+    });
+
+    // Push
+    pushBtn.addEventListener('click', async () => {
+      pushBtn.disabled = true;
+      setLoading(pushResult, 'Pushing to GitHub…');
+      try {
+        const r = await fetch('/api/data/git-export', { method: 'POST' });
+        const j = await r.json();
+        if (r.ok && j.ok) {
+          setOk(pushResult, 'Backup pushed. ' + (j.commit_url ? '→ ' + j.commit_url : ''));
+        } else {
+          setErr(pushResult, j.detail || 'Push failed.');
+        }
+      } catch (e) {
+        setErr(pushResult, 'Network error: ' + e.message);
+      } finally {
+        pushBtn.disabled = false;
+      }
+    });
+
+    // Import
+    importBtn.addEventListener('click', async () => {
+      importBtn.disabled = true;
+      setLoading(importResult, 'Importing from GitHub…');
+      try {
+        const r = await fetch('/api/data/git-import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: userSelect.value, filename: fileSelect.value }),
+        });
+        const j = await r.json();
+        if (r.ok && j.ok) {
+          const c = j.imported;
+          setOk(importResult,
+            `Done: ${c.profiles} profile, ${c.watchlist_entries} watchlist items, ` +
+            `${c.alert_events} alerts, ${c.recommendation_snapshots} snapshots restored.`
+          );
+        } else {
+          setErr(importResult, j.detail || 'Import failed.');
+        }
+      } catch (e) {
+        setErr(importResult, 'Network error: ' + e.message);
+      } finally {
+        importBtn.disabled = false;
+      }
+    });
+  })();
+  {% endif %}
+
+  // ── Data import form ─────────────────────
+  const importForm = document.getElementById('import-form');
+  if (importForm) {
+    importForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fileInput = document.getElementById('import-file');
+      const resultEl  = document.getElementById('import-result');
+      if (!fileInput.files.length) {
+        resultEl.style.display = 'block';
+        resultEl.style.color = 'var(--amber)';
+        resultEl.textContent = 'Please select a .json backup file first.';
+        return;
+      }
+      const formData = new FormData();
+      formData.append('file', fileInput.files[0]);
+      resultEl.style.display = 'block';
+      resultEl.style.color = 'var(--muted)';
+      resultEl.textContent = 'Importing…';
+      try {
+        const resp = await fetch('/api/data/import', { method: 'POST', body: formData });
+        const json = await resp.json();
+        if (resp.ok && json.ok) {
+          const c = json.imported;
+          resultEl.style.color = 'var(--green)';
+          resultEl.textContent =
+            `Imported ${c.profiles} profile(s), ${c.watchlist_entries} watchlist item(s), ` +
+            `${c.alert_events} alert(s), ${c.recommendation_snapshots} snapshot(s) restored.`;
+        } else {
+          resultEl.style.color = 'var(--red)';
+          resultEl.textContent = json.detail || 'Import failed.';
+        }
+      } catch (err) {
+        resultEl.style.color = 'var(--red)';
+        resultEl.textContent = 'Network error: ' + err.message;
+      }
+    });
+  }
+
+  // ── Markets Explorer (unified search + monitoring board) ────────────────
+  let _explorerSearchTimer = null;
+  let _explorerGen = 0; // bumped on every _applyExplorer call to drop stale API responses
+  const _explorerState = {
+    query: '',
+    view: 'ranked', // 'ranked' | 'catalog' — user-controlled scroll target
+    filters: { type: 'all', sector: 'all', score: 'all', risk: 'all',
+               index: 'all', region: 'all', dist: 'all' }
+  };
+
+  // Accumulating vs. distributing share class — there's no dedicated data field for
+  // this, so it's inferred from the product name where the name states it explicitly
+  // (e.g. "(Acc)", "VWCE.DE ... (Accumulating)"). Returns '' when undisclosed rather
+  // than guessing. Shared by the Markets filter and the Dashboard holding card.
+  function inferDistributionPolicy(name, assetType) {
+    const at = (assetType || '').toLowerCase();
+    if (at !== 'etf' && at !== 'fund' && at !== 'bond') return ''; // concept only applies to funds/ETFs
+    const n = (name || '').toLowerCase();
+    if (/\b(dist|distributing)\b/.test(n)) return 'dist';
+    if (/\b(acc|accumulating)\b/.test(n)) return 'acc';
+    return '';
+  }
+
+  // All filter clicks scroll to whichever section the user picked in the View toggle.
+  let _explorerScrollLockUntil = 0;
+  function _scrollToView() {
+    const view = _explorerState.view || 'ranked';
+    let target = view === 'catalog'
+      ? document.getElementById('explorer-catalog-divider')
+      : document.getElementById('market-board-list');
+    // Target hidden (catalog section empty) → fall back to ranked.
+    if (!target || target.offsetParent === null) {
+      target = document.getElementById('market-board-list');
+    }
+    if (!target) return;
+    const bar = document.querySelector('#page-markets .filter-bar');
+    const offset = bar ? bar.getBoundingClientRect().height + 16 : 16;
+    const y = target.getBoundingClientRect().top + window.scrollY - offset;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    // Suppress auto-minimize while the smooth scroll animation runs.
+    _explorerScrollLockUntil = Date.now() + 900;
+  }
+
+  function setExplorerView(value, btn) {
+    if (value !== 'ranked' && value !== 'catalog') return;
+    _explorerState.view = value;
+    document.querySelectorAll('[data-filter-group="view"]').forEach(b => {
+      b.classList.toggle('active', b.dataset.filterValue === value);
+    });
+    // Switching to 'catalog' forces a catalog fetch (handled by needsCatalog in _applyExplorer).
+    _applyExplorer().then(() => _scrollToView());
+  }
+
+  function setExplorerFilter(group, value, btn) {
+    if (!(group in _explorerState.filters)) return;
+    _explorerState.filters[group] = value;
+    document.querySelectorAll(`[data-filter-group="${group}"]`).forEach(b => {
+      b.classList.toggle('active', b.dataset.filterValue === value);
+    });
+    _applyExplorer().then(() => _scrollToView());
+  }
+
+  function resetExplorerFilters() {
+    Object.keys(_explorerState.filters).forEach(g => {
+      _explorerState.filters[g] = 'all';
+      document.querySelectorAll(`[data-filter-group="${g}"]`).forEach(b => {
+        b.classList.toggle('active', b.dataset.filterValue === 'all');
+      });
+    });
+    // Reset the view toggle to 'ranked' too — Reset is a "back to defaults" action.
+    _explorerState.view = 'ranked';
+    document.querySelectorAll('[data-filter-group="view"]').forEach(b => {
+      b.classList.toggle('active', b.dataset.filterValue === 'ranked');
+    });
+    const input = document.getElementById('explorer-search-input');
+    if (input) input.value = '';
+    _explorerState.query = '';
+    _applyExplorer().then(() => _scrollToView());
+  }
+
+  // ── Filter bar minimize / auto-minimize ─────────────────────────────────
+  let _filterAutoMinimizedOnce = false;
+
+  function _setFilterBarMinimized(minimized) {
+    const bar = document.querySelector('#page-markets .filter-bar');
+    if (!bar) return;
+    bar.classList.toggle('is-minimized', minimized);
+    const btn = document.getElementById('filter-toggle-btn');
+    if (btn) btn.setAttribute('aria-expanded', !minimized);
+  }
+
+  function toggleFilterBar() {
+    const bar = document.querySelector('#page-markets .filter-bar');
+    if (!bar) return;
+    _setFilterBarMinimized(!bar.classList.contains('is-minimized'));
+  }
+
+  function _onMarketsScroll() {
+    const page = document.getElementById('page-markets');
+    if (!page || !page.classList.contains('active')) return;
+    const bar = page.querySelector('.filter-bar');
+    if (!bar) return;
+    // Visual cue: shadow when sticky-stuck.
+    const rect = bar.getBoundingClientRect();
+    bar.classList.toggle('is-stuck', rect.top <= 10);
+    // Auto-minimize: one-shot per Markets-tab visit, suppressed during smart-scroll animation.
+    if (_filterAutoMinimizedOnce) return;
+    if (Date.now() < _explorerScrollLockUntil) return;
+    if (bar.classList.contains('is-minimized')) return;
+    if (window.scrollY > 240) {
+      _setFilterBarMinimized(true);
+      _filterAutoMinimizedOnce = true;
+    }
+  }
+  window.addEventListener('scroll', _onMarketsScroll, { passive: true });
+
+  // Backward-compat aliases — keep old onclick references and tests working.
+  function setUniverseFilter(kind, value) { setExplorerFilter(kind, value, null); }
+  function setUniverseIndex(code) { setExplorerFilter('index', code, null); }
+  function setMarketFilter(group, value, btn) { setExplorerFilter(group, value, btn); }
+  function resetMarketFilters() { resetExplorerFilters(); }
+  function universeSearch(query) { explorerSearch(query); }
+
+  function explorerSearch(query) {
+    clearTimeout(_explorerSearchTimer);
+    _explorerSearchTimer = setTimeout(() => {
+      _explorerState.query = (query || '').trim();
+      _applyExplorer();
+    }, 200);
+  }
+
+  // The ranked board holds hundreds of rows. CSS hides those marked .over-cap; "Show more" raises the cap.
+  const _BOARD_PAGE = 25;
+  let _boardCap = _BOARD_PAGE;
+  function _capBoard() {
+    let n = 0;
+    document.querySelectorAll('.market-board-entry').forEach(card => {
+      const visible = !card.classList.contains('hidden');
+      card.classList.toggle('over-cap', visible && n++ >= _boardCap);
+    });
+    const more = document.getElementById('market-board-more');
+    if (!more) return;
+    const rest = Math.max(0, n - _boardCap);
+    more.classList.toggle('has-more', rest > 0);
+    more.textContent = `Show more (${rest} left)`;
+  }
+  function showMoreBoard() { _boardCap += _BOARD_PAGE; _capBoard(); }
+
+  // With the panel folded, the filters in force stay visible as removable chips.
+  function _renderActiveFilters() {
+    const el = document.getElementById('filter-active');
+    if (!el) return;
+    el.innerHTML = '';
+    for (const [group, value] of Object.entries(_explorerState.filters)) {
+      if (value === 'all' || group === 'type') continue;
+      const chip = document.querySelector(`.filter-chip[data-filter-group="${group}"][data-filter-value="${CSS.escape(value)}"]`);
+      const label = chip ? chip.textContent.replace(/ \([^)]*\)$/, '') : value;
+      const btn = document.createElement('button');
+      btn.textContent = label;
+      btn.insertAdjacentHTML('beforeend', _ic('x'));
+      btn.setAttribute('aria-label', 'Remove filter ' + label);
+      btn.onclick = () => setExplorerFilter(group, 'all', null);
+      el.appendChild(btn);
+    }
+  }
+
+  async function _applyExplorer() {
+    const gen = ++_explorerGen;
+    const { query, filters, view } = _explorerState;
+    const { type, sector, score, risk, index, region, dist } = filters;
+    const isFiltered = !!query || type !== 'all' || sector !== 'all'
+                    || score !== 'all' || risk !== 'all'
+                    || index !== 'all' || region !== 'all' || dist !== 'all';
+    // Full-Catalog view forces a catalog fetch even without other filters,
+    // so the user always sees catalog content when that view is selected.
+    const needsCatalog = view === 'catalog'
+                      || !!query || index !== 'all' || region !== 'all' || sector !== 'all';
+    const qLower = query.toLowerCase();
+
+    // 1. Fetch catalog FIRST when needed — its symbol set gates ranked entries.
+    //    `apiSymbols === null` means no API gating (default mode or fetch failed).
+    let apiSymbols = null;
+    let apiResults = [];
+    const catalogDivider = document.getElementById('explorer-catalog-divider');
+    const catalogEl = document.getElementById('explorer-catalog-results');
+    const metaEl = document.getElementById('explorer-search-meta');
+    if (needsCatalog) {
+      try {
+        let url = '/api/universe/search?limit=500&verified_only=false&q=' + encodeURIComponent(query);
+        if (index  !== 'all') url += '&index='      + encodeURIComponent(index);
+        if (region !== 'all') url += '&region='     + encodeURIComponent(region);
+        if (type   !== 'all') url += '&asset_type=' + encodeURIComponent(type);
+        if (sector !== 'all') url += '&sector='     + encodeURIComponent(sector);
+        const resp = await fetch(url, { credentials: 'same-origin' });
+        if (gen !== _explorerGen) return; // stale — newer call superseded us
+        if (resp.ok) {
+          const data = await resp.json();
+          if (gen !== _explorerGen) return;
+          apiResults = data.results || [];
+          apiSymbols = new Set(apiResults.map(r => (r.symbol || '').toLowerCase()));
+        }
+      } catch (_) {
+        if (gen !== _explorerGen) return;
+        // Leave apiSymbols=null → graceful degradation: ranked list stays unfiltered by API.
+        if (catalogEl) catalogEl.innerHTML = '<div class="text-muted text-sm">Catalog search failed.</div>';
+        if (catalogDivider) catalogDivider.style.display = '';
+      }
+    }
+
+    // 2. Filter ranked monitoring entries — local filters + (optional) API symbol gate.
+    let rankedVisible = 0, rankedTotal = 0;
+    const rankedSymbols = new Set();
+    document.querySelectorAll('.market-board-entry').forEach(card => {
+      rankedTotal++;
+      const cardTypes   = (card.dataset.assetTypes || card.dataset.assetType || '').split(',').map(s => s.trim());
+      const cardSectors = (card.dataset.sectors || '').split(',').map(s => s.trim());
+      const cardTier    = card.dataset.scoreTier || '';
+      const cardRisk    = card.dataset.risk || '';
+      const cardSymbol  = (card.dataset.symbol || '').toLowerCase();
+      const cardName    = (card.dataset.name || '').toLowerCase();
+      const cardIsin    = (card.dataset.isin || '').toLowerCase();
+      const cardDist    = inferDistributionPolicy(card.dataset.name, card.dataset.assetType);
+
+      const matchesQuery = !query
+          || cardSymbol.includes(qLower)
+          || cardName.includes(qLower)
+          || cardIsin.includes(qLower);
+
+      // API symbol gate: when apiSymbols is set, the monitoring entry must
+      // also appear in the catalog API result — this is how Index/Region
+      // (and a server-applied Sector) narrow the ranked list.
+      const matchesApi = !apiSymbols || apiSymbols.has(cardSymbol);
+
+      const show =
+        matchesQuery
+        && (type   === 'all' || cardTypes.includes(type))
+        && (sector === 'all' || cardSectors.includes(sector))
+        && (score  === 'all' || cardTier === score)
+        && (risk   === 'all' || cardRisk === risk)
+        && (dist   === 'all' || cardDist === dist)
+        && matchesApi;
+
+      card.classList.toggle('hidden', !show);
+      if (show) { rankedVisible++; rankedSymbols.add(cardSymbol); }
+    });
+    _boardCap = _BOARD_PAGE;
+    _capBoard();
+
+    // 3. Dim Score/Risk sections when no ranked entries are visible AND
+    //    we're in catalog mode — signals "these filters don't apply here".
+    //    Scope to the sections that carry the `ⓘ ranked only` hint so the
+    //    Asset Type / View row (now also a .filter-double) is unaffected.
+    const dim = rankedVisible === 0 && needsCatalog;
+    document.querySelectorAll('.filter-ranked-hint').forEach(hint => {
+      const sec = hint.closest('.filter-section');
+      if (sec) sec.classList.toggle('is-dim', dim);
+    });
+
+    // 4. Render catalog stubs (dedup against visible ranked entries).
+    if (needsCatalog && catalogEl && apiSymbols !== null) {
+      const stubs = apiResults.filter(r =>
+        !rankedSymbols.has((r.symbol || '').toLowerCase()));
+      catalogEl.innerHTML = stubs.length
+        ? stubs.map(r => _renderUniverseResult(r)).join('')
+        : '';
+      if (catalogDivider) catalogDivider.style.display = stubs.length ? '' : 'none';
+      if (metaEl) metaEl.textContent = `${rankedVisible} ranked, ${stubs.length}${apiResults.length >= 500 ? ' or more' : ''} in the catalog`;
+    } else if (!needsCatalog && catalogEl) {
+      catalogEl.innerHTML = '';
+      if (catalogDivider) catalogDivider.style.display = 'none';
+      if (metaEl) metaEl.textContent = '';
+    }
+
+    _renderActiveFilters();
+
+    // 5. Reset button + count badge.
+    const resetBtn = document.getElementById('market-filter-reset');
+    if (resetBtn) resetBtn.style.display = isFiltered ? 'flex' : 'none';
+    const countEl = document.getElementById('market-filter-count');
+    if (countEl) {
+      if (isFiltered) {
+        countEl.textContent = `${rankedVisible} of ${rankedTotal}`;
+        countEl.style.display = 'flex';
+      } else {
+        countEl.style.display = 'none';
+      }
+    }
+
+    // 6. Ranked-empty state (only meaningful when not in catalog mode).
+    const emptyEl = document.getElementById('market-board-empty');
+    if (emptyEl) emptyEl.style.display =
+      (rankedVisible === 0 && rankedTotal > 0 && !(catalogEl && catalogEl.innerHTML)) ? '' : 'none';
+
+    // 7. Category Leaders — hide when query, sector, score, risk, or distribution active.
+    const catCard = document.getElementById('market-category-card');
+    if (catCard) {
+      if (query || sector !== 'all' || score !== 'all' || risk !== 'all' || dist !== 'all') {
+        catCard.style.display = 'none';
+      } else {
+        catCard.style.display = '';
+        document.querySelectorAll('.market-category-group').forEach(group => {
+          const groupType = group.dataset.categoryType || '';
+          group.classList.toggle('hidden', type !== 'all' && groupType !== type);
+        });
+        const anyVisible = [...document.querySelectorAll('.market-category-group')]
+          .some(g => !g.classList.contains('hidden'));
+        catCard.style.display = anyVisible ? '' : 'none';
+      }
+    }
+  }
+
+  function _renderUniverseResult(r) {
+    // JSON holds double quotes, which would end the onclick attribute unless escaped.
+    const arg = v => _esc(JSON.stringify(v));
+    const sym = arg(r.symbol), name = arg(r.name), atype = arg(r.asset_type || '');
+    const aid = arg((r.symbol || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+    const price = r.latest_price != null ? r.latest_price : null;
+    const cur = arg(r.price_currency || '');
+    const facts = [['Type', r.asset_type], ['Region', (r.regions || []).join(', ')], ['Sector', (r.sectors || []).join(', ')],
+      ['Index', (r.index_memberships || []).map(c => c.replace(/_/g, ' ')).join(', ')], ['ISIN', r.isin]].filter(f => f[1]);
+    const links = buildExternalLinks(r.symbol, r.isin, r.asset_type, r.name).map(l =>
+      `<a class="trend-link" href="${_esc(l.url)}" target="_blank" rel="noopener noreferrer">${_esc(l.label)}</a>`).join('');
+    // An asset outside the priced set is marked as viewed first, so the daily refresh picks it up.
+    const chart = r.active
+      ? `<button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}Price chart</button>`
+      : `<button class="btn btn-ghost btn-sm" onclick="loadCatalogPrices(${sym}, ${name}, ${arg(r.isin || '')}, ${atype}, this)">${_ic('chart-line')}Load prices</button>`;
+    return `<div class="arow" data-symbol="${_esc(r.symbol)}" data-name="${_esc(r.name)}" data-isin="${_esc(r.isin)}" data-asset-type="${_esc(r.asset_type)}">
+      <div class="arow-main" onclick="toggleRow(this, event)">
+        <div class="arow-id"><span class="arow-sym">${_esc(r.symbol)}</span><span class="arow-name">${_esc(r.name)}</span></div>
+        <div class="arow-tags"><span class="pill pill-default">${_esc(r.asset_type)}</span></div>
+        <div class="arow-num">${price != null ? `${_fmt(price)} <span class="text-xs text-subtle" style="display:inline">${_esc(r.price_currency)}</span>` : '<span class="text-subtle">–</span>'}</div>
+        <span class="hide-phone"></span>
+        <div class="arow-actions"><button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for ${_esc(r.symbol)}">${_ic('chevron-down')}</button></div>
+      </div>
+      <div class="arow-more is-flush">
+        <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}</dl>
+        <div class="btn-row">${chart}
+          <button class="btn btn-ghost btn-sm" onclick="quickAddToWatchlist(${sym},${name},${aid},${atype},this)">${_ic('star')}Watch</button>
+          <button class="btn btn-ghost btn-sm" onclick="openPortfolioModal(${sym},${name},${aid},${atype},${price},${cur})">${_ic('plus')}Add to portfolio</button>
+          ${_deepDiveBtn(r.symbol, r.name)}</div>
+        <div class="trend-links" style="margin-top:12px;">${links}</div>
+      </div>
+    </div>`;
+  }
+
+  async function loadCatalogPrices(symbol, name, isin, assetType, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = '…'; }
+    try {
+      // Mark as viewed (promotes to active in next recompute)
+      await fetch('/api/universe/viewed/' + encodeURIComponent(symbol), {
+        method: 'POST', credentials: 'same-origin'
+      });
+      // Open the trend/chart modal
+      _trendCurrent = { symbol, name: name || symbol, isin: isin || '', assetType: assetType || '', horizon: '1m' };
+      const backdrop = document.getElementById('trend-modal-backdrop');
+      document.getElementById('trend-modal-symbol').textContent = symbol;
+      document.getElementById('trend-modal-name').textContent = name || symbol;
+      const linksRow = document.getElementById('trend-modal-links');
+      linksRow.innerHTML = '';
+      for (const link of buildExternalLinks(symbol, isin, assetType, name)) {
+        const a = document.createElement('a');
+        a.className = 'trend-link';
+        a.href = link.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = link.label;
+        linksRow.appendChild(a);
+      }
+      backdrop.classList.add('open');
+      _renderTrendHorizonButtons();
+      _loadTrendChart();
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.innerHTML = _ic('chart-line') + 'Load prices'; }
+    }
+  }
+
+  async function _loadExplorerDynamicChips() {
+    try {
+      const resp = await fetch('/api/universe/indices', { credentials: 'same-origin' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const indexEl  = document.getElementById('explorer-index-chips');
+      const regionEl = document.getElementById('explorer-region-chips');
+      if (!indexEl || !regionEl) return;
+      const activeIndex  = _explorerState.filters.index;
+      const activeRegion = _explorerState.filters.region;
+
+      for (const group of (data.groups || [])) {
+        let container = null, groupKey = null;
+        if (group.label === 'Index')       { container = indexEl;  groupKey = 'index'; }
+        else if (group.label === 'Region') { container = regionEl; groupKey = 'region'; }
+        else continue; // Type group skipped: the static chips already cover it.
+        if (!group.chips || !group.chips.length) continue;
+
+        // Keep the static "All" chip; drop previously injected ones.
+        container.querySelectorAll('.filter-chip:not([data-filter-value="all"])').forEach(el => el.remove());
+
+        for (const chip of group.chips) {
+          const btn = document.createElement('button');
+          btn.className = 'filter-chip';
+          btn.dataset.filterGroup = groupKey;
+          btn.dataset.filterValue = chip.value;
+          btn.textContent = `${chip.label} (${chip.count.toLocaleString()})`;
+          const isActive = (groupKey === 'index'  && chip.value === activeIndex)
+                        || (groupKey === 'region' && chip.value === activeRegion);
+          btn.classList.toggle('active', isActive);
+          btn.onclick = () => setExplorerFilter(groupKey, chip.value, btn);
+          container.appendChild(btn);
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Backward-compat alias for any caller that still uses the old name.
+  function _loadUniverseIndexChips() { return _loadExplorerDynamicChips(); }
+
+  // ── Floating toast ─────────────────────────────────────────────────────────
+  let _toastTimer = null;
+  function showBuildToast(message, type = 'success') {
+    const toast = document.getElementById('build-toast');
+    const msg   = document.getElementById('build-toast-msg');
+    if (!toast) return;
+    msg.textContent  = message;
+    toast.className  = `toast-visible toast-${type}`;
+    clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(hideBuildToast, 8000);
+  }
+  function hideBuildToast() {
+    const toast = document.getElementById('build-toast');
+    if (toast) toast.classList.remove('toast-visible');
+  }
+
+  // ── Initialize catalog from system page ────────────────────────────────────
+  let _buildPollTimer = null;
+
+  async function initCatalog(includeWeb) {
+    const resultEl = document.getElementById('catalog-init-result');
+    const statusEl = document.getElementById('catalog-status-line');
+    if (resultEl) resultEl.innerHTML = '<span class="text-muted text-sm">Running…</span>';
+    try {
+      const url = '/api/system/initialize-catalog?include_web=' + (includeWeb ? 'true' : 'false');
+      const resp = await fetch(url, { method: 'POST', credentials: 'same-origin' });
+      const data = await resp.json();
+      const msg = data.message || JSON.stringify(data);
+      const color = data.status === 'completed' ? 'var(--green)' : 'var(--amber)';
+      if (resultEl) resultEl.innerHTML = `<span class="text-sm" style="color:${color};">${msg}</span>`;
+      if (statusEl && data.verified != null) {
+        statusEl.textContent = `Catalog: ${data.verified} verified, ${data.active} active`;
+      }
+      // For background builds, poll until the server signals it is done.
+      if (data.status === 'started') {
+        _startBuildPoller(statusEl);
+      }
+    } catch (e) {
+      if (resultEl) resultEl.innerHTML = `<span class="text-sm" style="color:var(--red);">Error: ${e.message}</span>`;
+    }
+  }
+
+  function _startBuildPoller(statusEl) {
+    clearInterval(_buildPollTimer);
+    let _wasBuilding = true;
+    _buildPollTimer = setInterval(async () => {
+      try {
+        const resp = await fetch('/api/system/catalog-status', { credentials: 'same-origin' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        // Update the status line with current counts while building.
+        if (statusEl) {
+          const tag = data.building ? ' (building…)' : '';
+          statusEl.textContent = `Catalog: ${data.verified} verified, ${data.active} active${tag}`;
+        }
+        if (_wasBuilding && !data.building) {
+          clearInterval(_buildPollTimer);
+          showBuildToast(`Catalog build complete — ${data.verified.toLocaleString()} verified symbols ready`, 'success');
+          // Reload Markets Explorer chips if visible.
+          if (document.getElementById('explorer-index-chips')) _loadExplorerDynamicChips();
+        }
+        _wasBuilding = data.building;
+      } catch (_) {}
+    }, 5000);
+  }
+
+  async function _loadCatalogStatus() {
+    const statusEl = document.getElementById('catalog-status-line');
+    if (!statusEl) return;
+    try {
+      const resp = await fetch('/api/system/catalog-status', { credentials: 'same-origin' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data.building) {
+        statusEl.textContent = 'Catalog build in progress…';
+        statusEl.style.color = 'var(--amber)';
+        _startBuildPoller(statusEl);
+      } else if (data.verified > 0) {
+        statusEl.textContent = `Current catalog: ${data.verified} verified, ${data.active} active`;
+      } else {
+        statusEl.textContent = 'Catalog not yet seeded — click a button above to initialize.';
+        statusEl.style.color = 'var(--amber)';
+      }
+    } catch (_) {}
+  }
+
+  // ── Portfolio page ────────────────────────────────────────────────────────
+  // ── Quick-add to watchlist / portfolio ──────────────────────────────────────
+  let _pamCurrent = null;
+
+  async function quickAddToWatchlist(symbol, name, assetId, assetType, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = '…'; }
+    try {
+      const resp = await fetch('/api/watchlist/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          symbol, name,
+          asset_id: assetId || symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          asset_type: assetType || '',
+        }),
+      });
+      if (resp.status === 409 || resp.ok) {
+        if (btn) { btn.innerHTML = _ic('check') + 'Watching'; btn.disabled = true; }
+        if (resp.ok) { showBuildToast(symbol + ' added to your watchlist', 'success'); }
+      } else {
+        throw new Error('http ' + resp.status);
+      }
+    } catch(e) {
+      if (btn) { btn.disabled = false; btn.innerHTML = _ic('star') + 'Watch'; }
+    }
+  }
+
+  function openPortfolioModal(symbol, name, assetId, assetType, price, currency) {
+    _pamCurrent = { symbol, name, assetId, assetType, price, currency };
+    document.getElementById('pam-symbol').textContent = symbol;
+    document.getElementById('pam-name').textContent = name;
+    document.getElementById('pam-qty').value = '';
+    document.getElementById('pam-price').value = (price != null && price > 0) ? Number(Number(price).toPrecision(6)) : '';
+    document.getElementById('pam-date').value = '';
+    document.getElementById('pam-error').style.display = 'none';
+    const submitBtn = document.getElementById('pam-submit');
+    submitBtn.disabled = false; submitBtn.textContent = 'Add to portfolio';
+    document.getElementById('pam-backdrop').classList.add('open');
+    setTimeout(() => document.getElementById('pam-qty').focus(), 60);
+  }
+
+  function closePortfolioModal() {
+    document.getElementById('pam-backdrop').classList.remove('open');
+    _pamCurrent = null;
+  }
+
+  async function submitPortfolioModal() {
+    const errEl = document.getElementById('pam-error');
+    errEl.style.display = 'none';
+    const qty = parseFloat(document.getElementById('pam-qty').value);
+    if (!qty || qty <= 0) {
+      errEl.textContent = 'Enter how many shares you own.';
+      errEl.style.display = '';
+      document.getElementById('pam-qty').focus();
+      return;
+    }
+    const { symbol, name, assetId, assetType, currency } = _pamCurrent;
+    const submitBtn = document.getElementById('pam-submit');
+    submitBtn.disabled = true; submitBtn.textContent = 'Adding…';
+    try {
+      const body = {
+        symbol, name,
+        asset_id: assetId || symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        asset_type: assetType || '',
+        quantity: qty,
+      };
+      const priceVal = parseFloat(document.getElementById('pam-price').value);
+      if (!isNaN(priceVal) && priceVal > 0) { body.entry_price = priceVal; body.price_currency = currency || ''; }
+      const dateVal = document.getElementById('pam-date').value;
+      if (dateVal) body.purchase_date = dateVal;
+      const resp = await fetch('/api/watchlist/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(body),
+      });
+      if (resp.status === 409) {
+        errEl.textContent = symbol + ' is already in your portfolio.';
+        errEl.style.display = '';
+        submitBtn.disabled = false; submitBtn.textContent = 'Add to portfolio';
+        return;
+      }
+      if (!resp.ok) throw new Error('http ' + resp.status);
+      closePortfolioModal();
+      showBuildToast(symbol + ' added to your portfolio', 'success');
+      // Owned now, so it leaves the watchlist (the server drops it on the next load).
+      document.querySelectorAll('#page-watchlist .arow').forEach(r => { if (r.dataset.symbol === symbol) r.remove(); });
+      _portfolioChanged();
+    } catch(e) {
+      submitBtn.disabled = false; submitBtn.textContent = 'Did not work, try again';
+      setTimeout(() => { submitBtn.textContent = 'Add to portfolio'; }, 2500);
+    }
+  }
+
+  let _portfolioInitialized = false;
+  function initPortfolioPage() {
+    if (!_portfolioInitialized) { _portfolioInitialized = true; loadPortfolio(); }
+  }
+
+  async function loadPortfolio() {
+    _portfolioInitialized = true;
+    document.getElementById('portfolio-holdings').innerHTML = newsSkeletonHTML();
+    try {
+      const [sumResp, allocResp] = await Promise.all([
+        fetch('/api/portfolio/summary'),
+        fetch('/api/portfolio/allocation'),
+      ]);
+      if (!sumResp.ok) throw new Error('HTTP ' + sumResp.status);
+      renderPortfolioPage(await sumResp.json(), allocResp.ok ? await allocResp.json() : null);
+    } catch (e) {
+      document.getElementById('portfolio-holdings').innerHTML =
+        '<div class="empty-state"><div class="empty-state-icon">' + _ic('triangle-alert') + '</div>' +
+        '<div class="empty-state-title">Could not load portfolio</div>' +
+        '<div class="empty-state-sub">' + _esc(e.message) + '</div>' +
+        '<button class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick="loadPortfolio()">Retry</button></div>';
+    }
+  }
+
+  // ── Portfolio value on the dashboard ──────
+  let _heroChart = null, _heroHorizon = '1a', _heroSummary = null, _heroGen = 0;
+  const _HERO_HORIZONS = [['1m', '1M'], ['6m', '6M'], ['1a', '1Y'], ['5a', '5Y']];
+  // Any change to what is owned: both pages reload their numbers.
+  function _portfolioChanged() {
+    _portfolioInitialized = false;
+    _heroSummary = null;
+    if (document.getElementById('page-dashboard').classList.contains('active')) loadValueHero();
+  }
+  function _signed(n, digits = 2) {
+    return (n >= 0 ? '+' : '−') + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  async function loadValueHero() {
+    const el = document.getElementById('value-hero');
+    if (_heroSummary) return;
+    try {
+      const r = await fetch('/api/portfolio/summary');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      _heroSummary = await r.json();
+    } catch (e) {
+      el.innerHTML = `<div class="hero-empty"><h2>Your portfolio did not load</h2><p>${_esc(e.message)}</p>
+        <button class="btn btn-primary" onclick="loadValueHero()">Try again</button></div>`;
+      return;
+    }
+    const s = _heroSummary;
+    if (!(s.holdings || []).length) {
+      el.innerHTML = `<div class="hero-empty"><h2>Start with what you own</h2>
+        <p>Add your holdings and this page follows their value, their return and how well they fit your plan.</p>
+        <button class="btn btn-primary" onclick="showPage('portfolio'); openHoldingModal()">${_ic('plus')}Add your first holding</button></div>`;
+      return;
+    }
+    const cur = _esc(s.base_currency);
+    el.innerHTML = `<div class="hero-top"><div>
+        <div class="hero-label">Your portfolio</div>
+        <div class="hero-value">${_fmt(s.total_current_value)}<small>${cur}</small></div>
+        <div class="hero-facts">
+          <div>Return since purchase<b>${_signed(s.total_unrealized_pnl)} ${cur} (${_signed(s.total_unrealized_pnl_pct, 1)}%)</b></div>
+          <div>Last day<b id="hero-day">–</b></div>
+          <div>Invested<b>${_fmt(s.total_cost_basis)} ${cur}</b></div>
+        </div></div>
+        <div class="seg" role="group" aria-label="Period">${_HERO_HORIZONS.map(([k, label]) =>
+          `<button data-hero-horizon="${k}" onclick="setHeroHorizon('${k}')">${label}</button>`).join('')}</div>
+      </div>
+      <div class="hero-chart"><canvas id="hero-canvas" role="img" aria-label="Value of today's holdings over the chosen period"></canvas>
+        <div class="trend-chart-loading" id="hero-chart-msg" style="color:inherit;">Loading price history…</div></div>
+      <div class="hero-foot"><span id="hero-note"></span><span id="hero-period"></span></div>`;
+    setHeroHorizon(_heroHorizon);
+  }
+
+  async function setHeroHorizon(h) {
+    _heroHorizon = h;
+    const gen = ++_heroGen;
+    document.querySelectorAll('[data-hero-horizon]').forEach(b => {
+      b.classList.toggle('active', b.dataset.heroHorizon === h);
+      b.setAttribute('aria-pressed', b.dataset.heroHorizon === h);
+    });
+    const msg = document.getElementById('hero-chart-msg');
+    msg.textContent = 'Loading price history…';
+    let d = null;
+    try {
+      const r = await fetch('/api/portfolio/history?horizon=' + h);
+      if (r.ok) d = await r.json();
+    } catch (e) { /* the message below covers it */ }
+    if (gen !== _heroGen) return;
+    if (_heroChart) { _heroChart.destroy(); _heroChart = null; }
+    if (!d || d.points.length < 2) { msg.textContent = 'No price history for this period yet.'; return; }
+    msg.textContent = '';
+    _drawHero(d);
+  }
+
+  function _drawHero(d) {
+    const cur = d.base_currency, pts = d.points, vals = pts.map(p => p.value);
+    const first = vals[0], last = vals[vals.length - 1], prev = vals[vals.length - 2];
+    const label = _HERO_HORIZONS.find(x => x[0] === _heroHorizon)[1];
+    const day = p => new Date(p.date + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    // The year only helps on the long view; elsewhere it doubles the label for nothing.
+    const axisDay = p => new Date(p.date + 'T00:00:00').toLocaleDateString(undefined, _heroHorizon === '5a' ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+    document.getElementById('hero-day').textContent = `${_signed(last - prev)} ${cur} (${_signed((last / prev - 1) * 100)}%)`;
+    document.getElementById('hero-period').textContent = `${label}: ${_signed((last / first - 1) * 100, 1)}%`;
+    document.getElementById('hero-note').textContent = "The holdings you have now, priced on each day at current exchange rates"
+      + (d.missing_symbols.length ? `. Without ${d.missing_symbols.join(', ')}: too little price history` : '');
+    const canvas = document.getElementById('hero-canvas'), ctx = canvas.getContext('2d');
+    const line = _token('--hero-line'), muted = _token('--hero-muted');
+    const fill = ctx.createLinearGradient(0, 0, 0, canvas.parentElement.clientHeight);
+    fill.addColorStop(0, line + '40'); fill.addColorStop(1, line + '00');
+    const marker = { id: 'marker', afterDatasetsDraw(chart) {
+      const a = chart.tooltip?._active, { ctx: c, chartArea: area } = chart;
+      if (!a || !a.length) return;
+      c.save(); c.strokeStyle = muted; c.lineWidth = 1; c.beginPath();
+      c.moveTo(a[0].element.x, area.top); c.lineTo(a[0].element.x, area.bottom); c.stroke(); c.restore();
+    } };
+    _heroChart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: pts.map(day), datasets: [{ data: vals, borderColor: line, backgroundColor: fill, borderWidth: 2,
+        pointRadius: 0, pointHoverRadius: 5, pointHoverBackgroundColor: line, pointHoverBorderColor: _token('--hero-2'), pointHoverBorderWidth: 2, tension: 0.15, fill: true }] },
+      plugins: [marker],
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false }, tooltip: { displayColors: false, backgroundColor: _token('--hero-text'), titleColor: '#13201b', bodyColor: '#13201b', padding: 10,
+          callbacks: { label: i => `${_fmt(i.parsed.y)} ${cur}` } } },
+        scales: { x: { grid: { display: false }, border: { display: false }, ticks: { color: muted, maxRotation: 0, autoSkipPadding: 40, align: 'inner', font: { family: 'Geist' },
+            callback(v) { return axisDay(pts[v]); } } },
+          y: { position: 'right', border: { display: false }, grid: { color: 'rgba(255,255,255,0.09)' },
+            ticks: { color: muted, maxTicksLimit: 4, font: { family: 'Geist' }, callback: v => Number(v).toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 }) } } } },
+    });
+  }
+
+  // ── Portfolio page ────────────────────────
+  function openHoldingModal() { document.getElementById('holding-backdrop').classList.add('open'); setTimeout(() => document.getElementById('isin-input').focus(), 60); }
+  function closeHoldingModal() { document.getElementById('holding-backdrop').classList.remove('open'); }
+  function openWatchModal(symbol) {
+    document.getElementById('watch-symbol').value = symbol || '';
+    document.getElementById('watch-name').value = '';
+    document.getElementById('watch-backdrop').classList.add('open');
+    setTimeout(() => document.getElementById(symbol ? 'watch-name' : 'watch-symbol').focus(), 60);
+  }
+  function closeWatchModal() { document.getElementById('watch-backdrop').classList.remove('open'); }
+
+  function renderPortfolioPage(summary, allocation) {
+    const pnl    = summary.total_unrealized_pnl    || 0;
+    const pnlPct = summary.total_unrealized_pnl_pct || 0;
+    const cur = _esc(summary.base_currency || '');
+    const holdings = summary.holdings || [];
+    // Cost is converted at the purchase-date rate when one is known; holdings without
+    // an entry rate fall back to today's rate, so say which case applies.
+    const fxN = summary.cost_at_today_fx_count || 0;
+    const fxLabel = fxN === 0 ? 'at purchase-date rate'
+      : `partly at today's rate (${fxN} holding${fxN === 1 ? '' : 's'})`;
+    const fxTitle = fxN ? ` title="${_esc((summary.cost_at_today_fx_symbols || []).join(', '))}"` : '';
+    const best = holdings.filter(h => h.unrealized_pnl_pct != null).sort((a, b) => b.unrealized_pnl_pct - a.unrealized_pnl_pct)[0];
+    document.getElementById('portfolio-kpis').innerHTML = !holdings.length ? '' :
+      `<div class="kpi-card"><div class="kpi-label">Value now</div>
+        <div class="kpi-value">${_fmt(summary.total_current_value)} <small>${cur}</small></div>
+        <div class="kpi-sub">${summary.holdings_with_quantity || 0} holding${summary.holdings_with_quantity === 1 ? '' : 's'}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Invested</div>
+        <div class="kpi-value">${_fmt(summary.total_cost_basis)} <small>${cur}</small></div>
+        <div class="kpi-sub"${fxTitle}>${fxLabel}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Return since purchase</div>
+        <div class="kpi-value ${pnl >= 0 ? 'text-green' : 'text-red'}">${_signed(pnl)} <small>${cur}</small></div>
+        <div class="kpi-sub">${_signed(pnlPct)}%</div></div>
+      <div class="kpi-card"><div class="kpi-label">Best performer</div>
+        <div class="kpi-value">${best ? _esc(best.symbol) : '–'}</div>
+        <div class="kpi-sub">${best ? _signed(best.unrealized_pnl_pct, 1) + '%' : 'No prices yet'}</div></div>`;
+
+    const notes = [];
+    const unconv = summary.unconverted_symbols || [];
+    if (unconv.length) notes.push(`No exchange rate for ${unconv.map(_esc).join(', ')}, so the totals leave ${unconv.length === 1 ? 'it' : 'them'} out.`);
+    if ((summary.price_data_coverage || 0) < holdings.length) {
+      notes.push(`Prices for ${summary.price_data_coverage || 0}/${holdings.length} holdings. The rest count at cost.`);
+    }
+    const total = holdings.reduce((n, h) => n + (h.current_value || 0), 0);
+    document.getElementById('portfolio-holdings').innerHTML = !holdings.length
+      ? `<div class="empty-state"><div class="empty-state-icon">${_ic('briefcase-business')}</div>
+         <div class="empty-state-title">No holdings yet</div>
+         <div class="empty-state-sub">Add what you own to see its value, return and spread.</div>
+         <button class="btn btn-ghost" style="margin-top:14px;" onclick="openHoldingModal()">Add holding</button></div>`
+      : (notes.length ? `<p class="text-sm text-amber" style="margin-bottom:10px;">${notes.join(' ')}</p>` : '')
+        + '<div class="arows">' + [...holdings].sort((a, b) => (b.current_value || 0) - (a.current_value || 0))
+          .map(h => renderHoldingCard(h, cur, total)).join('') + '</div>';
+
+    renderAllocation(allocation);
+    renderCurrencyExposure(summary);
+    loadLookThrough();
+    loadDeepDiveSuggestions();
+    loadAssessmentLatest();
+    loadCaps();
+    setTimeout(initAnimations, 30);
+  }
+
+  function renderHoldingCard(h, cur, total) {
+    const pnl = h.unrealized_pnl, pct = h.unrealized_pnl_pct;
+    const weight = h.current_value != null && total > 0 ? 100 * h.current_value / total : null;
+    const dist = { acc: 'Reinvested', dist: 'Paid out' }[inferDistributionPolicy(h.name, h.asset_type)];
+    const facts = [
+      ['Units', h.quantity],
+      ['Average price', h.entry_price != null ? `${_fmt(h.entry_price)} ${h.price_currency || ''}` : ''],
+      ['Price now', h.current_price != null ? _fmt(h.current_price) : ''],
+      ['Bought', _day(h.purchase_date)], ['Type', _cap(h.asset_type)], ['Risk', _cap(h.risk_level)], ['Dividends', dist], ['ISIN', h.isin],
+    ].filter(f => f[1]);
+    return `<div class="arow" data-symbol="${_esc(h.symbol)}" data-name="${_esc(h.name)}" data-isin="${_esc(h.isin)}" data-asset-type="${_esc(h.asset_type)}">
+      <div class="arow-main is-holding" onclick="toggleRow(this, event)">
+        <div class="arow-id"><span class="arow-sym">${_esc(h.symbol)}</span><span class="arow-name">${_esc(h.name)}</span></div>
+        <div class="arow-weight">${weight != null ? `<span>${weight.toFixed(1)}%</span><i style="--v:${weight.toFixed(1)}%"></i>` : ''}</div>
+        <div class="arow-num">${h.current_value != null ? `${_fmt(h.current_value)} <span class="text-xs text-subtle" style="display:inline">${cur}</span>` : '<span class="text-subtle">No price yet</span>'}
+          ${pnl != null ? `<span class="${pnl >= 0 ? 'up' : 'down'}">${_signed(pnl)}${pct != null ? ` (${_signed(pct, 1)}%)` : ''}</span>` : ''}</div>
+        <div class="arow-actions">
+          <button class="icon-btn hide-phone" aria-label="Price chart for ${_esc(h.symbol)}" title="Price chart" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}</button>
+          <button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for ${_esc(h.symbol)}">${_ic('chevron-down')}</button></div>
+      </div>
+      <div class="arow-more is-flush">
+        <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}</dl>
+        ${h.cost_at_today_fx ? '<p>No exchange rate is stored for the purchase date, so the cost uses today\'s rate.</p>' : ''}
+        <div class="btn-row">
+          <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}Price chart</button>
+          ${_deepDiveBtn(h.symbol, h.name)}
+          <button class="btn btn-danger btn-sm" onclick="removeHolding(this)">${_ic('trash-2')}Remove</button></div>
+      </div>
+    </div>`;
+  }
+
+  // Two presses: the first asks, the second removes. It forgets by itself after 4 seconds.
+  async function removeHolding(btn) {
+    const symbol = btn.closest('[data-symbol]').dataset.symbol;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = `Press again to remove ${symbol}`;
+      setTimeout(() => { delete btn.dataset.armed; btn.innerHTML = _ic('trash-2') + 'Remove'; }, 4000);
+      return;
+    }
+    try {
+      const r = await fetch('/api/watchlist/' + encodeURIComponent(symbol), { method: 'DELETE' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      showBuildToast(symbol + ' removed from your portfolio');
+      _portfolioChanged();
+      loadPortfolio();
+    } catch (e) { showBuildToast(`${symbol} was not removed: ${e.message}`, 'error'); }
+  }
+
+  function _allocCard(title, rows, foot) {
+    return `<div class="spread-col"><h3>${title}</h3>${rows.map(([label, pct]) => `<div class="alloc-row">
+        <div class="alloc-label">${_esc(label)}</div><div class="alloc-pct">${pct.toFixed(1)}%</div>
+        <div class="alloc-track"><div class="alloc-fill" style="width:${pct}%;"></div></div></div>`).join('')}${foot || ''}</div>`;
+  }
+  function renderAllocation(allocation) {
+    const dims = [['by_asset_type', 'By type'], ['by_region', 'By region'], ['by_risk_level', 'By risk']];
+    document.getElementById('portfolio-allocation').innerHTML = !allocation ? '' : dims.map(([key, title]) => {
+      const slices = allocation[key] || [];
+      return slices.length ? _allocCard(title, slices.map(s => [s.label.toLowerCase() === 'etf' ? 'ETF' : s.label, s.allocation_pct])) : '';
+    }).join('');
+  }
+
+  function _fmt(n) {
+    if (n == null || isNaN(n)) return '–';
+    return Number(n).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+  }
+
+  function switchPortfolioTab(tab) {
+    const isIsin = tab === 'isin';
+    document.getElementById('portfolio-tab-isin').style.display   = isIsin ? '' : 'none';
+    document.getElementById('portfolio-tab-manual').style.display  = isIsin ? 'none' : '';
+    document.getElementById('ptab-isin').classList.toggle('active', isIsin);
+    document.getElementById('ptab-manual').classList.toggle('active', !isIsin);
+  }
+
+  async function submitHoldingForm(event, form) {
+    event.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
+    const origText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
+    try {
+      const resp = await fetch('/dashboard/watchlist/add', { method: 'POST', body: new FormData(form) });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      form.reset();
+      document.getElementById('isin-status').style.display = 'none';
+      document.getElementById('external-holding-form').style.display = 'none';
+      document.getElementById('isin-not-found').style.display = 'none';
+      closeHoldingModal();
+      _portfolioChanged();
+      await loadPortfolio();
+    } catch (e) {
+      showBuildToast('The holding was not added: ' + e.message, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origText; }
+    }
+    return false;
+  }
+
+  // ── ISIN lookup ───────────────────────────────────────────────────────────
+  async function lookupIsin() {
+    const isin = document.getElementById('isin-input').value.trim().toUpperCase();
+    if (isin.length < 12) { showBuildToast('An ISIN has 12 characters, such as IE00B3RBWM25.', 'error'); return; }
+
+    const statusDiv  = document.getElementById('isin-status');
+    const badge      = document.getElementById('isin-badge');
+    const notesEl    = document.getElementById('isin-notes');
+    const form       = document.getElementById('external-holding-form');
+    const notFound   = document.getElementById('isin-not-found');
+
+    badge.textContent = 'Looking up…';
+    badge.className   = 'pill pill-default';
+    statusDiv.style.display = '';
+    form.style.display     = 'none';
+    notFound.style.display = 'none';
+
+    try {
+      const res  = await fetch(`/api/portfolio/isin/${encodeURIComponent(isin)}`);
+      const data = await res.json();
+
+      if (data.found) {
+        // Populate form fields.
+        document.getElementById('ext-symbol').value       = data.symbol  || '';
+        document.getElementById('ext-name').value         = data.name    || '';
+        document.getElementById('ext-currency').value     = data.price_currency || '';
+        const typeSelect = document.getElementById('ext-asset-type');
+        if (data.asset_type) {
+          for (let opt of typeSelect.options) opt.selected = (opt.value === data.asset_type);
+        }
+        const regionsStr = (data.regions  || []).join(', ');
+        const sectorsStr = (data.sectors  || []).join(', ');
+        const themesStr  = (data.themes   || []).join(', ');
+        document.getElementById('ext-regions-display').value  = regionsStr;
+        document.getElementById('ext-sectors-display').value  = sectorsStr;
+        document.getElementById('ext-regions-hidden').value   = regionsStr;
+        document.getElementById('ext-sectors-hidden').value   = sectorsStr;
+        document.getElementById('ext-themes-hidden').value    = themesStr;
+
+        // Confidence badge colour.
+        const colours = { high: 'pill-green', medium: 'pill-amber', low: 'pill-default' };
+        const labels  = { high: 'In catalog — high confidence', medium: 'OpenFIGI — medium confidence', low: 'Manual entry needed' };
+        badge.className   = 'pill ' + (colours[data.confidence] || 'pill-default');
+        badge.textContent = labels[data.confidence] || data.source;
+        notesEl.textContent = data.notes || '';
+
+        form.style.display = '';
+      } else {
+        badge.className   = 'pill pill-red';
+        badge.textContent = 'ISIN not found';
+        notesEl.textContent = 'Enter details manually below.';
+        notFound.style.display = '';
+      }
+    } catch (err) {
+      badge.className   = 'pill pill-red';
+      badge.textContent = 'Lookup error';
+      notesEl.textContent = err.message;
+      notFound.style.display = '';
+    }
+  }
+
+  // ── Config page ──────────────────────────
+  (function () {
+    const fields = {
+      'market_provider':         'cfg-market-provider',
+      'telegram_bot_token':      'cfg-telegram-bot-token',
+      'telegram_chat_id':        'cfg-telegram-chat-id',
+      'github_token':            'cfg-github-token',
+      'github_repo':             'cfg-github-repo',
+      'backup_username':         'cfg-backup-username',
+      'smtp_host':               'cfg-smtp-host',
+      'smtp_port':               'cfg-smtp-port',
+      'smtp_username':           'cfg-smtp-username',
+      'smtp_password':           'cfg-smtp-password',
+      'notification_email_from': 'cfg-notification-email-from',
+      'alpha_vantage_key':       'cfg-alpha-vantage-key',
+      'twelve_data_key':         'cfg-twelve-data-key',
+      'ai_provider':             'cfg-ai-provider',
+      'anthropic_api_key':       'cfg-anthropic-api-key',
+      'ai_local_base_url':       'cfg-ai-local-base-url',
+      'ai_local_model':          'cfg-ai-local-model',
+      'ai_model_default':        'cfg-ai-model-default',
+      'ai_model_thorough':       'cfg-ai-model-thorough',
+      'ai_monthly_budget_usd':   'cfg-ai-monthly-budget-usd',
+      'ai_tier3_share_pct':      'cfg-ai-tier3-share-pct',
+    };
+    // The server never returns secrets: it sends this placeholder when one is stored. The input
+    // stays empty (placeholder text "set"), and saving it blank re-sends the placeholder, which
+    // the server ignores, so the stored secret survives.
+    const SECRET_PLACEHOLDER = '__set__';
+    let secretKeys = [];  // filled from GET /api/config/ (secret_keys), so the server owns the list
+    const secretIsSet = {};
+    const secretPlaceholders = {};  // original placeholder text, restored after a clear
+    const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
+    const saveBtn = document.getElementById('cfg-save-btn');
+
+    // A "clear" button next to a stored secret: it marks the secret as unset, so saving sends ""
+    // (the server stores the empty value) instead of the keep-as-is placeholder.
+    function addSecretClearButton(key, el) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn secret-clear-btn';
+      btn.textContent = 'Clear';
+      btn.title = 'Remove the stored value when you save';
+      btn.style.display = secretIsSet[key] ? '' : 'none';
+      btn.addEventListener('click', () => {
+        secretIsSet[key] = false;
+        el.value = '';
+        el.placeholder = 'will be cleared on save';
+        btn.style.display = 'none';
+      });
+      el.insertAdjacentElement('afterend', btn);
+    }
+
+    // Only the fields the chosen AI provider uses.
+    const providerEl = document.getElementById('cfg-ai-provider');
+    function showAiFields() {
+      document.querySelectorAll('[data-ai-for]').forEach(el => { el.hidden = !el.dataset.aiFor.split(' ').includes(providerEl.value); });
+    }
+    providerEl.addEventListener('change', showAiFields);
+    showAiFields();
+
+    // Load current values
+    fetch('/api/config/')
+      .then(r => r.json())
+      .then(cfg => {
+        secretKeys = cfg.secret_keys || [];
+        for (const [key, elId] of Object.entries(fields)) {
+          const el = document.getElementById(elId);
+          if (!el || cfg[key] === undefined) continue;
+          if (secretKeys.includes(key)) {
+            secretIsSet[key] = cfg[key] === SECRET_PLACEHOLDER;
+            el.value = '';
+            secretPlaceholders[key] = el.placeholder;
+            if (secretIsSet[key]) el.placeholder = 'set (type to replace)';
+            addSecretClearButton(key, el);
+          } else {
+            el.value = cfg[key];
+          }
+        }
+        showAiFields();
+        if (shareEl) shareEl.checked = cfg['ai_share_portfolio_weights'] === '1';
+      })
+      .catch(() => {});
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', async () => {
+        saveBtn.disabled = true;
+        const payload = {};
+        for (const [key, elId] of Object.entries(fields)) {
+          const el = document.getElementById(elId);
+          if (!el) continue;
+          payload[key] = (secretKeys.includes(key) && !el.value && secretIsSet[key])
+            ? SECRET_PLACEHOLDER : el.value;
+        }
+        // The AI client only treats "1" as on.
+        if (shareEl) payload['ai_share_portfolio_weights'] = shareEl.checked ? '1' : '0';
+        try {
+          const r = await fetch('/api/config/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const j = await r.json();
+          if (r.ok && j.ok) {
+            showBuildToast('Settings saved.');
+            for (const k of secretKeys) {
+              const el = document.getElementById(fields[k]);
+              if (el && el.value) { secretIsSet[k] = true; el.value = ''; el.placeholder = 'set (type to replace)'; }
+              else if (el && !secretIsSet[k]) el.placeholder = secretPlaceholders[k] || '';
+              const clearBtn = el && el.nextElementSibling;
+              if (clearBtn && clearBtn.classList.contains('secret-clear-btn')) {
+                clearBtn.style.display = secretIsSet[k] ? '' : 'none';
+              }
+            }
+          } else {
+            showBuildToast('Not saved: ' + (j.detail || JSON.stringify(j)), 'error');
+          }
+        } catch (e) {
+          showBuildToast('Not saved: ' + e.message, 'error');
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+    }
+  })();
+
+  // ── AI test connection + spend meter ─────
+  document.getElementById('cfg-ai-test-btn')?.addEventListener('click', async () => {
+    const out = document.getElementById('cfg-ai-test-result');
+    if (!confirm('Run one test call? It costs well under $0.01 on a cloud model (nothing locally).')) return;
+    out.textContent = 'Testing…';
+    try {
+      const r = await fetch('/api/ai/test', { method: 'POST', credentials: 'same-origin' });
+      const j = await r.json();
+      out.innerHTML = j.ok
+        ? `<span style="color:var(--green);">OK: ${_esc(j.model)}, cost $${Number(j.cost_usd).toFixed(4)}</span>`
+        : `<span style="color:var(--red);">${_esc(j.error || 'Failed')}</span>`;
+    } catch (e) {
+      out.innerHTML = `<span style="color:var(--red);">${_esc(e.message)}</span>`;
+    }
+  });
+
+  async function _loadAiSpend() {
+    const line = document.getElementById('ai-spend-line');
+    const list = document.getElementById('ai-spend-jobs');
+    if (!line || !list) return;
+    try {
+      const r = await fetch('/api/ai/status', { credentials: 'same-origin' });
+      const s = await r.json();
+      line.textContent = `$${Number(s.spent_this_month).toFixed(2)} of $${Number(s.monthly_cap).toFixed(2)} this month`
+        + (s.configured ? '' : '. AI is off: turn it on in Settings.');
+      document.getElementById('ai-spend-bar').style.width = Math.min(100, 100 * s.spent_this_month / (s.monthly_cap || 1)) + '%';
+      const jobs = Object.entries(s.by_job_type || {});
+      list.innerHTML = jobs.length
+        ? jobs.map(([k, v]) => `<li><span class="cap-first">${_esc(k.replace(/_/g, ' '))}</span><b>$${Number(v).toFixed(2)}</b></li>`).join('')
+        : '';
+    } catch (e) {
+      line.textContent = 'AI spend unavailable';
+    }
+  }
+
+  const _SCORECARD_SOURCES = {
+    blend: 'Combined rating', quality_compounder: 'Quality analyst', deep_value: 'Deep value analyst',
+    garp: 'Growth at a fair price analyst', etf_lookthrough: 'ETF look-through',
+    deep_dive: 'Deep dive',
+  };
+  async function _loadAiScorecard() {
+    const body = document.getElementById('ai-scorecard-body');
+    if (!body) return;
+    try {
+      const r = await fetch('/api/ai/scorecard', { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(r.status);
+      body.innerHTML = _renderScorecard(await r.json());
+    } catch (e) {
+      body.textContent = 'Scorecard unavailable';
+    }
+  }
+  function _renderScorecard(d) {
+    if (!d.sources.length) {
+      return 'No AI views recorded yet. Run "Analyse this segment" in Markets to create the first ones.';
+    }
+    const sum = k => d.sources.reduce((n, s) => n + s[k], 0);
+    let note = '';
+    if (!sum('scored') && sum('pending') && d.next_due) {
+      const day = new Date(d.next_due + 'T00:00:00');
+      const when = day.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+      note = day > new Date()
+        ? `<p style="margin-bottom:10px;">No view has reached its horizon yet. The first one does on ${_esc(when)}.</p>`
+        : '<p style="margin-bottom:10px;">The first views have reached their horizon and are waiting for prices.</p>';
+    }
+    const pct = (v, sign) => v == null ? '–' : (sign && v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+    const color = v => v == null || v === 0 ? '' : `color:var(--${v > 0 ? 'green' : 'red'});`;
+    const cols = ['Source', 'Hit rate', 'Avg excess return', 'Scored', 'No side taken', 'Not scorable', 'Pending'];
+    const cell = 'padding:6px 10px 6px 0;white-space:nowrap;font-variant-numeric:tabular-nums;';
+    const rows = d.sources.map(s => `<tr style="border-top:1px solid var(--border);">
+        <td style="${cell}color:var(--text);">${_esc(_SCORECARD_SOURCES[s.source] || s.source)}</td>
+        <td style="${cell}">${pct(s.hit_rate)}${s.scored ? ` <span class="text-subtle">(${Math.round(s.hit_rate_low * 100)} to ${Math.round(s.hit_rate_high * 100)}%)</span>` : ''}</td>
+        <td style="${cell}${color(s.avg_excess_return)}">${pct(s.avg_excess_return, true)}</td>
+        <td style="${cell}">${s.scored}${s.scored ? ` on ${s.assets} asset${s.assets === 1 ? '' : 's'}, worth ${Math.max(1, Math.round(s.independent))} independent` : ''}</td>
+        <td style="${cell}">${s.no_direction}</td>
+        <td style="${cell}">${s.unscored}</td>
+        <td style="${cell}">${s.pending}</td>
+      </tr>`).join('');
+    return `${note}<div style="overflow-x:auto;"><table class="text-sm" style="width:100%;border-collapse:collapse;">
+        <thead><tr>${cols.map(c => `<th style="${cell}text-align:left;font-weight:600;">${c}</th>`).join('')}</tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <p class="text-xs text-subtle" style="margin-top:10px;">
+        A hit is an asset that beat its benchmark after a positive view, or lagged it after a negative one.
+        Average excess return counts gains from following the view, dividends included, in the benchmark's currency.
+        The range in brackets is where the true hit rate probably lies (95% confidence). While it includes 50%, the record could be luck.
+        Repeated views on one asset over the same months count as one independent view.
+      </p>`;
+  }
+
+
+  // ── AI segment analysis ───────────────────
+  const _SEGMENT_NOTES = 'AI opinion, not advice. Financials are dated by period end, not publication date.';
+  let _segmentPoll = null;
+  let _segmentLast = null;   // the Segment of the report on screen (used by Pin)
+
+  function _segmentFromFilters() {
+    const f = _explorerState.filters;
+    const v = x => (x && x !== 'all') ? x : null;
+    return { asset_type: v(f.type), sector: v(f.sector), region: v(f.region), index: v(f.index) };
+  }
+  function _segmentLabel(s) {
+    const parts = [s.asset_type, s.sector, s.region, s.index].filter(Boolean);
+    return parts.length ? parts.join(' / ') : 'everything';
+  }
+  function _segmentMsg(text, isErr) {
+    _aiStatus(document.getElementById('segment-status'), text, isErr);
+  }
+  async function segmentAnalyse() {
+    const seg = _segmentFromFilters();
+    const conf = document.getElementById('segment-confirm');
+    conf.style.display = 'none';
+    _segmentMsg('Estimating…');
+    try {
+      const r = await fetch('/api/ai/segments/estimate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seg) });
+      const j = await r.json();
+      if (!r.ok) { _segmentMsg(j.detail || 'Estimate failed', true); return; }
+      if (j.configured === false) { _segmentMsg(j.detail || 'AI is not configured.', true); return; }
+      const n = (j.symbols || []).length;
+      if (!n) { _segmentMsg('No assets match this segment.'); return; }
+      _segmentMsg('');
+      conf.innerHTML = `<div class="text-sm">Analyse ${n} assets · ~$${Number(j.estimated_cost_usd).toFixed(2)} · $${Number(j.remaining_usd).toFixed(2)} left this month</div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="btn btn-primary btn-sm" id="segment-confirm-btn">Run</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('segment-confirm').style.display='none'">Cancel</button>
+        </div>`;
+      conf.style.display = '';
+      document.getElementById('segment-confirm-btn').onclick = () => _segmentRun(seg);
+    } catch (e) { _segmentMsg(e.message, true); }
+  }
+  async function _segmentRun(seg) {
+    document.getElementById('segment-confirm').style.display = 'none';
+    try {
+      const r = await fetch('/api/ai/segments/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seg) });
+      const j = await r.json();
+      if (r.status === 409) { _segmentMsg('AI is busy with another job', true); return; }
+      if (j.ok === false) {
+        _segmentMsg(`Not enough AI budget: ~$${Number(j.estimated_cost_usd).toFixed(2)} needed, $${Number(j.remaining_usd).toFixed(2)} left.`, true);
+        return;
+      }
+      if (!r.ok) { _segmentMsg(j.detail || 'Run failed', true); return; }
+      _segmentLast = seg;
+      document.getElementById('segment-report').style.display = 'none';
+      document.getElementById('segment-progress').style.display = '';
+      _segmentPollStart(j.total);
+    } catch (e) { _segmentMsg(e.message, true); }
+  }
+  function _segmentPollStart(total) {
+    clearInterval(_segmentPoll);
+    const tick = async () => {
+      try {
+        const j = await (await fetch('/api/ai/jobs/current')).json();
+        // Another kind of job (e.g. an assessment) owns the slot or left the last outcome.
+        if (j.kind && j.kind !== 'segment_analysis') {
+          clearInterval(_segmentPoll);
+          document.getElementById('segment-progress').style.display = 'none';
+          _segmentMsg(j.status === 'running' ? 'AI is busy with another job' : '', j.status === 'running');
+          return;
+        }
+        if (j.status === 'running') {
+          const t = j.total || total || 1;
+          document.getElementById('segment-progress-bar').style.width = Math.min(100, 100 * j.done / t) + '%';
+          document.getElementById('segment-progress-text').textContent = `${j.done} of ${t} analysed…`;
+          return;
+        }
+        clearInterval(_segmentPoll);
+        document.getElementById('segment-progress').style.display = 'none';
+        _segmentFinish(j);
+      } catch (e) { clearInterval(_segmentPoll); _segmentMsg(e.message, true); }
+    };
+    _segmentPoll = setInterval(tick, 2000);
+    tick();
+  }
+  function _segmentFinish(j) {
+    if (j.status === 'not_configured') {
+      _segmentMsg('AI not configured. Choose a provider in Settings, then try again.', true); return;
+    }
+    if (j.status === 'error' && !j.result) { _segmentMsg('The analysis failed. See the server log.', true); return; }
+    if (j.status === 'idle') { _segmentMsg('No analysis result yet.'); return; }
+    if (j.status === 'stopped_budget') _segmentMsg(`Stopped: budget used up after ${j.done} of ${j.total}.`, true);
+    else _segmentMsg('');
+    if (j.result) _renderSegmentReport(j.result);
+  }
+  function _ratingPill(r) {
+    const cls = { Buy: 'pill-green', Overweight: 'pill-green', Hold: 'pill-blue', Underweight: 'pill-amber', Sell: 'pill-red' }[r] || 'pill-blue';
+    return `<span class="pill ${cls}">${_esc(r || 'n/a')}</span>`;
+  }
+  function _renderSegmentReport(rep) {
+    const names = { quality_compounder: 'Quality', garp: 'Growth at a fair price', deep_value: 'Deep value', etf_lookthrough: 'ETF look-through' };
+    const rows = (rep.rows || []).map(r => {
+      const z = r.sizing;
+      const size = !z ? '' : z.action === 'none' ? 'No trade suggested'
+        : `${_cap(z.action)}${z.amount != null ? ` about ${_whole(z.amount)} ${_esc(z.currency)}` : ''}${z.resulting_weight_pct != null ? `, taking it to ${_pct1(z.resulting_weight_pct)}` : ''}`;
+      const views = (r.views || []).map(v => `${_esc(names[v.analyst] || _cap(v.analyst).replace(/_/g, ' '))} ${v.abstained || v.conviction == null ? '–' : _signed(Number(v.conviction))}`).join(', ');
+      const small = [views && `Analysts, from −1 to +1: ${views}`,
+        r.horizon_days != null && `Horizon: ${Math.max(1, Math.round(r.horizon_days / 21))} months`,
+        z && z.limiting_cap && `Held back by your limit: ${_esc(_capLabel(z.limiting_cap).toLowerCase())}`,
+        (r.data_gaps || []).length && `Missing data: ${_esc(r.data_gaps.join(', ').replace(/_/g, ' '))}`].filter(Boolean);
+      return `<div class="seg-row"><div class="row gap-8"><span class="arow-sym">${_esc(r.symbol)}</span>${_ratingPill(r.rating)}${r.held ? '<span class="pill pill-default">You own it</span>' : ''}</div>
+        <div class="seg-size">${size}</div>
+        <div class="text-sm text-muted">${_esc(r.name)}</div>
+        ${r.key_risk ? `<p class="text-sm">Main risk: ${_esc(r.key_risk)}</p>` : ''}
+        <p class="text-xs text-subtle">${small.join('. ')}</p></div>`;
+    }).join('');
+    const list = a => (a && a.length) ? a.map(_esc).join(', ') : 'none';
+    const el = document.getElementById('segment-report');
+    el.innerHTML = `<div class="card-head">
+        <h3>AI segment report: ${_esc(_segmentLabel(rep.segment || {}))}</h3>
+        <button class="btn btn-ghost btn-sm" onclick="pinSegment()">${_ic('pin')}Pin this segment</button></div>
+      <p class="text-sm"><b>Consider buying:</b> ${list(rep.consider_buying)}. <b>Consider trimming:</b> ${list(rep.consider_trimming)}.</p>
+      ${rows || '<p class="text-sm text-muted">No rated assets.</p>'}
+      <p class="text-xs text-subtle" style="margin-top:12px;">${_day(rep.generated_at)}, cost ${_usd(rep.cost_usd)}. ${_SEGMENT_NOTES}</p>`;
+    el.style.display = '';
+  }
+  async function _getPinned() {
+    const cfg = await (await fetch('/api/config/')).json();
+    try { const p = JSON.parse(cfg.ai_pinned_segments || '[]'); return Array.isArray(p) ? p : []; } catch (e) { return []; }
+  }
+  async function _setPinned(list) {
+    const r = await fetch('/api/config/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ai_pinned_segments: JSON.stringify(list) }) });
+    return r.ok;
+  }
+  async function pinSegment() {
+    const seg = _segmentLast || _segmentFromFilters();
+    try {
+      const list = await _getPinned();
+      const key = s => JSON.stringify([s.asset_type || null, s.sector || null, s.region || null, s.index || null]);
+      if (list.some(s => key(s) === key(seg))) { showBuildToast('Segment already pinned'); return; }
+      list.push(seg);
+      if (await _setPinned(list)) { showBuildToast('Segment pinned'); _loadPinnedSegments(); }
+      else showBuildToast('Could not pin segment', 'error');
+    } catch (e) { showBuildToast('Could not pin segment', 'error'); }
+  }
+  async function unpinSegment(i) {
+    try {
+      const list = await _getPinned();
+      list.splice(i, 1);
+      if (await _setPinned(list)) _loadPinnedSegments();
+      else showBuildToast('Could not remove segment', 'error');
+    } catch (e) { showBuildToast('Could not remove segment', 'error'); }
+  }
+  async function _loadPinnedSegments() {
+    const ul = document.getElementById('cfg-ai-pinned-list');
+    if (!ul) return;
+    try {
+      const list = await _getPinned();
+      ul.innerHTML = list.length
+        ? list.map((s, i) => `<li class="mini-row"><span>${_esc(_segmentLabel(s))}</span><button class="icon-btn" onclick="unpinSegment(${i})" aria-label="Remove pinned segment">${_ic('x')}</button></li>`).join('')
+        : '<li class="text-muted">None yet. Pin one from a segment report in Markets.</li>';
+    } catch (e) { ul.innerHTML = '<li class="text-muted">Unavailable</li>'; }
+  }
+  // Age of each AI view badge, in whole days.
+  function _fillAiViewAges() {
+    document.querySelectorAll('.ai-view-badge').forEach(b => {
+      const d = new Date(b.dataset.asof);
+      const age = isNaN(d) ? null : Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+      const el = b.querySelector('.ai-view-age');
+      if (el && age !== null) el.textContent = age === 0 ? '(today)' : `(${age}d)`;
+    });
+  }
+  window.addEventListener('load', () => { _markTheme(); _fillAiViewAges(); _loadPinnedSegments(); });
+
+  // ── Init ─────────────────────────────────
+  window.addEventListener('load', () => {
+    {% if status_message %}
+    showPage('dashboard');
+    {% else %}
+    const h = location.hash.replace('#', '');
+    showPage(_VALID_PAGES.includes(h) ? h : 'dashboard');
+    {% endif %}
+  });
+
+  // Back/forward and hash links. showPage leaves the hash alone when it already
+  // matches, so this cannot loop.
+  window.addEventListener('hashchange', () => {
+    const h = location.hash.replace('#', '');
+    if (_VALID_PAGES.includes(h)) showPage(h);
+  });
+
+  // ── News page ─────────────────────────────────────────
+  let _newsInitialized = false;
+  function initNewsPage() {
+    if (!_newsInitialized) { _newsInitialized = true; loadNews(); }
+  }
+  async function loadNews() {
+    _newsInitialized = true;
+    document.getElementById('news-content').innerHTML = newsSkeletonHTML();
+    try {
+      const resp = await fetch('/api/news/');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      renderNewsPage(await resp.json());
+    } catch {
+      document.getElementById('news-content').innerHTML =
+        '<div class="news-loading">Could not load news. ' +
+        '<button class="btn btn-ghost btn-sm" onclick="loadNews()">Retry</button></div>';
+    }
+  }
+  function renderNewsPage(data) {
+    const ts = data.generated_at ? new Date(data.generated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    document.getElementById('news-generated-at').textContent = ts ? 'Updated ' + ts + '.' : '';
+    document.getElementById('news-tabs-bar').innerHTML = '<div class="form-tabs">' +
+      data.categories.map((c, i) =>
+        `<button class="form-tab${i === 0 ? ' active' : ''}" id="ntab-${c.id}"
+           onclick="showNewsTab('${c.id}')">${c.label}
+           <span class="text-muted text-xs">(${c.items.length})</span></button>`
+      ).join('') + '</div>';
+    document.getElementById('news-content').innerHTML = data.categories.map((c, i) =>
+      `<div id="npane-${c.id}" class="news-pane${i === 0 ? '' : ' hidden'}">` +
+      (c.items.length === 0
+        ? '<div class="empty-state"><div class="empty-state-icon">' + _ic('newspaper') + '</div><div class="empty-state-title">No recent news</div><div class="empty-state-sub">Nothing found for this category right now.</div></div>'
+        : `<div class="news-grid">${c.items.map(renderNewsCard).join('')}</div>`
+      ) + '</div>'
+    ).join('');
+  }
+  function showNewsTab(id) {
+    document.querySelectorAll('.news-pane').forEach(p => p.classList.add('hidden'));
+    document.querySelectorAll('#news-tabs-bar .form-tab').forEach(b => b.classList.remove('active'));
+    const pane = document.getElementById('npane-' + id);
+    const tab  = document.getElementById('ntab-' + id);
+    if (pane) pane.classList.remove('hidden');
+    if (tab)  tab.classList.add('active');
+  }
+  function renderNewsCard(item) {
+    const sc = item.sentiment === 'positive' ? 'pill-green'
+             : item.sentiment === 'negative' ? 'pill-red' : 'pill-default';
+    const sl = item.sentiment === 'positive' ? 'Positive'
+             : item.sentiment === 'negative' ? 'Negative' : 'Neutral';
+    const syms = (item.symbols || []).slice(0, 3)
+      .map(s => `<span class="pill pill-default">${_esc(s)}</span>`)
+      .join(' ');
+    const sum = item.summary
+      ? `<p class="news-card-summary">${_esc(item.summary)}</p>` : '';
+    return `<div class="news-card">
+      <div class="news-card-meta">
+        ${syms}<span class="pill ${sc}">${sl}</span>
+        <span class="news-card-time text-xs text-muted">${_newsTimeAgo(item.published_at)}</span>
+      </div>
+      <h3 class="news-card-title">
+        <a href="${_esc(item.url)}" target="_blank" rel="noopener">${_esc(item.title)}</a>
+      </h3>
+      ${sum}
+      <div class="news-card-footer">
+        <a href="${_esc(item.url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Read</a>
+        <span class="text-xs text-subtle">${_esc(_cap(item.source).replace(/_/g, ' '))}</span>
+      </div>
+    </div>`;
+  }
+  function _newsTimeAgo(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (isNaN(d)) return dateStr;
+    const s = (Date.now() - d.getTime()) / 1000;
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    return Math.floor(s / 86400) + 'd ago';
+  }
+
+  // ── Portfolio assessment, caps, currency exposure ───────────────
+  let _assessPoll = null;
+  // One status line for the AI tools. "Not configured" is a set-up step, not an error.
+  function _aiStatus(el, text, isErr) {
+    if (/^AI is not configured/.test(text || '')) {
+      el.innerHTML = 'The AI is off. <a href="#config">Turn it on in Settings</a>.';
+      el.style.color = '';
+      return;
+    }
+    el.textContent = text || '';
+    el.style.color = isErr ? 'var(--red)' : '';
+  }
+  function _assessMsg(text, isErr) {
+    _aiStatus(document.getElementById('assessment-status'), text, isErr);
+  }
+  // "2026-12-17T…" as "17 Dec 2026" in the reader's own language order.
+  function _cap(s) { s = String(s || ''); return s.toLowerCase() === 'etf' ? 'ETF' : s.charAt(0).toUpperCase() + s.slice(1); }
+  function _day(iso) {
+    const d = new Date(String(iso || '').slice(0, 10) + 'T00:00:00');
+    return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function _whole(n) { return Math.round(Number(n)).toLocaleString(); }
+  function _usd(x) { return '$' + Number(x || 0).toFixed(2); }
+  function _pct1(x) { return Number(x).toFixed(1) + '%'; }
+
+  // /api/portfolio/allocation has no currency split, so group holdings by trading currency here.
+  function renderCurrencyExposure(summary) {
+    const el = document.getElementById('portfolio-currency');
+    const base = summary.base_currency || '';
+    const by = {};
+    let total = 0;
+    (summary.holdings || []).forEach(h => {
+      if (h.current_value == null) return;
+      const c = h.price_currency || base || '?';
+      by[c] = (by[c] || 0) + h.current_value;
+      total += h.current_value;
+    });
+    const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
+    if (!rows.length || total <= 0) { el.innerHTML = ''; return; }
+    const foreign = rows.filter(r => r[0] !== base).reduce((a, r) => a + r[1], 0);
+    el.innerHTML = _allocCard('By currency', rows.map(([c, v]) => [c, 100 * v / total]),
+      `<div class="text-xs text-muted" style="margin-top:14px;">${foreign > 0
+        ? _pct1(100 * foreign / total) + ` is not in ${_esc(base)}, so exchange rates move its value.`
+        : 'Everything is in your base currency.'}</div>`);
+  }
+
+  // ── What the ETFs hold ───────────────
+  async function loadLookThrough() {
+    const el = document.getElementById('portfolio-look-through');
+    try {
+      const r = await fetch('/api/portfolio/look-through');
+      if (!r.ok) throw new Error(r.status);
+      el.innerHTML = _renderLookThrough(await r.json());
+    } catch (e) { el.innerHTML = ''; }
+  }
+  async function refreshLookThrough(btn) {
+    btn.disabled = true;
+    btn.textContent = 'Downloading…';
+    try {
+      const r = await fetch('/api/portfolio/look-through/refresh', { method: 'POST' });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || 'Update failed');
+      showBuildToast(j.failed ? `${j.failed} ETF list${j.failed === 1 ? '' : 's'} could not be downloaded. The card says why.`
+        : 'ETF lists are up to date', j.failed ? 'error' : 'success');
+    } catch (e) { showBuildToast(e.message, 'error'); }
+    loadLookThrough();
+  }
+  function _renderLookThrough(d) {
+    if (!d.funds.length) return '';
+    const row = (left, right, sub) => `<div class="mini-row"><div><div class="text-sm">${left}</div>${sub
+      ? `<div class="text-xs text-muted">${sub}</div>` : ''}</div><strong>${right}</strong></div>`;
+    const companies = d.companies.slice(0, 10).map(c => {
+      const parts = c.via.slice(0, 3).map(v => `${_esc(v.symbol)} ${v.portfolio_pct.toFixed(2)}%`);
+      if (c.via.length > 3) parts.push(`${c.via.length - 3} more`);
+      if (c.direct_pct) parts.unshift(`own shares ${c.direct_pct.toFixed(2)}%`);
+      return row(_esc(c.name), `${c.portfolio_pct.toFixed(2)}%`, parts.join(', '));
+    }).join('');
+    const overlaps = d.overlaps.slice(0, 5).map(o =>
+      row(`${_esc(o.a)} and ${_esc(o.b)}`, `${Math.round(o.overlap_pct)}% the same`)).join('');
+    const funds = d.funds.map(f => {
+      const what = f.source === 'issuer' ? `${f.companies} companies, ${f.as_of ? `as of ${_day(f.as_of)}` : 'date unknown'}`
+        : f.source ? `Only the ${f.companies} largest holdings are known` : 'Holdings unknown';
+      return row(_esc(f.symbol), f.source ? `${Math.round(f.listed_pct)}% known` : '–',
+        what + (f.note ? `. ${_esc(f.note)}.` : ''));
+    }).join('');
+    const part = (t, body) => body ? `<div><div class="section-title">${t}</div>${body}</div>` : '';
+    return `<div class="card" style="margin-bottom:20px;">
+      <div class="card-head"><h2>Companies you own through ETFs</h2>
+        ${d.can_refresh ? `<button class="btn btn-ghost btn-sm" onclick="refreshLookThrough(this)">${_ic('refresh-cw')}Update ETF lists</button>` : ''}</div>
+      <div class="lt-grid">${part('Largest companies, as a share of your portfolio', companies)}
+        <div class="stack">${part('ETFs that hold the same shares', overlaps)}${part('Your ETFs', funds)}</div></div>
+      <p class="text-xs text-subtle" style="margin-top:16px;">Companies are known for ${Math.round(d.seen_pct)}% of your portfolio.
+        The rest is bonds, cash, other assets, or ETFs without a full list, so true weights can be higher.</p></div>`;
+  }
+
+  async function assessmentEstimate() {
+    const conf = document.getElementById('assessment-confirm');
+    conf.style.display = 'none';
+    _assessMsg('Estimating…');
+    try {
+      const r = await fetch('/api/ai/assessment/estimate', { method: 'POST' });
+      const j = await r.json();
+      if (!r.ok) { _assessMsg(j.detail || 'Estimate failed', true); return; }
+      if (!j.ok) { _assessMsg(j.detail || 'The review is not available.', true); return; }
+      _assessMsg('');
+      conf.innerHTML = `<div class="text-sm">Review the portfolio for about ${_usd(j.estimated_cost_usd)}. ${_usd(j.remaining_usd)} left this month.</div>
+        <div class="row gap-6" style="margin-top:8px;">
+          <button class="btn btn-primary btn-sm" onclick="assessmentRun()">Run</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('assessment-confirm').style.display='none'">Cancel</button></div>`;
+      conf.style.display = '';
+    } catch (e) { _assessMsg(e.message, true); }
+  }
+  async function assessmentRun() {
+    document.getElementById('assessment-confirm').style.display = 'none';
+    try {
+      const r = await fetch('/api/ai/assessment/run', { method: 'POST' });
+      const j = await r.json();
+      if (r.status === 409) { _assessMsg('AI is busy with another job', true); return; }
+      if (!r.ok || !j.ok) {
+        _assessMsg(j.estimated_cost_usd != null
+          ? `Not enough AI budget: ~${_usd(j.estimated_cost_usd)} needed, ${_usd(j.remaining_usd)} left.`
+          : (j.detail || 'Run failed'), true);
+        return;
+      }
+      _assessMsg('');
+      document.getElementById('assessment-progress').style.display = '';
+      document.getElementById('assessment-run-btn').disabled = true;
+      clearInterval(_assessPoll);
+      _assessPoll = setInterval(_assessTick, 2000);
+      _assessTick();
+    } catch (e) { _assessMsg(e.message, true); }
+  }
+  function _assessStop() {
+    clearInterval(_assessPoll);
+    document.getElementById('assessment-progress').style.display = 'none';
+    document.getElementById('assessment-run-btn').disabled = false;
+  }
+  async function _assessTick() {
+    try {
+      const j = await (await fetch('/api/ai/jobs/current')).json();
+      // Another kind of job owns the slot or left the last outcome: not ours to show.
+      if (j.kind !== 'assessment') {
+        _assessStop();
+        _assessMsg(j.status === 'running' ? 'AI is busy with another job' : '', j.status === 'running');
+        return;
+      }
+      if (j.status === 'running') return;
+      _assessStop();
+      if (j.status === 'done') { _assessMsg(''); loadAssessmentLatest(); loadCaps(); return; }
+      if (j.status === 'stopped_budget') { _assessMsg(j.detail || 'Stopped: AI budget used up.', true); return; }
+      if (j.status === 'unparseable') { _assessMsg('The AI reply could not be read. Nothing was changed.', true); loadAssessmentLatest(); return; }
+      _assessMsg(j.detail || 'The review failed. See the server log.', true);
+    } catch (e) { _assessStop(); _assessMsg(e.message, true); }
+  }
+
+  async function loadAssessmentLatest() {
+    const el = document.getElementById('assessment-result');
+    if (!el) return;
+    try {
+      const r = await fetch('/api/ai/assessment/latest');
+      const a = r.ok ? (await r.json()).assessment : null;
+      if (!a) { el.innerHTML = '<div class="text-sm text-muted">No review yet. It scores how your holdings fit your profile and suggests changes.</div>'; return; }
+      _renderAssessment(a, el);
+    } catch (e) { el.innerHTML = `<div class="text-sm text-muted">${_esc(e.message)}</div>`; }
+  }
+  const _SCORE_LABELS = { diversification: 'Diversification', concentration: 'Concentration',
+    currency_balance: 'Currency balance', risk_fit: 'Risk fit', market_exposure: 'Market exposure' };
+  function _renderAssessment(a, el) {
+    const scores = Object.entries(_SCORE_LABELS).filter(([k]) => a.scores && a.scores[k] != null).map(([k, label]) => {
+      const v = Number(a.scores[k]);
+      return `<div class="score-row"><span>${_esc(label)}</span>
+        <div class="alloc-track"><div class="alloc-fill" style="width:${Math.max(0, Math.min(5, v)) * 20}%;"></div></div>
+        <b>${v}/5</b></div>`;
+    }).join('');
+    const amounts = a.rebalancing_amounts || [];
+    const ideas = (a.rebalancing || []).map((idea, i) => {
+      const m = amounts[i] || {}, area = idea.area || {};
+      const amt = m.amount != null ? `${m.direction === 'decrease' ? 'Sell' : 'Buy'} about ${_whole(m.amount)} ${_esc(m.currency || a.base_currency)}`
+        : (idea.direction === 'decrease' ? 'Reduce' : 'Increase');
+      const move = (m.current_pct != null ? _pct1(m.current_pct) + ' → ' : 'to ') + _pct1(idea.target_pct);
+      return `<div class="mini-row"><div><div class="arow-sym cap-first">${_esc(area.label)}</div><div class="text-xs text-muted">${_esc(idea.reason)}</div></div>
+        <div class="arow-num">${move}<span class="text-xs text-muted">${amt}</span></div></div>`;
+    }).join('');
+    el.innerHTML = `<p style="margin:0 0 16px;">${_esc(a.diagnosis)}</p>
+      ${scores}
+      ${ideas ? `<div class="section-title">Rebalancing ideas</div>${ideas}` : ''}
+      <p class="text-xs text-subtle" style="margin-top:16px;">${_day(a.created_at)}, cost ${_usd(a.cost_usd)}, ${_esc(a.model || '')}. AI opinion, not advice. Company figures are dated by period end, not publication date.</p>`;
+  }
+
+  // Caps are fractions in the API, percentages on screen.
+  function _capPct(v) { return v == null ? 'no cap' : (Number(v) * 100).toFixed(1).replace(/\.0$/, '') + '%'; }
+  // A label key's 0 is the "override removed" sentinel (caps.REMOVED_OVERRIDE), not a 0% cap.
+  function _capVal(k, v) { return String(k || '').indexOf(':') > 0 && Number(v) === 0 ? 'removed' : _capPct(v); }
+  function _capName(k) {
+    const names = { single_stock: 'One stock', sector_fund: 'One sector fund', sector: 'One sector', region: 'One region' };
+    return names[k] || String(k || '').replace(/_/g, ' ');
+  }
+  // Label overrides are flat keys like "region:Europe"; the label is catalog text.
+  function _capLabel(k) {
+    const s = String(k || ''), i = s.indexOf(':');
+    if (i < 0) return _capName(s);
+    const dim = s.slice(0, i);
+    return s.slice(i + 1) + ' (' + dim + ')';
+  }
+  function renderCapOverrides(current) {
+    const groups = [['region', 'Region'], ['sector', 'Sector']];
+    const keys = Object.keys(current || {}).filter(k => k.indexOf(':') > 0);
+    if (!keys.length) return '';
+    const html = groups.map(([dim, title]) => {
+      return keys.filter(k => k.slice(0, k.indexOf(':')) === dim).map(k =>
+        `<div class="mini-row"><div><span class="cap-first">${_esc(k.slice(k.indexOf(':') + 1))}</span> <span class="text-xs text-subtle">${title}</span></div>
+          <div class="row gap-10"><b>${_esc(_capPct(current[k]))}</b><button class="btn btn-ghost btn-sm" data-override-key="${_esc(k)}" onclick="removeCapOverride(this.dataset.overrideKey)">Remove</button></div></div>`).join('');
+    }).join('');
+    return `<div class="section-title">Limits for one region or sector</div>${html}`;
+  }
+  async function removeCapOverride(key) {
+    try {
+      const r = await fetch('/api/ai/caps/override/' + encodeURIComponent(key), { method: 'DELETE' });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); _capsMsg(j.detail || 'Could not remove', true); return; }
+      _capsMsg('');
+      loadCaps();
+    } catch (e) { _capsMsg(e.message, true); }
+  }
+  function _capsMsg(text, isErr) {
+    const el = document.getElementById('caps-msg');
+    el.textContent = text || '';
+    el.style.color = isErr ? 'var(--red)' : '';
+  }
+  async function loadCaps() {
+    const body = document.getElementById('caps-body');
+    if (!body) return;
+    try {
+      const r = await fetch('/api/ai/caps');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const c = await r.json();
+      const keys = Object.keys(c.current || {}).filter(k => k.indexOf(':') < 0);
+      const rows = keys.map(k => `<tr><td>${_esc(_capName(k))}</td><td><b>${_esc(_capPct(c.current[k]))}</b></td>
+        <td>${c.outer && c.outer[k] != null
+          ? `<span class="pct-input"><input type="number" step="0.5" min="0.5" max="100" aria-label="Your maximum for ${_esc(_capName(k).toLowerCase())}, percent" data-outer-key="${_esc(k)}" value="${_esc((Number(c.outer[k]) * 100).toFixed(1).replace(/\.0$/, ''))}" /> %</span>`
+          : '<span class="text-muted">none</span>'}</td></tr>`).join('');
+      const pending = (c.pending || []).map(p => `<div class="callout"><div><b>Raise the limit for ${_esc(_capLabel(p.cap_key).toLowerCase())} from ${_esc(_capVal(p.cap_key, p.old_value))} to ${_esc(_capVal(p.cap_key, p.new_value))}?</b>
+          <div class="text-sm text-muted">${_esc(p.reason)}</div></div>
+        <div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="decideCap(${Number(p.change_id)}, 'reject')">Reject</button>
+        <button class="btn btn-primary btn-sm" onclick="decideCap(${Number(p.change_id)}, 'approve')">Approve</button></div></div>`).join('');
+      const by = { ai_assessment: 'by the AI review', user: 'by you' };
+      const hist = (c.history || []).map(h => `<div class="mini-row"><div><div class="text-sm">${_esc(_capLabel(h.cap_key))}: ${_esc(_capVal(h.cap_key, h.old_value))} → ${_esc(_capVal(h.cap_key, h.new_value))}</div>
+        <div class="text-xs text-muted">${_esc(h.reason)}</div></div>
+        <div class="arow-num text-xs text-subtle">${_day(h.created_at)}<span class="text-xs"><span class="cap-first" style="display:inline-block">${_esc(h.status)}</span> ${_esc(by[h.source] || String(h.source || '').replace(/_/g, ' '))}</span></div></div>`).join('');
+      body.innerHTML = `<p class="text-sm text-muted" style="margin-bottom:14px;">The most of your portfolio that one thing may take up. The AI review can lower these alone; raising one needs your approval.</p>
+        ${pending}
+        <table class="caps-table"><thead><tr><th>Limit for</th><th>Now</th><th>Never above</th></tr></thead><tbody>${rows}</tbody></table>
+        <button class="btn btn-ghost btn-sm" style="margin-top:12px;" onclick="saveOuterCaps()">Save maximums</button>
+        ${renderCapOverrides(c.current)}
+        ${hist ? `<details class="disclose"><summary>Recent changes</summary>${hist}</details>` : ''}`;
+    } catch (e) { body.innerHTML = `<div class="text-sm text-muted">The limits did not load: ${_esc(e.message)}</div>`; }
+  }
+  async function decideCap(id, action) {
+    try {
+      const r = await fetch(`/api/ai/caps/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); _capsMsg(j.detail || 'Could not ' + action, true); return; }
+      _capsMsg('');
+      loadCaps();
+    } catch (e) { _capsMsg(e.message, true); }
+  }
+  async function saveOuterCaps() {
+    const body = {};
+    document.querySelectorAll('#caps-body input[data-outer-key]').forEach(i => { body[i.dataset.outerKey] = Number(i.value) / 100; });
+    try {
+      const r = await fetch('/api/ai/caps/outer', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); _capsMsg(j.detail || 'Could not save', true); return; }
+      _capsMsg('Maximums saved.');
+      loadCaps();
+    } catch (e) { _capsMsg(e.message, true); }
+  }
+
+  // ── Deep dive (one asset, on demand) ──────────────
+  let _ddAsset = null;     // {symbol, name} shown in the modal; null when it is closed
+  let _ddRunning = null;   // symbol of the run being polled
+  let _ddPoll = null;
+  let _ddGen = 0;          // drops estimate/report replies that a newer request overtook
+  const _DD_STEPS = ['Collecting data and building the case for it…', 'Building the case against it…', 'Weighing both sides…'];
+
+  function _deepDiveBtn(symbol, name, style) {
+    return `<button class="btn btn-ghost btn-sm" style="${style || ''}" data-dd-symbol="${_esc(symbol)}" data-dd-name="${_esc(name)}"
+        onclick="event.stopPropagation(); openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">${_ic('microscope')}Deep dive</button>`;
+  }
+  function _ddShows(symbol) { return _ddAsset !== null && _ddAsset.symbol === symbol; }
+  function _ddMsg(text, isErr) {
+    _aiStatus(document.getElementById('dd-status'), text, isErr);
+  }
+  function _ddSetRun(html) { document.getElementById('dd-run').innerHTML = html; }
+
+  async function openDeepDive(symbol, name) {
+    symbol = symbol.trim().toUpperCase();
+    _ddAsset = { symbol, name: name || symbol };
+    document.getElementById('dd-symbol').textContent = symbol;
+    document.getElementById('dd-name').textContent = _ddAsset.name;
+    document.getElementById('dd-report').innerHTML = '';
+    _ddMsg('');
+    _ddSetRun('');
+    document.getElementById('dd-backdrop').classList.add('open');
+    loadDeepDiveLatest(symbol);
+    // A run started before a page reload is still going on the server: pick it up again.
+    try {
+      const j = await (await fetch('/api/ai/jobs/current')).json();
+      if (j.status === 'running' && j.kind === 'deep_dive' && j.subject === symbol) {
+        _ddStartPolling(symbol);
+        return;
+      }
+    } catch (e) { /* the estimate below reports a server that is down */ }
+    if (_ddShows(symbol)) deepDiveEstimate(false);
+  }
+  function closeDeepDive() {
+    document.getElementById('dd-backdrop').classList.remove('open');
+    _ddAsset = null;
+  }
+
+  async function loadDeepDiveLatest(symbol) {
+    try {
+      const r = await fetch(`/api/ai/deep-dive/${encodeURIComponent(symbol)}/latest`);
+      const d = r.ok ? (await r.json()).deep_dive : null;
+      if (d && _ddShows(symbol)) _renderDeepDive(d);
+    } catch (e) { if (_ddShows(symbol)) _ddMsg(e.message, true); }
+  }
+
+  async function deepDiveEstimate(thorough) {
+    const { symbol } = _ddAsset;
+    const gen = ++_ddGen;
+    _ddMsg('Estimating…');
+    try {
+      const r = await fetch('/api/ai/deep-dive/estimate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol, thorough }) });
+      const j = await r.json();
+      if (gen !== _ddGen || !_ddShows(symbol)) return;
+      if (!r.ok) { _ddMsg('No deep dive is possible for this symbol.', true); return; }
+      if (!j.ok) { _ddMsg(j.detail || 'Deep dive is not available.', true); return; }
+      _ddMsg('');
+      const short = Number(j.estimated_cost_usd) > Number(j.remaining_usd);
+      _ddSetRun(`<div class="card-sm">
+        <div class="text-sm">One AI argues for this asset, one against it, and a third decides.</div>
+        <div class="text-sm" style="margin-top:6px;">Costs at most ${_usd(j.estimated_cost_usd)}. ${_usd(j.remaining_usd)} left this month.</div>
+        ${j.warning ? `<div class="text-sm" style="margin-top:6px;color:var(--amber);">${_esc(j.warning)}</div>` : ''}
+        <label class="text-sm" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:32px;">
+          <input type="checkbox" id="dd-thorough" style="width:auto;" ${thorough ? 'checked' : ''} onchange="deepDiveEstimate(this.checked)" />
+          Thorough: a stronger model makes the decision</label>
+        <button class="btn btn-primary btn-sm" style="margin-top:8px;" ${short ? 'disabled' : ''} onclick="deepDiveRun()">Run deep dive</button>
+        ${short ? '<span class="text-xs" style="color:var(--red);margin-left:8px;">Not enough AI budget left.</span>' : ''}
+      </div>`);
+    } catch (e) { if (gen === _ddGen && _ddShows(symbol)) _ddMsg(e.message, true); }
+  }
+
+  async function deepDiveRun() {
+    const { symbol } = _ddAsset;
+    const thorough = document.getElementById('dd-thorough').checked;
+    ++_ddGen;
+    _ddSetRun('');
+    _ddMsg('Starting…');
+    try {
+      const r = await fetch('/api/ai/deep-dive/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol, thorough }) });
+      const j = await r.json();
+      if (r.ok && j.ok) { _ddStartPolling(symbol); return; }
+      if (!_ddShows(symbol)) return;
+      await deepDiveEstimate(thorough);
+      if (_ddShows(symbol)) _ddMsg(r.status === 409 ? 'AI is busy with another job. Try again when it has finished.' : (j.detail || 'Run failed'), true);
+    } catch (e) { if (_ddShows(symbol)) _ddMsg(e.message, true); }
+  }
+
+  // The run goes on when the modal is closed: a toast then says that it is ready.
+  function _ddStartPolling(symbol) {
+    _ddRunning = symbol;
+    clearInterval(_ddPoll);
+    _ddPoll = setInterval(_ddTick, 2000);
+    _ddTick();
+  }
+  async function _ddTick() {
+    const symbol = _ddRunning;
+    let j;
+    try { j = await (await fetch('/api/ai/jobs/current')).json(); } catch (e) { return; }  // next tick retries
+    if (_ddRunning !== symbol) return;
+    const ours = j.kind === 'deep_dive' && j.subject === symbol;
+    if (ours && j.status === 'running') {
+      if (_ddShows(symbol)) _ddMsg(`Step ${Math.min(j.done + 1, 3)} of 3: ${_DD_STEPS[Math.min(j.done, 2)]}`);
+      return;
+    }
+    clearInterval(_ddPoll);
+    _ddRunning = null;
+    loadDeepDiveSuggestions();
+    const ready = !ours || j.result !== null;  // another job may already have replaced our outcome
+    if (_ddShows(symbol)) {
+      if (ready) loadDeepDiveLatest(symbol);
+      await deepDiveEstimate(false);
+      if (!ready && _ddShows(symbol)) _ddMsg(j.detail || 'The deep dive failed. See the server log.', true);
+    } else {
+      showBuildToast(ready ? `Deep dive on ${symbol} is ready` : `Deep dive on ${symbol} did not finish: ${j.detail || 'see the server log'}`, ready ? 'success' : 'error');
+    }
+  }
+
+  function _renderDeepDive(d) {
+    const list = (title, items) => (items || []).length
+      ? `<div class="dd-list"><h3>${title}</h3><ul>${items.map(i => `<li>${_esc(i)}</li>`).join('')}</ul></div>` : '';
+    const full = (title, text) => text
+      ? `<details class="disclose" style="margin-top:4px;"><summary>${title}</summary><div class="text-sm" style="white-space:pre-wrap;overflow-wrap:anywhere;">${_esc(text)}</div></details>` : '';
+    const months = Math.max(1, Math.round((d.horizon_days || 0) / 21));
+    const head = d.status === 'done'
+      ? `<div class="row gap-6" style="flex-wrap:wrap;align-items:center;">${_ratingPill(d.rating)}
+          <span class="text-sm">${Math.round(d.confidence)}% confident, over about ${months} month${months === 1 ? '' : 's'}, against its regional benchmark</span></div>
+        <p class="text-sm" style="margin:8px 0;">${_esc(d.thesis)}</p>`
+      : `<div class="text-sm" style="color:var(--amber);">${_esc(d.detail || 'This run did not finish.')} No rating was recorded.</div>`;
+    const news = (d.headlines || []).map(h => h.title + (h.published ? ` (${h.published})` : ''));
+    document.getElementById('dd-report').innerHTML = `<div style="margin-top:14px;">
+      <div class="text-xs text-muted" style="margin-bottom:6px;">Report of ${_day(d.created_at)}${d.thorough ? ', thorough' : ''}</div>
+      ${head}
+      <div class="dd-grid">${list('For', d.bull_points)}${list('Against', d.bear_points)}
+      ${list('Key risks', d.key_risks)}${list('What would change this view', d.would_change_my_mind)}</div>
+      ${full('Full case for', d.bull_case)}${full('Full case against', d.bear_case)}
+      ${news.length ? full('Headlines used', news.join('\n')) : ''}
+      <div class="text-xs text-muted" style="margin-top:10px;overflow-wrap:anywhere;">Missing or weak data: ${_esc((d.data_gaps || []).map(g => g.replace(/^missing:/, 'no ').replace(/_/g, ' ')).join(', ') || 'none found')}</div>
+      <div class="text-xs text-muted">Cost ${_usd(d.cost_usd)}, ${_esc((d.models || []).join(', '))}</div>
+      <div class="text-xs text-muted">${_SEGMENT_NOTES}</div></div>`;
+  }
+
+  async function loadDeepDiveSuggestions() {
+    const el = document.getElementById('deep-dive-suggestions');
+    try {
+      const r = await fetch('/api/ai/deep-dive/suggestions');
+      const rows = r.ok ? (await r.json()).suggestions : [];
+      el.innerHTML = rows.map(s => `<div class="callout"><div><b>The AI view on ${_esc(s.symbol)} turned negative</b> ${_ratingPill(s.rating)}
+          <div class="text-sm text-muted">Since ${_day(s.since)}. A deep dive argues both sides before you decide.</div></div>${_deepDiveBtn(s.symbol, s.name)}</div>`).join('');
+      el.style.display = rows.length ? '' : 'none';
+    } catch (e) { el.style.display = 'none'; }
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && _ddAsset) closeDeepDive(); });
+
+  function _esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // ── Time-aware greeting ───────────────────
+  (function() {
+    const h = new Date().getHours();
+    const greeting = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const el = document.getElementById('greeting-time');
+    if (el) el.textContent = greeting;
+  })();
+
+  // ── Relative timestamps ───────────────────
+  function relativeTime(dateStr) {
+    if (!dateStr) return dateStr;
+    const d = new Date(dateStr);
+    if (isNaN(d)) return dateStr;
+    const s = (Date.now() - d.getTime()) / 1000;
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    if (s < 86400 * 7) return Math.floor(s / 86400) + 'd ago';
+    return d.toLocaleDateString();
+  }
+  document.querySelectorAll('[data-day]').forEach(el => { el.textContent = _day(el.dataset.day) || el.textContent; });
+  document.querySelectorAll('[data-timestamp]').forEach(el => {
+    const rt = relativeTime(el.dataset.timestamp);
+    if (rt) el.textContent = rt;
+  });
+
+  // ── Form submit loading state ─────────────
+  document.querySelectorAll('form').forEach(form => {
+    form.addEventListener('submit', () => {
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) {
+        btn.disabled = true;
+        const original = btn.innerHTML;
+        btn.textContent = btn.dataset.busy || 'Working…';
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.innerHTML = original;
+        }, 8000);
+      }
+    });
+  });
+
+  // ── News skeleton loader ──────────────────
+  function newsSkeletonHTML() {
+    const card = `<div class="skeleton-card" style="height:110px;border-radius:var(--radius);"></div>`;
+    return `<div class="news-grid">${card.repeat(6)}</div>`;
+  }
+
+  // ── Trend chart modal ─────────────────────
+  const TREND_HORIZONS = ['1d', '5d', '1m', '3m', '6m', '1a', '3a', '5a', 'ytd', 'max'];
+  // The API's 1a/3a/5a read as 1Y/3Y/5Y on screen.
+  function _horizonLabel(h) { return h === 'max' ? 'Max' : h.toUpperCase().replace(/A$/, 'Y'); }
+  let _trendChart = null;
+  let _trendCurrent = null;  // {symbol, name, isin, assetType, horizon}
+
+  function buildExternalLinks(symbol, isin, assetType, name) {
+    const enc = encodeURIComponent;
+    // Yahoo uses exchange suffixes for non-US listings (.MI, .L, .DE, .PA, …) but NOT .US
+    // (US tickers on Yahoo have no suffix at all).
+    const yahooTicker = symbol.replace(/\.US$/i, '');
+    // Generic search sites work best with the bare ticker — no exchange suffix.
+    const _EXCHANGE_SUFFIX = /\.(US|L|DE|MI|PA|AS|SW|MC|F|ST|OL|CO|SG|MU|WA|SI|SZ|TO|HK|AX|T|BR|VI|HE|LS|AT)$/i;
+    const bareTicker = symbol.replace(_EXCHANGE_SUFFIX, '');
+    const links = [
+      { label: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${enc(yahooTicker)}` },
+      { label: 'Morningstar', url: `https://www.morningstar.com/search?query=${enc(isin || bareTicker)}` },
+      { label: 'Investing.com', url: `https://www.investing.com/search/?q=${enc(bareTicker)}` },
+    ];
+    if ((assetType || '').toLowerCase() === 'etf' && isin) {
+      links.push({ label: 'JustETF', url: `https://www.justetf.com/en/etf-profile.html?isin=${enc(isin)}` });
+    }
+    return links;
+  }
+
+  function openTrendModal(cardEl) {
+    if (!cardEl) return;
+    const symbol = cardEl.dataset.symbol;
+    if (!symbol) return;
+    _trendCurrent = {
+      symbol,
+      name: cardEl.dataset.name || symbol,
+      isin: cardEl.dataset.isin || '',
+      assetType: cardEl.dataset.assetType || '',
+      horizon: '6m',
+    };
+    const backdrop = document.getElementById('trend-modal-backdrop');
+    document.getElementById('trend-modal-symbol').textContent = symbol;
+    document.getElementById('trend-modal-name').textContent = _trendCurrent.name;
+    const linksRow = document.getElementById('trend-modal-links');
+    linksRow.innerHTML = '';
+    for (const link of buildExternalLinks(symbol, _trendCurrent.isin, _trendCurrent.assetType, _trendCurrent.name)) {
+      const a = document.createElement('a');
+      a.className = 'trend-link';
+      a.href = link.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = link.label;
+      linksRow.appendChild(a);
+    }
+    backdrop.classList.add('open');
+    _renderTrendHorizonButtons();
+    _loadTrendChart();
+  }
+
+  function closeTrendModal() {
+    document.getElementById('trend-modal-backdrop').classList.remove('open');
+    if (_trendChart) { _trendChart.destroy(); _trendChart = null; }
+    _trendCurrent = null;
+  }
+
+  function _renderTrendHorizonButtons() {
+    const row = document.getElementById('trend-modal-horizons');
+    row.innerHTML = '';
+    for (const h of TREND_HORIZONS) {
+      const btn = document.createElement('button');
+      btn.className = 'trend-horizon-btn' + (h === _trendCurrent.horizon ? ' active' : '');
+      btn.textContent = _horizonLabel(h);
+      btn.onclick = () => {
+        if (_trendCurrent.horizon === h) return;
+        _trendCurrent.horizon = h;
+        _renderTrendHorizonButtons();
+        _loadTrendChart();
+      };
+      row.appendChild(btn);
+    }
+  }
+
+  async function _loadTrendChart() {
+    const wrap = document.getElementById('trend-chart-wrap');
+    const priceEl = document.getElementById('trend-modal-price');
+    const changeEl = document.getElementById('trend-modal-change');
+    const loading = document.getElementById('trend-chart-loading');
+    const errorEl = document.getElementById('trend-chart-error');
+    loading.style.display = 'flex';
+    errorEl.style.display = 'none';
+    priceEl.textContent = '';
+    changeEl.textContent = '';
+    if (_trendChart) { _trendChart.destroy(); _trendChart = null; }
+
+    const { symbol, horizon } = _trendCurrent;
+    try {
+      const resp = await fetch(`/api/prices/${encodeURIComponent(symbol)}?horizon=${horizon}`);
+      if (!resp.ok) {
+        loading.style.display = 'none';
+        errorEl.style.display = 'flex';
+        errorEl.textContent = resp.status === 404 ? 'No price history available.' : 'Unable to load price data.';
+        return;
+      }
+      const data = await resp.json();
+      if (_trendCurrent.symbol !== symbol || _trendCurrent.horizon !== horizon) return;  // stale
+      loading.style.display = 'none';
+
+      priceEl.textContent = `${_fmt(data.last_price)} ${data.currency}`;
+      const cp = data.change_percent;
+      changeEl.textContent = `${_signed(cp)}% (${_horizonLabel(horizon)})`;
+      changeEl.className = 'trend-modal-change ' + (cp >= 0 ? 'up' : 'down');
+
+      // For intraday horizons, convert UTC ISO timestamps to browser-local time labels.
+      // Daily data is already a plain date string (no conversion needed).
+      const isIntraday = horizon === '1d' || horizon === '5d';
+      function _fmtLabel(raw) {
+        if (!isIntraday) return _day(raw);
+        const d = new Date(raw);  // "...Z" suffix → JS parses as UTC, displays as local
+        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (horizon === '1d') return time;
+        return d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' }) + ' ' + time;
+      }
+
+      const color = cp >= 0 ? getComputedStyle(document.documentElement).getPropertyValue('--green').trim()
+                            : getComputedStyle(document.documentElement).getPropertyValue('--red').trim();
+
+      // Precompute period stats for tooltip (O(n) once, not per-hover).
+      const allPrices = data.points.map(p => p.price);
+      const periodHigh = Math.max(...allPrices);
+      const periodLow  = Math.min(...allPrices);
+
+      // Custom plugin: crosshair lines that track the active tooltip point.
+      const crosshairPlugin = {
+        id: 'crosshair',
+        afterDraw(chart) {
+          const active = chart.tooltip?._active;
+          if (!active || !active.length) return;
+          const { ctx: c, scales: { x: xScale, y: yScale } } = chart;
+          const pt = active[0].element;
+          c.save();
+          c.setLineDash([4, 4]);
+          c.lineWidth = 1;
+          c.strokeStyle = _token('--subtle');
+          c.beginPath();
+          c.moveTo(pt.x, yScale.top);
+          c.lineTo(pt.x, yScale.bottom);
+          c.stroke();
+          c.beginPath();
+          c.moveTo(xScale.left, pt.y);
+          c.lineTo(xScale.right, pt.y);
+          c.stroke();
+          c.restore();
+        },
+      };
+
+      const ctx = document.getElementById('trend-chart-canvas').getContext('2d');
+      _trendChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: data.points.map(p => _fmtLabel(p.date)),
+          datasets: [
+            {
+              data: allPrices,
+              borderColor: color,
+              backgroundColor: color + '22',
+              borderWidth: 2,
+              pointRadius: 0,
+              pointHoverRadius: 4,
+              tension: 0.1,
+              fill: true,
+            },
+            // Horizontal dotted reference line at last (current) price.
+            {
+              data: data.points.map(() => data.last_price),
+              borderColor: _token('--subtle'),
+              borderWidth: 1.5,
+              borderDash: [6, 4],
+              pointRadius: 0,
+              pointHoverRadius: 0,
+              fill: false,
+              tension: 0,
+              tooltip: { enabled: false },
+            },
+          ],
+        },
+        plugins: [crosshairPlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: _token('--text'),
+              titleColor: _token('--bg'),
+              bodyColor: _token('--bg'),
+              displayColors: false,
+              padding: 10,
+              callbacks: {
+                title: (items) => items[0]?.label ?? '',
+                label: (item) => {
+                  if (item.datasetIndex !== 0) return null;
+                  const price = item.parsed.y;
+                  const idx = item.dataIndex;
+                  const lines = [`${_fmt(price)} ${data.currency}`];
+
+                  // Change from previous bar (day-over-day or hour-over-hour).
+                  if (idx > 0) {
+                    const prev = data.points[idx - 1].price;
+                    const chg = (price - prev) / prev * 100;
+                    lines.push(`${_signed(chg)}% on the bar before`);
+                  }
+
+                  // Drawdown from period high (most actionable risk metric).
+                  const fromHigh = (price - periodHigh) / periodHigh * 100;
+                  if (fromHigh < -0.05) {
+                    lines.push(`${_signed(fromHigh)}% from the period's high`);
+                  }
+
+                  return lines;
+                },
+                filter: (item) => item.datasetIndex === 0,
+              },
+            },
+          },
+          scales: {
+            x: { ticks: { color: _token('--subtle'), maxRotation: 0, autoSkipPadding: 30 }, grid: { display: false } },
+            y: { position: 'right', border: { display: false }, ticks: { color: _token('--subtle'), maxTicksLimit: 6 }, grid: { color: _token('--border') } },
+          },
+        },
+      });
+    } catch (err) {
+      loading.style.display = 'none';
+      errorEl.style.display = 'flex';
+      errorEl.textContent = 'Network error loading chart.';
+    }
+  }
+
+  // Close on backdrop click / Escape
+  document.addEventListener('DOMContentLoaded', () => {
+    const backdrop = document.getElementById('trend-modal-backdrop');
+    if (backdrop) {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeTrendModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && backdrop && backdrop.classList.contains('open')) closeTrendModal();
+    });
+  });
+</script>

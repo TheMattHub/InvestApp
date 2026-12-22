@@ -1,0 +1,59 @@
+{% from "_macros.html" import ic, asset_row, empty, alert_item, allocation_plan, status_pill, change %}
+<section id="page-notifications" class="page">
+  <div class="page-header">
+    <div><h1>Notifications</h1><p>Where the app reaches you, and what it sent.</p></div>
+  </div>
+
+  <div class="grid-2-eq">
+    <div class="stack">
+      <div class="card">
+        <h2>Channels</h2>
+        {% for item in setup_status.items %}
+          <div class="mini-row"><div><div class="item-title">{{ item.title }}</div><div class="text-sm text-muted">{{ item.detail }}</div></div>{{ status_pill(item.status) }}</div>
+        {% endfor %}
+        <div class="btn-row" style="margin-top:18px;">
+          <form method="post" action="/dashboard/test-notification/email"><button type="submit" class="btn btn-ghost btn-sm">Test email</button></form>
+          <form method="post" action="/dashboard/test-notification/telegram"><button type="submit" class="btn btn-ghost btn-sm">Test Telegram</button></form>
+          <a class="btn btn-ghost btn-sm" href="#config">{{ ic('settings') }}Set up</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Sent</h2>
+        {% for delivery in deliveries %}
+          <div class="mini-row"><div><div class="item-title">{{ delivery.subject }}</div>
+            <div class="text-xs text-muted">{{ delivery.channel|capitalize }} to {{ delivery.recipient }}</div>
+            {% if delivery.error_message %}<div class="text-xs text-red" style="margin-top:3px;">{{ delivery.error_message }}</div>{% endif %}</div>{{ status_pill(delivery.status) }}</div>
+        {% else %}
+          <p class="text-muted text-sm">Nothing sent yet.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <div class="card-head"><h2>Next digest</h2>
+          <form method="post" action="/dashboard/digest"><button type="submit" class="btn btn-primary btn-sm">{{ ic('send') }}Send now</button></form></div>
+        <div class="item-title">{{ digest_preview.subject }}</div>
+        <div class="text-sm text-muted">{{ digest_preview.summary }}</div>
+        {% if digest_preview.highlights %}
+          <details class="disclose"><summary>Read the digest</summary>
+            {% for item in digest_preview.highlights %}<div class="mini-row"><div><div class="text-sm" style="font-weight:600;">{{ item.label }}</div><div class="text-sm text-muted">{{ item.detail }}</div></div></div>{% endfor %}
+          </details>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Next Telegram spotlight</h2>
+          <form method="post" action="/dashboard/spotlight"><button type="submit" class="btn btn-ghost btn-sm">{{ ic('send') }}Send now</button></form></div>
+        {% if spotlight_preview and spotlight_preview.spotlight %}
+          <div class="item-title">{{ spotlight_preview.spotlight.title }}</div>
+          <div class="text-sm text-muted">{{ spotlight_preview.spotlight.body }}</div>
+          {% if spotlight_preview.spotlight.provider_link %}<a class="text-sm" style="display:inline-block;margin-top:8px;" href="{{ spotlight_preview.spotlight.provider_link }}" target="_blank" rel="noopener noreferrer">Open on Yahoo Finance</a>{% endif %}
+        {% else %}
+          <p class="text-muted text-sm">Nothing to highlight yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>

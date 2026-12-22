@@ -19,6 +19,20 @@ def list_watchlist(
     return WatchlistResponse(entries=repo.get_watchlist(profile_id))
 
 
+def _watched_entry(
+    repo: AppRepository, profile_id: str, request: WatchlistAddRequest
+) -> WatchlistEntry | None:
+    """The existing entry when the asset is watched but not owned yet, updated to the purchase."""
+    entry = next(e for e in repo.get_watchlist(profile_id) if e.symbol == request.symbol)
+    if repo.get_holding_metadata(entry.entry_id) is not None:
+        return None
+    # The price stored while watching is a reference price, never the cost of the purchase.
+    repo.set_entry_price(entry.entry_id, request.entry_price, request.price_currency)
+    return entry.model_copy(
+        update={"entry_price": request.entry_price, "price_currency": request.price_currency}
+    )
+
+
 @router.post("/", response_model=WatchlistEntry, status_code=201)
 def add_to_watchlist(
     request: WatchlistAddRequest,
@@ -34,6 +48,8 @@ def add_to_watchlist(
         price_currency=request.price_currency,
         notes=request.notes,
     )
+    if entry is None and request.quantity is not None:
+        entry = _watched_entry(repo, profile_id, request)
     if entry is None:
         raise HTTPException(status_code=409, detail=f"{request.symbol} is already on the watchlist.")
 

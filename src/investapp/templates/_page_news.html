@@ -1,0 +1,9 @@
+{% from "_macros.html" import ic, asset_row, empty, alert_item, allocation_plan, status_pill, change %}
+<section id="page-news" class="page">
+  <div class="page-header">
+    <div><h1>News</h1><p>Headlines about your holdings, your watchlist and your top picks. <span id="news-generated-at"></span></p></div>
+    <button class="btn btn-ghost icon-on-phone" aria-label="Refresh the news" onclick="loadNews()">{{ ic('refresh-cw') }}Refresh</button>
+  </div>
+  <div id="news-tabs-bar"></div>
+  <div id="news-content"><div class="news-loading">Loading news…</div></div>
+</section>

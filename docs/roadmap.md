@@ -29,6 +29,8 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - A record of buys, sells and dividends, for true returns over time. Tier 3 needs it too.
 3. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
 
+5. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
+
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).
 
 ## Tier 1 — Search and monitor (shipped)
