@@ -273,6 +273,7 @@ h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 4px; }
 .alloc-row:last-child { margin-bottom: 0; }
 .alloc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alloc-label::first-letter { text-transform: uppercase; }
+.goal-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; }
 .alloc-track { grid-column: 1 / -1; grid-row: 2; height: 5px; background: var(--surface3); border-radius: 3px; overflow: hidden; }
 .alloc-fill { height: 100%; background: var(--accent); border-radius: 3px; width: 0; transition: width 0.6s cubic-bezier(0.2, 0, 0, 1); }
 .alloc-pct { font-weight: 600; font-variant-numeric: tabular-nums; }

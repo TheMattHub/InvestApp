@@ -1,21 +1,23 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from investapp.models import (
     AllocationBreakdown,
+    GoalProgress,
     HoldingMetadata,
     IsinLookupResult,
     MoneySplit,
     PortfolioSummary,
     PortfolioValueHistory,
+    SavingsGoal,
     TransactionInput,
     TrueReturns,
 )
 from investapp.routers.prices import daily_history
 from investapp.routers.transactions import save
-from investapp.services import company_exposure
+from investapp.services import company_exposure, savings_goal
 from investapp.services.isin_lookup import IsinLookupService
 from investapp.services.money_split import split_money
 from investapp.services.portfolio import PortfolioService
@@ -38,6 +40,42 @@ def portfolio_summary(
     repo: AppRepository = Depends(get_repository),
 ) -> PortfolioSummary:
     return portfolio_service.get_portfolio_summary(profile_id, repo)
+
+
+@router.get("/goal", response_model=GoalProgress | None)
+def get_savings_goal(
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> GoalProgress | None:
+    """The savings goal and how it is going; null when none is set. 404 without a profile."""
+    saved = repo.get_profile(profile_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Save your profile first.")
+    goal = repo.get_goal(profile_id)
+    return savings_goal.progress(repo, goal, saved[0], profile_id) if goal else None
+
+
+@router.put("/goal", response_model=GoalProgress | None)
+def save_savings_goal(
+    goal: SavingsGoal,
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> GoalProgress | None:
+    today = datetime.now(UTC).date()
+    if savings_goal.months_until(goal.target_date, today) < 1:
+        raise HTTPException(status_code=422, detail="Choose a month in the future.")
+    if goal.target_date.year > today.year + 80:
+        raise HTTPException(status_code=422, detail="Choose a date within 80 years.")
+    repo.save_goal(goal, profile_id)
+    return get_savings_goal(profile_id, repo)
+
+
+@router.delete("/goal", status_code=204)
+def delete_savings_goal(
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> None:
+    repo.delete_goal(profile_id)
 
 
 @router.get("/split", response_model=MoneySplit)
