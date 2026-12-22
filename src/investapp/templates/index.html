@@ -56,6 +56,7 @@
       <button class="link-btn" onclick="setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')"><span class="only-light">{{ ic('moon') }}</span><span class="only-dark">{{ ic('sun') }}</span><span class="only-light">Dark appearance</span><span class="only-dark">Light appearance</span></button>
       {% if login_enabled %}<form method="post" action="/logout"><button class="link-btn" type="submit">{{ ic('log-out') }}Sign out</button></form>{% endif %}
       <div>A personal research tool. Not financial advice.</div>
+      <div>© 2026 Matteo Brunetti. <a href="{{ source_url }}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>, no warranty. <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Source code</a></div>
     </div>
   </nav>
 
@@ -81,6 +82,7 @@
   <div id="more-sheet" class="more-sheet" role="dialog" aria-modal="true" aria-label="More pages">
     {% for id, label, icon in [manage_pages[0], invest_pages[4]] + manage_pages[1:] %}<button class="more-row" data-tab="{{ id }}">{{ ic(icon) }}{{ label }}</button>
     {% endfor %}{% if login_enabled %}<form method="post" action="/logout"><button class="more-row" type="submit">{{ ic('log-out') }}Sign out</button></form>{% endif %}
+    <p class="more-legal">© 2026 Matteo Brunetti. <a href="{{ source_url }}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>, no warranty. <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Source code</a></p>
   </div>
 
 {% include "_dialogs.html" %}

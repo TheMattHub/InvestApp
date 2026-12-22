@@ -84,6 +84,7 @@ button { font: inherit; color: inherit; }
 .nav-btn:hover { background: var(--surface2); color: var(--text); }
 .nav-btn.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
 .sidebar-footer { padding: 14px 20px 18px; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--subtle); display: grid; gap: 10px; }
+.sidebar-footer a { white-space: nowrap; }
 .sidebar-status { display: flex; align-items: center; gap: 8px; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
 .status-dot.is-warn { background: var(--amber); }
@@ -480,6 +481,8 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--border); vertical-alig
   }
   .more-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0 14px; border: none; border-radius: 10px; background: none; font-size: 0.98rem; text-align: left; cursor: pointer; }
   .more-row .ic { width: 20px; height: 20px; color: var(--muted); }
+  .more-legal { margin: 8px 0 0; padding: 0 14px; border-top: 1px solid var(--border); font-size: 0.8rem; line-height: 40px; color: var(--subtle); }
+  .more-legal a { display: inline-block; }
   .more-row.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; } .more-row.active .ic { color: inherit; }
   #build-toast { left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); }
 }

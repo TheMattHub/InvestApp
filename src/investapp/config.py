@@ -8,6 +8,10 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
+# The app links here from every page. If you change InvestApp and let others use your version over a
+# network, section 13 of the AGPL-3.0 requires offering them its source: point this at your copy.
+SOURCE_URL = "https://github.com/TheMattHub/InvestApp"
+
 
 @dataclass(frozen=True)
 class Settings:
