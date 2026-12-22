@@ -2,6 +2,7 @@
 <section id="page-markets" class="page">
   <div class="page-header">
     <div><h1>Markets</h1><p>Every asset, ranked for your profile. Search the full catalog or narrow it down.</p></div>
+    <a class="btn btn-ghost only-tabbar" href="#watchlist">{{ ic('star') }}Watchlist</a>
   </div>
 
   <div class="grid-2-narrow">
@@ -121,7 +122,7 @@
         <div id="explorer-catalog-results"></div>
         {% if not ranked %}<!-- Before the first ranking, search and the full catalog already work -->
         <div id="market-no-ranking">
-          {{ empty('chart-line', 'No ranking yet', 'Save your profile to rank assets for you. You can already search for any asset above.') }}
+          {% if profile_updated_at %}{{ empty('chart-line', 'No ranking yet', 'Check the markets to rank every asset for your profile.', 'Go to the dashboard', "showPage('dashboard')") }}{% else %}{{ empty('chart-line', 'No ranking yet', 'Answer a few questions to rank assets for you. You can already search for any asset above.', 'Set up your profile', 'startAssistantSetup()') }}{% endif %}
         </div>{% endif %}
       </div>
 

@@ -26,8 +26,10 @@ _QUANTITY = re.compile(
     rf"(?<![\w.,])(?:[x×]\s?(?P<a>{_NUM})(?![\w%])|(?P<b>{_NUM})\s?(?:{_UNIT}\b|[x×](?=\s|$))"
     rf"|(?:qty|quantity|quantità|quantita|menge|anzahl|shares|units|azioni|quote|cantidad|quantité)[.:]?\s(?P<c>{_NUM})(?![\w%]))",
     re.IGNORECASE)
+_PAID_WORDS = (r"(?:\bavg|\baverage|ø|\bmedio|\bcarico|\bpmc|\bbuy[- ]?in\b|\bentry|\bpaid|\bkaufkurs|\beinstand\w*|\bmoyen|\bpru"
+               r"|\brevient)")
 _PAID = re.compile(
-    r"(?:\bavg|\baverage|ø|\bmedio|\bcarico|\bpmc|\bbuy[- ]?in|\bentry|\bpaid|\bkaufkurs|\beinstand\w*|\bmoyen|\bpru|\brevient)"
+    rf"{_PAID_WORDS}"
     rf"[^\d€$£]{{0,20}}?(?P<before>{commands.CURRENCY}\s?)?(?P<price>{_NUM})(?:\s?(?P<after>{commands.CURRENCY})(?!\w))?",
     re.IGNORECASE)
 _AMOUNT = re.compile(rf"[-+−]?\s?{commands.CURRENCY}?\s?[-+−]?{_NUM}\s?(?:{commands.CURRENCY}|%)?", re.IGNORECASE)
@@ -35,6 +37,8 @@ _NOT_A_NAME = re.compile(
     r"\b(?:avg|average|price|total|totale|gesamt|value|valore|balance|saldo|cash|liquidit\w*|portfolio|portafoglio|depot"
     r"|investments?|investimenti|today|oggi|prezzo|medio|preis|kurs|return|rendimento|profit|gain|loss|buy|sell|search)\b",
     re.IGNORECASE)
+# Labels with one of those words that are not a price per share: "Average volume", "Dividends paid".
+_NOT_PAID = re.compile(r"vol|dividend|fee|total|value|yield|date|return|cost basis", re.IGNORECASE)
 _ISIN = re.compile(r"\b[A-Z1|]{2}[A-Z0-9]{9}[0-9OISB]\b")
 _OWNED = {"azioni", "quote", "titoli", "aktien", "anteile", "parts", "actions", "acciones", "you own", "position"}
 _LOOKALIKES = str.maketrans("OQDILSBZG", "000115826")
@@ -212,7 +216,9 @@ def _table(lines: list[_Line]) -> list[Row]:
                     got.setdefault(column, []).append(cell)
             name = " ".join(c.text for c in got.get("name", got.get("symbol", [])))
             if "quantity" not in got:
-                if name and rows and set(got) == {"name"}:
+                # A total with its amount under a title not used here also has only a name.
+                total = _NOT_A_NAME.search(name) and (len(below.cells) > 1 or not _NOT_A_NAME.sub("", name).strip(" .:"))
+                if name and rows and set(got) == {"name"} and not total:
                     rows[-1].name += f" {name}"  # the name runs over two lines
                 continue
             row = Row(name=name, quantity=_money(got["quantity"][0].text)[0],
@@ -231,6 +237,11 @@ def _table(lines: list[_Line]) -> list[Row]:
     return []
 
 
+def _paid_label(text: str) -> str | None:
+    paid = re.search(_PAID_WORDS, text, re.IGNORECASE) and not re.search(r"\d", text) and not _NOT_PAID.search(text)
+    return "paid" if paid else None
+
+
 def _distance(title: _Cell, cell: _Cell) -> tuple[float, float]:
     apart = max(title.x0 - cell.x1, cell.x0 - title.x1, 0)
     return apart, min(abs(title.x0 - cell.x0), abs(title.x1 - cell.x1))
@@ -241,7 +252,7 @@ def _one_asset(lines: list[_Line]) -> list[Row]:
     row, first = Row(), None
     for i, line in enumerate(lines):
         for j, cell in enumerate(line.cells):
-            column = "quantity" if plain(cell.text) in _OWNED else _column(cell.text)
+            column = "quantity" if plain(cell.text) in _OWNED else _column(cell.text) or _paid_label(cell.text)
             if column not in ("quantity", "paid", "isin"):
                 continue
             beside = line.cells[j + 1] if j + 1 < len(line.cells) else None

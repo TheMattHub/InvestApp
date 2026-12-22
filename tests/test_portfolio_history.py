@@ -164,5 +164,5 @@ def test_page_markup_is_balanced_and_ids_are_unique(client) -> None:
 def test_profile_tabs_and_their_panes_share_one_container(client) -> None:
     """The tab script looks for the panes inside [data-form-tabs]."""
     page = client.get("/").text
-    form = page.split("data-form-tabs>")[1].split("</form>")[0]
+    form = page.split('id="page-profile"')[1].split("data-form-tabs>")[1].split("</form>")[0]
     assert form.count('class="form-tab-pane') == 4 and form.count("data-form-tab=") == 4

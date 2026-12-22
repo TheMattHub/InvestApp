@@ -60,6 +60,24 @@ def test_the_page_of_one_asset() -> None:
     assert got == [("Enel", "ITO003128367", "200", "6.105", "EUR")]
 
 
+@pytest.mark.parametrize(("label", "price"), [("Buy in", "150.10"), ("Ø Einstand", "150.10"), ("Average volume", ""),
+                                               ("Buying power", ""), ("Dividends paid", "")])
+def test_the_price_paid_goes_by_many_names_on_the_page_of_one_asset(label, price) -> None:
+    ((_, _, quantity, paid, _),) = _got(_words((10, 10, "Enel", 40), (10, 240, "Shares"), (600, 240, "200"), (10, 280, label),
+                                              (600, 280, "€150.10"), (10, 320, "ISIN"), (600, 320, "IT0003128367")))
+    assert (quantity, paid) == ("200", price)
+
+
+@pytest.mark.parametrize(("below", "name"), [
+    ([(10, 160, "Totale"), (900, 160, "136.357,00 €")], "Vanguard FTSE All-World"),
+    ([(10, 160, "Totale portafoglio")], "Vanguard FTSE All-World"),
+    ([(10, 122, "Value Factor UCITS ETF")], "Vanguard FTSE All-World Value Factor UCITS ETF")])
+def test_a_total_below_a_table_is_not_part_of_the_last_name(below, name) -> None:
+    got = _got(_words((10, 50, "Titolo"), (600, 50, "Quantità"), (900, 50, "Valore"),
+                      (10, 100, "Vanguard FTSE All-World"), (600, 100, "40"), (900, 100, "5.133,60 €"), *below))
+    assert [r[0] for r in got] == [name]
+
+
 def test_without_share_counts_the_names_wait_for_them() -> None:
     got = _got(_words((10, 10, "Portfolio"), (600, 10, "€ 7,329.40"), (10, 100, "MSCI World"), (600, 100, "€ 5,288.22"),
                       (10, 150, "Total"), (600, 150, "€ 5,288.22")))

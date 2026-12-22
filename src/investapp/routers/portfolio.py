@@ -10,6 +10,7 @@ from investapp.models import (
     PortfolioSummary,
     PortfolioValueHistory,
     TransactionInput,
+    TrueReturns,
 )
 from investapp.routers.prices import daily_history
 from investapp.routers.transactions import save
@@ -17,6 +18,7 @@ from investapp.services import company_exposure
 from investapp.services.isin_lookup import IsinLookupService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.transactions import TransactionService
+from investapp.services.true_returns import true_returns
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
@@ -34,6 +36,14 @@ def portfolio_summary(
     repo: AppRepository = Depends(get_repository),
 ) -> PortfolioSummary:
     return portfolio_service.get_portfolio_summary(profile_id, repo)
+
+
+@router.get("/returns", response_model=TrueReturns)
+def portfolio_true_returns(
+    profile_id: str = DEFAULT_PROFILE_ID,
+    repo: AppRepository = Depends(get_repository),
+) -> TrueReturns:
+    return true_returns(repo, profile_id)
 
 
 @router.get("/history", response_model=PortfolioValueHistory)

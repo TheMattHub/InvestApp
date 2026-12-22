@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1060 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1077 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,15 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22 (one product)
+
+- Looked at every page after the assistant, the trade record and the licence work, on desktop and phone, light and dark, with holdings and without.
+- Portfolio had become one very long page. It now has four tabs: Holdings, Returns (true return and trades), Mix, Review and limits. With nothing owned it shows one invitation: add a holding or import a list.
+- The trade dialog says what it does ("Sell MSFT", with how many you own) and that InvestApp places no order.
+- One door for what you own: By ISIN, By hand or Import a list, from the dashboard, the empty portfolio and the dialog.
+- Assistant: its settings share one card, setup and import have the page to themselves, and the empty talk no longer fills the screen. On a phone it has its own tab. The Watchlist moved to More, with a link on Markets.
+- The dashboard's alerts say how many things the check-up found; a finding about a limit opens the limits.
 
 ### 2026-12-22 (assistant, import from screenshots)
 
@@ -260,7 +269,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Average cost, not first-in-first-out, and buying fees count as cost. Tax lots are not covered.
 - Existing holdings became one opening buy each, with the price, date and exchange rate they had. Backups carry the
   entries; importing never merges them into an asset that already has a history.
-- Restoring a removed holding with `undo` brings back its entries, but not the free-text note on its watchlist row.
 - Known limit: stock splits are not adjusted for; correct the entry by hand.
 
 ### 2026-12-22 (automated trading on simulated money)
@@ -277,3 +285,10 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Practice and "Automatic trading" sit beside the Assistant in the menu. A result that rounds to nothing shows as a plain 0, without colour or verdict.
 - Known limits: no dividends, taxes or splits in practice portfolios; the chart has a gap for days the app was off.
 - Fixed on the way: the shared "Working…" button state left a form unusable for 8 seconds when the page stays. Such forms now carry `data-stays`.
+
+### 2026-12-22 (true returns)
+- Portfolio page: "Your true return" shows the money-weighted return, what the same money in a world index ETF would be
+  worth, the total gain and the last 12 months of dividends. "Return since purchase" above it covers open holdings only.
+- Ruling: money-weighted, not time-weighted, because it needs no daily valuation of assets already sold and answers
+  "was it worth picking these over an index fund?". Cost if wrong: it is not comparable with published fund returns.
+- The index side has no trading fees or taxes, so it is slightly flattered.

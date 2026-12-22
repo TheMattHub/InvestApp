@@ -7,30 +7,42 @@
 
   <div id="portfolio-kpis" class="kpi-grid"></div>
 
-  <!-- Held assets whose AI view turned negative (hidden when there are none) -->
-  <div id="deep-dive-suggestions" style="display:none;"></div>
-
-  <div class="card" style="margin-bottom:20px;">
-    <h2>Holdings</h2>
-    <div id="portfolio-holdings"></div>
+  <!-- One question per tab. Open one from elsewhere with openPortfolioTab(name). -->
+  <div id="portfolio-tabs" class="is-empty" data-form-tabs>
+  <div class="form-tabs" role="tablist" aria-label="Portfolio">
+    <button type="button" class="form-tab active" role="tab" aria-selected="true" data-form-tab="holdings">Holdings</button>
+    <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="trades">Returns</button>
+    <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="mix">Mix</button>
+    <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="limits">Review and limits</button>
   </div>
 
-  <!-- Every recorded buy, sale and dividend, sold assets included (hidden when there are none) -->
-  <details class="card fold" id="trades-panel" open style="margin-bottom:20px;display:none;">
-    <summary><h2>Trades and dividends</h2></summary>
-    <div id="portfolio-trades"></div>
-  </details>
-
-  <!-- Allocation and currency exposure (JS rendered) -->
-  <div class="card spread" style="margin-bottom:20px;">
-    <h2>How it is spread</h2>
-    <div class="spread-grid"><div id="portfolio-allocation" style="display:contents;"></div><div id="portfolio-currency" style="display:contents;"></div></div>
+  <div id="ftab-holdings" class="form-tab-pane active">
+    <!-- Held assets whose AI view turned negative (hidden when there are none) -->
+    <div id="deep-dive-suggestions" style="display:none;"></div>
+    <div class="card"><div id="portfolio-holdings"></div></div>
   </div>
 
-  <!-- Companies held through ETFs, and ETF overlap (JS rendered; empty without ETFs) -->
-  <div id="portfolio-look-through"></div>
+  <div id="ftab-trades" class="form-tab-pane">
+    <!-- Result of the recorded trades against a world index, and dividends (JS rendered) -->
+    <div id="portfolio-returns"></div>
+    <!-- Every recorded buy, sale and dividend, sold assets included -->
+    <div class="card">
+      <h2>Trades and dividends</h2>
+      <div id="portfolio-trades"></div>
+    </div>
+  </div>
 
-  <div class="grid-2-eq">
+  <div id="ftab-mix" class="form-tab-pane">
+    <!-- Allocation and currency exposure (JS rendered) -->
+    <div class="card spread" style="margin-bottom:20px;">
+      <h2>How it is spread</h2>
+      <div class="spread-grid"><div id="portfolio-allocation" style="display:contents;"></div><div id="portfolio-currency" style="display:contents;"></div></div>
+    </div>
+    <!-- Companies held through ETFs, and ETF overlap (JS rendered; empty without ETFs) -->
+    <div id="portfolio-look-through"></div>
+  </div>
+
+  <div id="ftab-limits" class="form-tab-pane"><div class="grid-2-eq">
     <div class="card" id="assessment-card">
       <div class="card-head">
         <h2>AI portfolio review</h2>
@@ -41,11 +53,12 @@
       <div id="assessment-result"></div>
     </div>
 
-    <details class="card fold" id="caps-panel" open>
-      <summary><h2>Position limits</h2></summary>
+    <div class="card" id="caps-panel">
+      <h2>Position limits</h2>
       <div id="caps-msg" class="text-sm text-muted"></div>
       <div id="caps-body"></div>
-    </details>
+    </div>
+  </div></div>
   </div>
 </section>
 
@@ -59,6 +72,7 @@
     <div class="seg" style="margin-bottom:18px;">
       <button id="ptab-isin" class="active" onclick="switchPortfolioTab('isin')">By ISIN</button>
       <button id="ptab-manual" onclick="switchPortfolioTab('manual')">By hand</button>
+      <button onclick="openImport()">Import a list or screenshots</button>
     </div>
 <!-- Tab: ISIN lookup -->
     <div id="portfolio-tab-isin">
