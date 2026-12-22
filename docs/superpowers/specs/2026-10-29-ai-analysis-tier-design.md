@@ -149,6 +149,11 @@ so depth 2 and depth 3 results sit side by side.
 
 ## 7. Deep dive (depth 3) — TradingAgents
 
+> **Update, 2026-12-22:** TradingAgents 1.0 is no longer a Python package, so this section and the
+> TradingAgents row in §10 cannot be built as written. The working replacement and the
+> alternatives are in the
+> [Phase C plan](../plans/2026-12-22-ai-tier-phase-c-scorecard-deep-dive.md); the owner can still change it.
+
 - Optional dependency, **pinned** to a tested version (v0.7.x at time of writing), installed via
   an extra (§10). Wrapped behind one InvestApp function; nothing else imports it.
 - Runs as a background job (one at a time), never inside a request. Progress and result are
