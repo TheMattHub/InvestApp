@@ -2,8 +2,9 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 508 tests. B2 wave-end review fixed (b132bbd).
-- Next: merge into `main` locally; clean-up before any public push; U3 (always-on host, login, PWA) needs the user's host choice; Phase C plan.
+- On `main` (2d51272): Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout); 508 tests.
+- Next, in order: merge the scorecard (pull request 1) and the deep dive (pull request 5), U3 (phone alone), upkeep. See `docs/roadmap.md`.
+- Waiting on the owner: the host for U3, and whether to keep the working choice for the deep dive now that TradingAgents 1.0 has left Python.
 
 ## Bug register
 
