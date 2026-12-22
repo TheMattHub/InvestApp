@@ -193,6 +193,7 @@ class Inputs:
     approved: bool = False
     takes_orders: bool = True
     allows_automation: bool = True
+    ask_first: bool = False  # the caller wants the user's yes, whatever the level
 
 
 @dataclass
@@ -244,6 +245,7 @@ MESSAGES = {
     "not_enough_cash": "There is not enough free cash.",
     "repeat": "The same trade was made or requested a few minutes ago.",
     # Reasons to ask the user.
+    "asked_to_ask": "this request needs a yes at every level.",
     "level_asks": "every trade is confirmed at this level.",
     "broker_asks": "this broker does not allow trades without a person.",
     "market_closed": "the market is probably closed.",
@@ -426,6 +428,8 @@ def check(i: Inputs) -> Decision:
     ):
         return _refuse("repeat")
 
+    if i.ask_first:
+        asks.append("asked_to_ask")
     if c.level < 4:
         asks.append("level_asks")
     elif not i.allows_automation:

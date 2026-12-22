@@ -19,6 +19,7 @@ from investapp.services.assistant import service as service_module
 from investapp.services.assistant.assets import similar_assets
 from investapp.services.assistant.masking import Vault
 from investapp.services.profile import ProfileService
+from investapp.services.trading import controls as trading_controls
 from investapp.storage import AppRepository, get_connection, init_db
 
 
@@ -205,7 +206,7 @@ def test_a_change_by_the_ai_waits_for_review(talk, repo) -> None:
 
 
 def test_after_reading_outside_text_even_full_mode_asks(talk, repo, monkeypatch) -> None:
-    AppSettingsService(repo).save({"assistant_mode": "full"})
+    trading_controls.change({"level": 3}, None)
     ask = says(call("request_change", command="watch ENEL.MI"))
     reply, _ = talk("keep an eye on that italian utility for me", ask, says("Done."), conversation="a")
     assert reply["also"][0]["change_set"]["status"] == "applied"
@@ -217,7 +218,7 @@ def test_after_reading_outside_text_even_full_mode_asks(talk, repo, monkeypatch)
 
 
 def test_the_ai_cannot_loosen_limits_undo_or_reach_anything_else(repo) -> None:
-    AppSettingsService(repo).save({"assistant_mode": "full"})
+    trading_controls.change({"level": 3}, None)
     box = tools.ToolBox(repo, Vault(), False, False)
 
     def ask(command):
@@ -230,7 +231,8 @@ def test_the_ai_cannot_loosen_limits_undo_or_reach_anything_else(repo) -> None:
     assert box.run("place_order", {}).startswith("error")
     assert box.run("get_asset", {"symbol": "AAPL.US", "extra": "x"}).startswith("error")
     names = {t["name"] for t in tools.TOOLS}
-    assert names == {"find_asset", "get_asset", "get_situation", "get_markets", "calculate", "request_change"}
+    assert names == {"find_asset", "get_asset", "get_situation", "get_markets", "calculate", "request_change",
+                     "get_practice", "request_trade"}
 
 
 def test_failures_are_said_plainly_and_leave_a_usable_history(talk, repo) -> None:
@@ -280,14 +282,14 @@ def test_misspelled_names_are_offered_and_never_taken(talk, repo) -> None:
     assert [a.symbol for a in similar_assets("Volkswagon", ASSETS)] == ["VOW3.DE"]
     assert [a.symbol for a in similar_assets("v w c e", ASSETS)] == ["VWCE.DE"]
     assert similar_assets("zebra", ASSETS) == []
-    AppSettingsService(repo).save({"assistant_mode": "full"})
+    trading_controls.change({"level": 3}, None)
     reply, _ = talk("I own 5 Volkswagon at 90")
     assert reply["change_set"] is None and "Did you mean" in reply["text"]
     assert reply["choices"][0]["send"] == "I own 5 VOW3.DE at 90"
 
 
 def test_spoken_requests_repeat_the_name_and_always_ask(talk, repo) -> None:
-    AppSettingsService(repo).save({"assistant_mode": "full"})
+    trading_controls.change({"level": 3}, None)
     reply, _ = talk("I own forty shares of Enel at 6.5", spoken=True)
     assert reply["change_set"]["status"] == "proposed"
     assert "ENEL.MI, Enel S.p.A. (ISIN IT0003128367)" in reply["text"]
