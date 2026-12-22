@@ -2,9 +2,11 @@
 
 ## Current status
 
-- Branch `feature/ai-tier`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) built; 508 tests. B2 wave-end review fixed (b132bbd).
-- U3 host-independent part built 2026-12-22 (login, home-screen install, Docker, backups).
-- Next: Phase C plan. U3 host choice on hold (user wants no deployment yet, 2026-12-22).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout).
+- U3 (phone alone), everything that needs no host: built 2026-12-22 in pull request 3 (login, home-screen install, Docker, backups).
+- Next, in order: merge the scorecard (pull request 1) and U3 (pull request 3), upkeep, deep dive. See `docs/roadmap.md`.
+- On hold: the host for U3 (the owner wants no deployment yet, 2026-12-22).
+- Waiting on the owner: whether to keep the working choice for the deep dive now that TradingAgents 1.0 has left Python.
 
 ## Bug register
 
