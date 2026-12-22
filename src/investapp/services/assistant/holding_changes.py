@@ -25,6 +25,7 @@ from investapp.services.assistant.changes import (
 from investapp.services.transactions import TransactionError, TransactionService, position
 
 _NEW_ID = 2**62  # sorts after every stored entry
+_SAME_PRICE = 0.01  # how far two exports of one trade may differ
 _SHOWN = 3  # trades listed one by one under a change
 
 
@@ -105,20 +106,45 @@ def buy(asset: AssetCandidate, before: dict | None, quantity: float, price: floa
     return _change(asset, before, [*entries, _as_stored(new, _NEW_ID)], Trade(add=[new]))
 
 
-def new_trades(symbol: str, trades: list[tuple[str, float, float]]) -> tuple[list[tuple[str, tuple]], list[int]]:
-    """(the trades of a broker's file that are not recorded yet, each with its reference; the ids of the
-    buys and sells recorded some other way, which may be the same ones). A trade is (day, shares, price
-    per share), with shares below zero for a sale."""
+def new_trades(symbol: str, trades: list[tuple[str, float, float]]) -> tuple[list[tuple[str, tuple]], list[int], list[str]]:
+    """(the trades of a broker's file that are not recorded yet, each with its reference; the ids of
+    buys and sells recorded some other way that the file does not show; the days on which a new
+    trade looks like a recorded one except for its price).
+
+    A trade is (day, shares, price per share), with shares below zero for a sale. Another export of the
+    same broker can round the price or include the fee, and a trade may have been typed by hand, so
+    day, side and shares decide, with a price that is close. Each entry stands for one trade only."""
     seen: Counter = Counter()
-    entries = _entries(symbol)
-    known = {t.import_ref for t in entries if t.import_ref}
-    fresh = []
+    left = _entries(symbol)
+    unknown = []
     for trade in trades:
         seen[trade] += 1  # two equal trades on one day are two trades
         ref = "file:" + hashlib.sha256(repr((symbol, trade, seen[trade])).encode()).hexdigest()[:32]
-        if ref not in known:
-            fresh.append((ref, trade))
-    return fresh, [t.tx_id for t in entries if not (t.import_ref or "").startswith("file:")]
+        same = next((t for t in left if t.import_ref == ref), None)
+        if same:
+            left.remove(same)
+        else:
+            unknown.append((ref, trade))
+    fresh, look_alikes = [], []
+    for ref, trade in unknown:
+        near = sorted((_price_gap(t, trade), t.tx_id) for t in left if _same_deal(t, trade))
+        if near and near[0][0] <= _SAME_PRICE:
+            left = [t for t in left if t.tx_id != near[0][1]]
+            continue
+        fresh.append((ref, trade))
+        if near:
+            look_alikes.append(trade[0])
+    return fresh, [t.tx_id for t in left if not (t.import_ref or "").startswith("file:")], look_alikes
+
+
+def _same_deal(t: Transaction, trade: tuple[str, float, float]) -> bool:
+    day, shares, _ = trade
+    return (t.traded_at or "")[:10] == day and (t.kind == "buy") == (shares > 0) \
+        and math.isclose(t.quantity, abs(shares), rel_tol=1e-6)
+
+
+def _price_gap(t: Transaction, trade: tuple[str, float, float]) -> float:
+    return math.inf if not t.price else abs(t.price / trade[2] - 1)
 
 
 def record(asset: AssetCandidate, before: dict | None, trades: list[tuple[str, tuple]], currency: str | None = None,

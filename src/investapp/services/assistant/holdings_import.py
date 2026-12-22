@@ -22,6 +22,8 @@ from investapp.services.assistant.assets import find_assets, similar_assets
 from investapp.services.assistant.changes import (
     ChangeSet,
     InvalidChange,
+    Line,
+    day_text,
 )
 from investapp.services.assistant.service import (
     AssistantService,
@@ -593,7 +595,7 @@ class HoldingsImport:
             before = self._repo.get_asset_row(asset.symbol)
             listed = (p.quantity, p.price, p.currency or None, p.bought or None)
             held = before and before["holding"]
-            fresh, others = holding_changes.new_trades(asset.symbol, p.trades) if p.trades else ([], [])
+            fresh, others, alike = holding_changes.new_trades(asset.symbol, p.trades) if p.trades else ([], [], [])
             if p.trades and not fresh:
                 continue
             if p.trades and held and others and answers.held != "add":
@@ -623,6 +625,11 @@ class HoldingsImport:
                     holding_changes.buy(asset, before, *listed, source="import"))
             except InvalidChange as exc:
                 left_out.append(f"{asset.symbol}. {exc}")
+                continue
+            if alike and not (held and answers.held == "replace"):
+                days = ", ".join(day_text(d) for d in sorted(set(alike))[:3])
+                changes[-1].lines.append(Line(
+                    label="Please check", after=f"The same number of shares is already recorded on {days}, at another price"))
         return changes, clash
 
 

@@ -139,6 +139,33 @@ def test_one_total_becomes_its_trades_but_typed_trades_stay(repo) -> None:
     assert _read(repo, FIRST).text == "There is nothing new in this list."
 
 
+def test_another_export_of_the_same_trades_adds_nothing(repo) -> None:
+    _apply(repo, HEAD + "Buy,2025-01-10,ENEL,10,6.10\nBuy,2025-01-10,ENEL,10,6.10\n")
+    for price in ("6.1004", "6.1049"):
+        same = HEAD + f"Buy,2025-01-10,ENEL,10,{price}\n" * 2
+        assert _read(repo, same).text == "There is nothing new in this list."
+    cost = "Type,Date,Ticker,Quantity,Cost basis\n" + "Buy,2025-01-10,ENEL,10,61.05\n" * 2
+    assert _read(repo, cost).text == "There is nothing new in this list."
+    third = HEAD + "Buy,2025-01-10,ENEL,10,6.1004\n" * 3  # each entry stands for one trade
+    assert _rows(_read(repo, third))["ENEL.MI"][0] == 30
+
+
+def test_a_look_alike_at_another_price_is_pointed_out(repo) -> None:
+    _apply(repo, HEAD + "Buy,2025-01-10,ENEL,10,6.10\n")
+    (change,) = _read(repo, HEAD + "Buy,2025-01-10,ENEL,10,6.30\n").change_set.changes
+    assert any(x.label == "Please check" and "10 Jan 2025" in x.after for x in change.lines)
+
+
+def test_trades_typed_by_hand_and_sold_are_not_recorded_twice(repo) -> None:
+    TransactionService().apply(add=[
+        TransactionInput(symbol="ENEL.MI", kind=k, quantity=10, price=p, traded_at=d, currency="EUR")
+        for k, d, p in (("buy", "2024-01-10", 6), ("sell", "2024-02-10T09:30:00+00:00", 6.5))])
+    text = HEAD + "Buy,2024-01-10,ENEL,10,6\nSell,2024-02-10,ENEL,10,6.5\nBuy,2024-03-10,ENEL,4,6.2\n"
+    assert _rows(_read(repo, text))["ENEL.MI"][:2] == (4, 6.2)
+    _apply(repo, text)
+    assert [t[0] for t in _recorded("ENEL.MI")] == ["buy", "sell", "buy"]
+
+
 def test_trades_without_a_day_become_one_position(repo) -> None:
     _apply(repo, "Type,Ticker,Quantity,Price\nBuy,VWCE,10,100\nBuy,VWCE,10,120\n")
     assert _recorded() == [("buy", None, 20, 110)]
