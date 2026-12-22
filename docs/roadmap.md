@@ -3,13 +3,27 @@
 InvestApp grows in three capability tiers. Each tier builds on the one below and can be
 used on its own.
 
+Last reviewed: 22 December 2026 (code at 2d51272, sources online). See [Source review](#source-review-22-december-2026).
+
 | Tier | What it adds | Status |
 |---|---|---|
 | 1. Search and monitor | Catalog, ranking, watchlist, portfolio, alerts | Shipped (v1.0) |
-| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built |
+| 2. AI decision support | Fundamentals, quant signals, AI analysts, deep dives, portfolio assessment | Phases A, B and B2 built; Phase C scorecard in review |
 | 3. Execution and guardrails | Broker connection, policy engine, staged autonomy | Outlined |
 
 Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29-ai-analysis-tier-design.md).
+
+## Next, in order
+
+1. **Scorecard** (Phase C, part 1). Built in [pull request 1](https://github.com/TheMattHub/InvestApp/pull/1), waiting to be merged. Tier 3 depends on its results.
+2. **Use from the phone alone** (U3). Home-screen install and login checks can start now; hosting waits for the owner's choice.
+3. **Upkeep.** Small items from the source review:
+   - Run the weekly AI batch once against the real API and check how many replies are cut off or unreadable. The DEVLOG lists it as untried, and persona replies are limited to 600 tokens, which also has to cover the model's thinking.
+   - Add Claude Opus 5.6 and Sonnet 5.6 to the price table in `services/ai_budget.py`, then compare them with the 5.5 defaults. Prices are the same. Until they are listed, their usage is booked at the highest known price.
+   - Show when Yahoo fundamentals fail for many symbols at once (see Yahoo below).
+4. **Deep dive** (Phase C, part 2). TradingAgents is no longer a Python package, so the working choice is a small debate built inside InvestApp.
+
+**Owner's choices still open:** the always-on host for U3 (a home box or a cloud server), and whether to keep the working choice for the deep dive.
 
 ## Tier 1 — Search and monitor (shipped)
 
@@ -23,13 +37,13 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
 
 Increments from the design (§15). Each ships on its own and is useful alone.
 
-### Phase A — Foundations · [plan](superpowers/plans/2026-10-29-ai-tier-phase-a-foundations.md) · done (branch `feature/ai-tier`)
+### Phase A — Foundations · [plan](superpowers/plans/2026-10-29-ai-tier-phase-a-foundations.md) · done
 
 - **0. Base-currency conversion:** portfolio values converted to the profile's base currency; fixes multi-currency weights.
 - **1. Fundamentals and quant signals:** Yahoo fundamentals for US, EU and emerging-market stocks and ETFs, with data gaps listed; free momentum, quality and value signals in the fast ranking.
 - **2. AI client, privacy rule, budget:** Anthropic and local-model client; monthly cap ($90 default) with tier shares; cloud payloads never carry amounts.
 
-### Phase B — Analysis and sizing · done (branch `feature/ai-tier`)
+### Phase B — Analysis and sizing · [plan](superpowers/plans/2026-10-30-ai-tier-phase-b-analysis-sizing.md) · done
 
 - **3. Persona analysts and ETF look-through:** three investor personas for stocks, a holdings-based analyst for ETFs, weekly run (cached; half-price Batch API since B2) on holdings, watchlist and pinned segments; append-only decision log.
 - **4. Segment report and sizing:** "Analyse this segment" in the Markets Explorer; comparison table; suggested amounts from the profile budget within the balanced caps (stock 5%, sector/theme ETF or fund 15%, sector 30%, region 75%).
@@ -40,23 +54,62 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 - Batch API for the weekly analysis, AI-written ETF thesis, per-region and per-sector caps, cost basis at the purchase-date exchange rate.
 - Phone layout with a bottom tab bar. Next (U3): use the app from the phone alone (always-on host, login, home-screen install).
 
-### Phase C — Depth and accountability (plan written after Phase B ships)
+### Phase C — Scorecard and deep dive · [plan](superpowers/plans/2026-12-22-ai-tier-phase-c-scorecard-deep-dive.md) · in progress
 
-- **5. TradingAgents deep dive:** optional pinned extra; on demand with a cost confirmation; full report stored.
-- **6. Scorecard:** AI views settled at their horizon against regional benchmarks; hit rate and excess return per source.
+- **6. Scorecard (built, in review):** AI views graded nightly at their horizon against regional benchmarks; hit rate and excess return per source on the System page. Follow-ups, such as early results at 21 and 63 trading days, are in the plan.
+- **5. Deep dive:** on demand, with a cost confirmation. The October design used TradingAgents as a pinned Python extra. The working choice is now a small bull, bear and judge debate inside InvestApp; the alternatives are in the plan.
 
-Later in tier 2: fund analysis from UCITS KID documents; SEC EDGAR fallback if Yahoo shows gaps; optional paid data key.
+### Later in tier 2
+
+- **European company filings:** `filings.xbrl.org` (free) as a second source for annual figures, if Yahoo gaps show up. SEC EDGAR stays the fallback for US filers.
+- **Fund analysis from KID documents:** moved back. The EU is changing the document, and machine-readable copies are planned from 2028.
+- **Paid data key:** not needed now. EODHD is the first candidate if the free sources fall short.
 
 ## Tier 3 — Execution and guardrails (outline)
 
 Designed after tier 2 has a track record on its scorecard.
 
-- Broker interface: paper broker first (on top of virtual portfolios), then Interactive Brokers via `ib_async`.
+- Broker interface: paper broker first (on top of virtual portfolios), then Interactive Brokers via `ib_async` 3.x (needs TWS or IB Gateway 10.51 or later).
 - Cash balance managed in the app, synced from the broker; sizing switches to it.
-- Policy engine between agents and broker: order, position, daily-loss and turnover limits, allowed universe, kill switch, live trading off by default, every decision logged.
+- Policy engine between agents and broker: order, position, daily-loss and turnover limits, allowed universe, kill switch, live trading off by default, every decision logged. Ideas to borrow from ai-hedge-fund's paper mode: a tamper-evident (hash-chained) ledger, ticks that are safe to repeat, and a halt on any failure.
 - Staged autonomy: suggest → approve each order → automatic on paper → automatic with a small real budget, with promotion based on the scorecard.
 - Agents that see the real portfolio use a local model when available; otherwise the percentages-only rule. Tier 3 gets its own share of the AI budget.
 
 ## Other
 
 - **Small multi-user support:** authentication, separate profiles and watchlists, per-user notification preferences, deployment for a shared family app.
+
+## Source review (22 December 2026)
+
+"Checked" means read on the project's or publisher's own pages or package index, unless noted. Live calls to Yahoo, FRED and SEC were not possible from the review environment, so their status rests on documentation and other projects' reports.
+
+### Sources already in the plans
+
+| Source | What changed | Decision |
+|---|---|---|
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents) (Apache-2.0) | [1.0.0 on 24 November](https://raw.githubusercontent.com/TauricResearch/TradingAgents/main/CHANGELOG.md) replaced the Python library with a TypeScript terminal program; latest is 1.0.3 (13 December). [Filings, statements and news need a Tauric key](https://github.com/TauricResearch/TradingAgents#models). The last Python release found is [0.7.1](https://github.com/TauricResearch/TradingAgents/releases) (27 October) | **Change:** drop it as a dependency (working choice; owner to confirm). Consider its scoring rule: enter at the first close after the decision |
+| [ai-hedge-fund](https://github.com/virattt/ai-hedge-fund) (MIT) | Version 2.7.2 has a [paper-trading mode with a hash-chained ledger and kill switch](https://github.com/virattt/ai-hedge-fund/blob/main/ROADMAP.md). A live broker is still planned | **Keep** as a source of ideas, now also for tier 3 |
+| [ib_async](https://ib-api-reloaded.github.io/ib_async/changelog.html) (BSD-2) | 3.0.0 (2 December) and 3.1.0 (7 December) break older code: decimal prices, no fundamentals, TWS or IB Gateway 10.51+ | **Keep** for tier 3; plan on `>=3.1,<4` |
+| Yahoo Finance (unofficial) | Other projects report "Invalid Crumb" refusals on company data: [one in October](https://github.com/leonarduk/allotmint/issues/9323), and [about 30% of tickers in a December run](https://github.com/wfcnub/stockhub/issues/73). InvestApp already refreshes its crumb once on a 401. [yfinance 1.9.0](https://pypi.org/project/yfinance/) (17 December) is actively maintained and useful as an early warning | **Keep**, with visible failure counts. It remains the largest single dependency |
+| [SEC EDGAR](https://www.sec.gov/os/accessing-edgar-data) | No change found: 10 requests per second, and a declared user agent. [edgartools](https://pypi.org/project/edgartools/) (MIT, 6.7.0) is an option if direct calls become awkward | **Keep** as US fallback |
+| FRED | An [API version 2](https://news.research.stlouisfed.org/2025/11/fred-launches-new-version-of-api/) needs a key. No notice found that the keyless CSV download used here is ending | **Keep** the CSV |
+| UCITS KID documents | On 12 November the European Parliament [approved a new KID format](https://www.arthurcox.com/insights/eu-retail-investment-strategy-parliament-rejects-directive-but-approves-priips-reforms/) with a summary page and machine-readable data. It still needs Council adoption; most changes apply 30 months after it enters into force. Submission to the EU's central database starts 10 January 2028 | **Move back.** A parser for today's PDF would need rework |
+| Claude models | Opus 5.6 and Sonnet 5.6 are out at the same prices as 5.5. The 5.5 models are still active | **Keep** 5.5 for now; add prices, then compare |
+
+### New candidates
+
+| Source | What it offers | Decision |
+|---|---|---|
+| [filings.xbrl.org](https://filings.xbrl.org/docs/api) | Free API for European and UK annual reports as structured data. [Germany and Ireland are not reliably covered, and filings can appear late](https://filings.xbrl.org/docs/about) | **Add** as the European fallback for annual figures |
+| [ESAP](https://www.esma.europa.eu/node/223341), the EU's central database | Company and fund documents in one place; public from July 2027 | **Watch**; review again in mid-2027 |
+| [EODHD](https://eodhd.com/pricing) | Fundamentals for stocks, ETFs and funds worldwide at $59.99 a month | **Wait**; first choice if a paid source is needed. Test the owner's markets first |
+| [Financial Modeling Prep](https://site.financialmodelingprep.com/api/pricing-md) | ETF holdings and full market coverage only on the $139-a-month plan | **Skip**; EODHD costs less for this use |
+| justETF scrapers, such as [justetf-scraping](https://www.github.com/druzsan/justetf-scraping) | Broad UCITS ETF data | **Skip.** [justETF's terms](https://justETF.com/documents/justETF_general_terms_and_conditions.pdf) (clause 3.1) rule out programs for automated price lookups. Links stay links |
+| [etf-scraper](https://pypi.org/project/etf-scraper/) (MIT) | ETF holdings from four issuers. Last release March 2025, no mention of UCITS funds | **Skip** |
+| [openInvest](https://github.com/longsizhuo/openInvest) (MIT) | A small AI investment committee that publishes its failures, including a 42% hit rate on 56 directional calls | **Borrow ideas** for the scorecard, not code |
+
+### What the research says about grading AI views
+
+- [A 2026 study](https://arxiv.org/html/2505.07078v5) of LLM timing strategies found their reported advantage shrinks a lot over more stocks and longer periods.
+- [A live test of one multi-agent system](https://arxiv.org/html/2604.17327) beat its benchmark on S&P 500 stocks over 19 months, but the S&P 100 result over 35 months was not statistically significant.
+- For InvestApp: grade only views logged live, show the number of views next to every rate, and do not promote an agent to tier 3 on a short run of results.
