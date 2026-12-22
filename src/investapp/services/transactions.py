@@ -96,6 +96,7 @@ _COLUMNS = (
     "is_external", "asset_type", "regions_json", "sectors_json", "themes_json", "created_at",
 )
 _LISTS = ("regions", "sectors", "themes")
+_LISTED = ("symbol", "asset_id", "name", "entry_price", "price_currency", "notes", "added_at")
 
 
 def _from_row(row: Mapping[str, Any]) -> Transaction:
@@ -210,11 +211,13 @@ class TransactionService:
         delete: Iterable[int] = (),
         restore: Iterable[Transaction] = (),
         unlist: Iterable[str] = (),
+        relist: Iterable[Mapping[str, Any]] = (),
         profile_id: str = DEFAULT_PROFILE_ID,
     ) -> TransactionChange:
         """Save everything or nothing. ``restore`` puts entries back exactly as they were, ids
         included. An added entry whose import_ref is already known is skipped and listed. ``unlist``
-        names assets to take off the watchlist as well, if nothing of them is owned afterwards.
+        names assets to take off the watchlist as well, if nothing of them is owned afterwards; ``relist``
+        puts such rows back.
 
         Raises TransactionError when an entry is missing or the result makes no sense. No network:
         call ``routers.transactions.after_save`` for prices and exchange rates."""
@@ -274,14 +277,22 @@ class TransactionService:
                     fx_rate=None, fx_date=None, fx_pair=None))
                 change.created_ids.append(tx_id)
                 touched[data["symbol"]] = after[tx_id] = None
-            listed = {r["symbol"] for r in conn.execute(
-                "SELECT symbol FROM watchlist_entries WHERE profile_id = ?", (profile_id,)).fetchall()}
+            for row in relist:
+                conn.execute(
+                    f"INSERT OR IGNORE INTO watchlist_entries (profile_id, {', '.join(_LISTED)}) "
+                    f"VALUES (?, {', '.join('?' * len(_LISTED))})",
+                    [profile_id, *(row[c] for c in _LISTED)])
+            listed = {r["symbol"]: r for r in conn.execute(
+                f"SELECT {', '.join(_LISTED)} FROM watchlist_entries WHERE profile_id = ?",
+                (profile_id,)).fetchall()}
             for symbol in touched:
                 _store_position(conn, profile_id, symbol)
             for symbol in unlist:
-                conn.execute(
+                if conn.execute(
                     "DELETE FROM watchlist_entries WHERE profile_id = ? AND symbol = ? AND entry_id "
-                    "NOT IN (SELECT entry_id FROM holding_metadata)", (profile_id, symbol))
+                    "NOT IN (SELECT entry_id FROM holding_metadata)", (profile_id, symbol),
+                ).rowcount and symbol in listed:
+                    change.removed_entries.append(listed[symbol])
             change.new_entries = [r["symbol"] for r in conn.execute(
                 "SELECT symbol FROM watchlist_entries WHERE profile_id = ?", (profile_id,)).fetchall()
                 if r["symbol"] not in listed]
@@ -301,7 +312,8 @@ class TransactionService:
         """Reverse one call. Raises TransactionError when later entries depend on it."""
         old = {t.tx_id for t in change.before}
         return self.apply(delete=[t.tx_id for t in change.after if t.tx_id not in old],
-                          restore=change.before, unlist=change.new_entries, profile_id=profile_id)
+                          restore=change.before, unlist=change.new_entries,
+                          relist=change.removed_entries, profile_id=profile_id)
 
     def buys_without_rate(
         self, profile_id: str, symbol: str, pair: str

@@ -11,7 +11,7 @@
   <div id="portfolio-tabs" class="is-empty" data-form-tabs>
   <div class="form-tabs" role="tablist" aria-label="Portfolio">
     <button type="button" class="form-tab active" role="tab" aria-selected="true" data-form-tab="holdings">Holdings</button>
-    <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="trades">Trades</button>
+    <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="trades">Returns</button>
     <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="mix">Mix</button>
     <button type="button" class="form-tab" role="tab" aria-selected="false" data-form-tab="limits">Review and limits</button>
   </div>
@@ -22,8 +22,10 @@
     <div class="card"><div id="portfolio-holdings"></div></div>
   </div>
 
-  <!-- Every recorded buy, sale and dividend, sold assets included -->
   <div id="ftab-trades" class="form-tab-pane">
+    <!-- Result of the recorded trades against a world index, and dividends (JS rendered) -->
+    <div id="portfolio-returns"></div>
+    <!-- Every recorded buy, sale and dividend, sold assets included -->
     <div class="card">
       <h2>Trades and dividends</h2>
       <div id="portfolio-trades"></div>
