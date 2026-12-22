@@ -158,6 +158,8 @@ pip install -e ".[ai]"
 - **Analysts:** three investor-style analysts for stocks (quality compounder, deep value,
   GARP) and a holdings-based look-through for ETFs; a weekly run keeps views of your holdings
   and watchlist fresh, sent as one half-price Batch API request.
+- **Scorecard:** once a view's horizon has passed, it is scored against its regional benchmark;
+  the System page shows hit rate and excess return per source.
 - **Portfolio assessment:** a monthly review of the whole portfolio against your profile and
   the market, with scores, rebalancing ideas and proposed position caps.
 - **Guardrails:** amounts are computed locally within caps (single stock, sector/theme fund,

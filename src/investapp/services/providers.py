@@ -232,6 +232,7 @@ class YahooQuoteProvider:
         end_date: str,
         *,
         raise_errors: bool = False,
+        adjusted: bool = False,
     ) -> list[dict]:
         """Fetch daily OHLCV history for a symbol between start_date and end_date (ISO format).
 
@@ -241,6 +242,8 @@ class YahooQuoteProvider:
         land one day early.
         raise_errors re-raises transport/HTTP errors instead of returning [], so a caller can
         tell an outage from "no data" (FxService.rate_on uses it to start the FX cooldown).
+        adjusted returns dividend-adjusted closes (total return) when Yahoo has them. Never
+        store those: they change with every later dividend and would mix with plain closes.
         """
         import datetime as _dt
         from datetime import date
@@ -288,6 +291,9 @@ class YahooQuoteProvider:
             currency = str(meta.get("currency") or _currency_from_symbol(symbol))
             timestamps = result.get("timestamp", [])
             closes = result["indicators"]["quote"][0].get("close", [])
+            if adjusted:
+                adj = (result["indicators"].get("adjclose") or [{}])[0].get("adjclose") or []
+                closes = adj if len(adj) == len(timestamps) else closes
         except (KeyError, IndexError, TypeError):
             return []
         bar_tz: _dt.tzinfo = _dt.UTC

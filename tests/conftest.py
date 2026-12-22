@@ -86,3 +86,5 @@ def _fast_test_defaults(request, monkeypatch):
     monkeypatch.setattr(_runner, "collect_ai_batches", lambda *a, **k: 0)
     from investapp.services import portfolio_assessment as _assessment
     monkeypatch.setattr(_assessment, "run_monthly_job", lambda *a, **k: None)
+    from investapp.services.analysis import scorecard as _scorecard
+    monkeypatch.setattr(_scorecard, "run_settlement_job", lambda *a, **k: None)
