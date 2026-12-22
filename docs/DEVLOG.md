@@ -209,3 +209,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - For the Italian starter profile, 7 of the 10 assets scoring 100 were US ETFs, which brokers may not sell to private investors in the EU without an EU information sheet (PRIIPs). They are now left out of the ranking when the profile's country is in the EU, EEA or UK, or when every trading platform chosen serves only those countries (owner's request), and marked in search.
 - Ruling: no broker is treated as selling them to EU residents; the other platforms also serve clients elsewhere, so they decide nothing by themselves. US ETFs are told by listing or ISIN. Cost if wrong: an investor classed as professional, who may buy them, has to find them through search.
 - A watched or held asset that the profile's filters leave out now keeps its own sectors, regions and risk in the ranking, instead of being treated as a global balanced ETF.
+
+### 2026-12-22 (record of trades)
+- New `transactions` table and `TransactionService` (see `CLAUDE.md`). Before, a holding was one quantity and one
+  price: a second buy was refused and a sale could only be entered by removing the holding.
+- Portfolio page: Buy more, Sell and Dividend on each holding, and "Trades and dividends", where each entry can be
+  corrected or deleted. Sold assets stay in that list and on the watchlist.
+- Average cost, not first-in-first-out, and buying fees count as cost. Tax lots are not covered.
+- Existing holdings became one opening buy each, with the price, date and exchange rate they had. Backups carry the
+  entries; importing never merges them into an asset that already has a history.
+- Restoring a removed holding with `undo` brings back its entries, but not the free-text note on its watchlist row.
+- Known limit: stock splits are not adjusted for; correct the entry by hand.

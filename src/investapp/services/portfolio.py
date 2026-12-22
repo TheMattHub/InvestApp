@@ -19,6 +19,7 @@ from investapp.models import (
     PortfolioValuePoint,
 )
 from investapp.services.fx import FxService, cooling_down, normalize_currency
+from investapp.services.fx import normalize_money as _normalize_money
 from investapp.services.providers import is_bad_close
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
@@ -44,19 +45,6 @@ def _utc_now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
-# Yahoo quotes some exchanges in a minor unit (LSE pence "GBp"/"GBX", JSE cents "ZAc", TASE
-# agorot "ILA"). Portfolio math sums prices across holdings as if they were all in the same
-# major unit, so a minor-unit price left unconverted inflates cost basis / value / P&L for that
-# holding by 100x. Keys are case-sensitive on purpose: "ZAc" is cents, "ZAC" is not a currency.
-_MINOR_UNIT_CURRENCIES = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
-
-
-def _normalize_money(price: float | None, currency: str | None) -> tuple[float | None, str | None]:
-    if price is not None and currency in _MINOR_UNIT_CURRENCIES:
-        return price / 100, _MINOR_UNIT_CURRENCIES[currency]
-    return price, currency
-
-
 def _base_currency(profile_id: str, repo: AppRepository) -> str:
     """The profile's base currency; EUR when no profile is saved."""
     saved = repo.get_profile(profile_id)
@@ -67,13 +55,12 @@ def _fx_pair(currency: str, base: str) -> str:
     return f"{currency}{base}=X"
 
 
-def _entry_day(h: EnrichedHolding) -> date | None:
-    """The day whose closing rate is the holding's entry rate.
+def _entry_day(raw: str | None) -> date | None:
+    """The day whose closing rate is a purchase's entry rate.
 
     The purchase date when set; otherwise the day it was added (today for a new holding, the
     best known date for an old one). Future dates are clamped to today; unreadable -> None.
     """
-    raw = h.purchase_date or h.added_at
     try:
         day = date.fromisoformat((raw or "")[:10])
     except ValueError:
@@ -230,12 +217,16 @@ class PortfolioService:
         entry_ids: set[int] | None = None,
         limit: int = _ENTRY_FX_BATCH,
     ) -> int:
-        """Store the purchase-date rate for holdings that lack a valid one; returns how many.
+        """Store the purchase-date rate of every buy that lacks a valid one; returns how many
+        holdings were updated. A holding's own rate is the cost-weighted average of its buys.
 
         Holdings in the base currency or without an entry price need none. A holding with no
         rate for its date is skipped; a fetch failure (the FX cooldown is then on) stops the
         batch, and the next run retries.
         """
+        from investapp.services.transactions import TransactionService  # it builds on this module
+
+        trades = TransactionService()
         base = _base_currency(profile_id, repo)
         fx = self._fx_factory(repo)
         filled = 0
@@ -248,16 +239,22 @@ class PortfolioService:
             pair = _fx_pair(cost_cur, base)
             if cost_cur == base or (h.entry_fx_rate and h.entry_fx_pair == pair):
                 continue
-            day = _entry_day(h)
-            if day is None:
-                continue
-            rate = fx.rate_on(cost_cur, base, day)
-            if rate is None:
-                if cooling_down():
+            buys = trades.buys_without_rate(profile_id, h.symbol, pair)
+            found: dict[int, tuple[float, str]] = {}
+            for tx_id, bought in buys or [(0, h.purchase_date)]:
+                day = _entry_day(bought or h.added_at)
+                rate = fx.rate_on(cost_cur, base, day) if day else None
+                if rate is not None:
+                    found[tx_id] = (rate, day.isoformat())
+                elif cooling_down():
                     break
-                continue
-            repo.set_entry_fx(h.entry_id, rate, day.isoformat(), pair)
-            filled += 1
+            if buys and found:
+                trades.save_rates(profile_id, h.symbol, found, pair)
+            elif found:  # a holding with no recorded trades
+                repo.set_entry_fx(h.entry_id, *found[0], pair)
+            filled += bool(found)
+            if cooling_down():
+                break
         return filled
 
     def get_portfolio_summary(

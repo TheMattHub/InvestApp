@@ -23,6 +23,7 @@ from investapp.routers.prices import router as prices_router
 from investapp.routers.profile import router as profile_router
 from investapp.routers.recommendations import router as recommendations_router
 from investapp.routers.system import router as system_router
+from investapp.routers.transactions import router as transactions_router
 from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
@@ -350,6 +351,7 @@ def create_app() -> FastAPI:
     app.include_router(system_router)
     app.include_router(watchlist_router)
     app.include_router(portfolio_router)
+    app.include_router(transactions_router)
     app.include_router(virtual_portfolios_router)
     app.include_router(data_router)
     app.include_router(universe_router)

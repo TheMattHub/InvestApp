@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**705 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**729 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -26,6 +26,7 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `services/history_backfill.py` — `HistoryBackfillService.backfill_symbols(symbols, years=10, max_workers=4)` daemon-thread post-monitoring. Env: `INVESTAPP_BACKFILL_ENABLED=1`, `_TOP_N=400`, `_YEARS=10`, `_MAX_WORKERS=4`.
 - `services/app_settings.py` — DB-backed: `active_universe_budget=2500`, `tier_hot_size=500`, `tier_warm_size=1500`, `market_provider="multi"`, AI keys (`ai_provider=none|anthropic|local`, `anthropic_api_key`, `ai_local_base_url`, `ai_local_model`, `ai_model_default`, `ai_model_thorough`, `ai_monthly_budget_usd=90`, `ai_tier3_share_pct=0`, `ai_share_portfolio_weights=0`)
 - `services/db_backup.py` — `create_backup(keep)`: full gzip copy in `<db dir>/backups` minus `SECRET_KEYS`; new secrets must be added to `SECRET_KEYS`. `write_copy(target)` also serves `GET /api/data/full-copy`. CLI `investapp backup`
+- `services/transactions.py` — `TransactionService`: the record of buys, sells, dividends and fees, and the source of truth for what is owned. `apply(add=, correct=, delete=, restore=, unlist=) → TransactionChange` is the only way to change it: all or none, then `position()` replays each touched asset at average cost (buying fees included) and stores quantity, average price, first purchase date and the cost-weighted purchase FX rate in `holding_metadata` / `watchlist_entries`, where everything else reads them. Never write those two for an owned asset directly: the next trade would overwrite it. `undo(change)` reverses one call; `remove_holding(symbol)` forgets a mistake, a sale is a `sell` entry. A known `import_ref` is skipped and listed. Holdings without entries become one opening buy (`OPENING_BUYS_SQL`, at start-up and before each change). Request handlers use `routers/transactions.save()`, which also fetches the price and FX rate
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
 - `services/etf_holdings.py` — `EtfHoldingsService.refresh({isin: name}, max_age)`: full share lists of held ETFs from iShares, Vanguard and Invesco (undocumented website files; a failure keeps the old list and stores the reason). `services/company_exposure.py` — `CompanyExposureService.build()`: each company's weight through ETFs plus direct shares, and ETF overlap (complete lists only); Yahoo's top 10 stands in for a missing list. Lines join on ISIN, cleaned name, or ticker + first word + US/non-US listing
@@ -171,8 +172,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 ### Quick-action buttons (Dashboard + Markets cards)
 
 - `quickAddToWatchlist(...)` — POST `/api/watchlist/`; success → btn becomes "Watching" (disabled); 409 handled.
-- `POST /api/watchlist/` with a `quantity` for an asset that is watched but not owned turns it into a holding (`_watched_entry`); 409 only when it is owned already. The Watchlist page lists only what is not owned (`_watch_rows` in `ui.py`)
-- `openPortfolioModal(symbol, name, assetId, assetType, price, currency)` — opens `#pam-backdrop` (`.pam-backdrop`). Fields: shares (required, Enter submits), entry price (optional, pre-filled), purchase date (optional). 409 inline error; success → toast + invalidates `_portfolioInitialized`.
+- `POST /api/watchlist/` with a `quantity` for an asset that is watched but not owned turns it into a holding by recording a buy (`first_buy`); 409 only when it is owned already. The Watchlist page lists only what is not owned (`_watch_rows` in `ui.py`)
+- `openPortfolioModal(symbol, name, assetId, assetType, price, currency)` (first buy) and `openTradeModal({kind, symbol, name, currency, first?, tx?})` (buy more, sell, dividend; with `tx` it corrects or deletes that entry) share `#pam-backdrop` and post to `/api/transactions/`. A refused change shows its reason in the dialog; success → toast + `_portfolioChanged()`. `loadTrades()` fills "Trades and dividends" on the Portfolio page.
 - Arguments inside a double-quoted `onclick` need escaping: `{{ x|tojson|forceescape }}` in Jinja, `_esc(JSON.stringify(x))` in JS.
 - `showBuildToast(message, type='success'|'error')` — `#build-toast`, auto-hides 8 s.
 
@@ -194,6 +195,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `POST /api/system/initialize-catalog?include_web=false` → `{status, verified, active, message}`
 - `GET /api/portfolio/history?horizon=` (`1m|3m|6m|1a|3a|5a|ytd|max`, default `1a`) → `{base_currency, points:[{date,value}], missing_symbols}`: today's holdings priced on each past day at today's FX; not a replay of past trades
 - `POST /api/watchlist/` (JSON `WatchlistAddRequest`) → 201 or 409
+- `GET /api/transactions/?symbol=` (newest first), `POST /api/transactions/` (list of `TransactionInput`, all or none → 201 `TransactionChange`), `PUT|DELETE /api/transactions/{tx_id}`; 422 with a plain reason when the change makes no sense, such as selling more than is owned. `DELETE /api/watchlist/{symbol}` on a holding deletes its entries too; `PUT /api/portfolio/holdings/{id}/metadata` answers 409 once there is more than one trade
 - `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
 - `GET /api/ai/scorecard` → `{sources:[{source, pending, scored, hits, no_direction, unscored, assets, hit_rate, hit_rate_low, hit_rate_high, independent, avg_excess_return}], next_due}`; needs no AI provider
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup

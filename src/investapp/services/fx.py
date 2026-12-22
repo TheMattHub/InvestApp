@@ -48,9 +48,22 @@ def _mark_failed() -> None:
         _last_failed_at = time.monotonic()
 
 
+# Yahoo quotes some exchanges in a minor unit (LSE pence "GBp"/"GBX", JSE cents "ZAc", TASE
+# agorot "ILA"). Portfolio math sums prices across holdings as if they were all in the same
+# major unit, so a minor-unit price left unconverted inflates cost basis / value / P&L for that
+# holding by 100x. Keys are case-sensitive on purpose: "ZAc" is cents, "ZAC" is not a currency.
+MINOR_UNIT_CURRENCIES = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+
+
+def normalize_money(price: float | None, currency: str | None) -> tuple[float | None, str | None]:
+    if price is not None and currency in MINOR_UNIT_CURRENCIES:
+        return price / 100, MINOR_UNIT_CURRENCIES[currency]
+    return price, currency
+
+
 def normalize_currency(code: str | None) -> str | None:
     """Uppercase an ISO code; empty/None -> None. Minor units (GBp, GBX, ZAc, ILA) are handled
-    earlier by portfolio._normalize_money."""
+    earlier by normalize_money."""
     code = (code or "").strip().upper()
     return code or None
 

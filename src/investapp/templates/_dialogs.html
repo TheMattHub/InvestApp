@@ -1,38 +1,40 @@
 {% from "_macros.html" import ic %}
-<!-- Portfolio quick-add modal -->
+<!-- Record a buy, sale or dividend, or correct one -->
 <div id="pam-backdrop" class="pam-backdrop" role="dialog" aria-modal="true" aria-labelledby="pam-symbol"
      onclick="closePortfolioModal()">
-  <div class="pam-box" onclick="event.stopPropagation()">
+  <form class="pam-box" onclick="event.stopPropagation()" onsubmit="submitPortfolioModal(event)">
     <div class="pam-header">
       <div>
         <div class="trend-modal-title" id="pam-symbol"></div>
         <div class="trend-modal-sub" id="pam-name"></div>
       </div>
-      <button class="trend-modal-close" aria-label="Close" onclick="closePortfolioModal()">{{ ic('x') }}</button>
+      <button type="button" class="trend-modal-close" aria-label="Close" onclick="closePortfolioModal()">{{ ic('x') }}</button>
     </div>
     <div class="field-stack">
       <div>
-        <label class="form-label" for="pam-qty">Shares owned</label>
-        <input id="pam-qty" type="number" class="form-control" min="0.0001" step="any"
-               placeholder="e.g. 10"
-               onkeydown="if(event.key==='Enter') submitPortfolioModal()">
+        <label class="form-label" for="pam-qty" id="pam-qty-label"></label>
+        <input id="pam-qty" type="number" class="form-control" min="0" step="any" inputmode="decimal" placeholder="e.g. 10">
+      </div>
+      <div class="pam-trade">
+        <label class="form-label" for="pam-price" id="pam-price-label"></label>
+        <input id="pam-price" type="number" class="form-control" min="0" step="any" inputmode="decimal">
+      </div>
+      <div class="pam-trade">
+        <label class="form-label" for="pam-fee">Fees <span class="text-muted" style="font-weight:400;">(optional)</span></label>
+        <input id="pam-fee" type="number" class="form-control" min="0" step="any" inputmode="decimal" placeholder="0">
       </div>
       <div>
-        <label class="form-label" for="pam-price">Entry price <span class="text-muted" style="font-weight:400;">(optional)</span></label>
-        <input id="pam-price" type="number" class="form-control" min="0" step="any"
-               placeholder="Leave blank to use current price">
-      </div>
-      <div>
-        <label class="form-label" for="pam-date">Purchase date <span class="text-muted" style="font-weight:400;">(optional)</span></label>
+        <label class="form-label" for="pam-date" id="pam-date-label"></label>
         <input id="pam-date" type="date" class="form-control">
       </div>
-      <div id="pam-error" class="text-sm" style="color:var(--red);display:none;padding:4px 0;"></div>
+      <div id="pam-error" role="alert" class="text-sm" style="color:var(--red);display:none;padding:4px 0;"></div>
       <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
-        <button class="btn btn-ghost" onclick="closePortfolioModal()">Cancel</button>
-        <button id="pam-submit" class="btn btn-primary" onclick="submitPortfolioModal()">Add to portfolio</button>
+        <button type="button" id="pam-delete" class="btn btn-danger" style="margin-right:auto;" onclick="deleteTrade(this)">Delete</button>
+        <button type="button" class="btn btn-ghost" onclick="closePortfolioModal()">Cancel</button>
+        <button id="pam-submit" class="btn btn-primary"></button>
       </div>
     </div>
-  </div>
+  </form>
 </div>
 
 <!-- Deep dive modal -->
