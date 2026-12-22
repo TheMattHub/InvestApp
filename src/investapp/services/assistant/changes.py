@@ -249,14 +249,15 @@ class ChangeLog:
     def mode(self) -> str:
         return MODE_FULL if self._settings.get("assistant_mode") == MODE_FULL else MODE_ASK
 
-    def propose(self, title: str, changes: list[Change], source: str) -> ChangeSet | None:
+    def propose(self, title: str, changes: list[Change], source: str,
+                always_ask: bool = False) -> ChangeSet | None:
         """Log the list as proposed; in Full mode also apply it, unless a change always asks.
         None when there is nothing to change."""
         if not changes:
             return None
         set_id = self._repo.insert_assistant_changes(
             title, source, [c.model_dump(mode="json") for c in changes])
-        if self.mode() == MODE_FULL and not any(c.needs_ok for c in changes):
+        if self.mode() == MODE_FULL and not always_ask and not any(c.needs_ok for c in changes):
             return self.apply(set_id)
         return self.get(set_id)
 

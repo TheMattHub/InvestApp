@@ -1,6 +1,7 @@
 """One request in, one reply out: words for the person plus, when something would change, the list
 of changes. Everything here runs locally."""
 import re
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -9,7 +10,7 @@ from investapp.catalog import load_catalog
 from investapp.models import AssetCandidate
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import commands
-from investapp.services.assistant.assets import MAX_MATCHES, find_assets
+from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
 from investapp.services.assistant.changes import (
     Change,
     ChangeConflict,
@@ -37,12 +38,21 @@ class Choice(BaseModel):
     send: str  # the full request to send when picked
 
 
+class Source(BaseModel):
+    title: str
+    url: str
+    date: str = ""
+
+
 class Reply(BaseModel):
     text: str
     change_set: ChangeSet | None = None
     choices: list[Choice] = Field(default_factory=list)
     show: str | None = None  # a page to open
     start_setup: bool = False
+    sources: list[Source] = Field(default_factory=list)
+    cost_usd: float | None = None  # set when an AI answered
+    also: list["Reply"] = Field(default_factory=list)  # changes and questions that came up on the way
 
 
 class _Ask(Exception):
@@ -54,15 +64,29 @@ class _Ask(Exception):
 
 
 class AssistantService:
-    def __init__(self, repo: AppRepository) -> None:
+    """`talk` answers what the rules don't understand. `from_ai` marks requests written by an AI: they
+    may only tighten limits. `always_ask` holds back changes even in Full mode. A `spoken` request
+    always asks too, and says which asset it was understood as."""
+
+    def __init__(self, repo: AppRepository, talk: Callable[[str], Reply] | None = None,
+                 from_ai: bool = False, always_ask: bool = False,
+                 spoken: bool = False) -> None:
         self._repo = repo
+        self._talk = talk
+        self._from_ai = from_ai
+        self._always_ask = always_ask or spoken
+        self._spoken = spoken
+        self._understood: list[AssetCandidate] = []
         self._settings = AppSettingsService(repo)
         self.log = ChangeLog(repo, self._settings)
 
     def handle(self, text: str) -> Reply:
-        text = text.strip()
+        text = commands.digits(text.strip())
         try:
             intent = commands.parse(text)
+            if self._talk and (intent is None or text.endswith("?") or self._is_about_an_unknown_tag(intent)):
+                if intent is None or intent.kind not in ("show", "help"):
+                    return self._talk(text)
             if intent is None:
                 return Reply(text="I didn't understand that. I read short requests like these:",
                              choices=[Choice(label=e, send=e) for e in EXAMPLES])
@@ -74,6 +98,11 @@ class AssistantService:
                 Choice(label=r, send=text.replace(exc.token, r, 1)) for r in exc.readings])
         except (commands.CommandError, InvalidChange, ChangeConflict) as exc:
             return Reply(text=str(exc))
+
+    def _is_about_an_unknown_tag(self, intent: commands.Intent) -> bool:
+        """"Avoid losing money in a crash" reads like "avoid energy" to the rules."""
+        return intent.kind in ("exclude", "allow", "prefer") and intent.args["tag"] not in self._tags() \
+            and intent.args["tag"] not in {r.lower() for r in REGION_OPTIONS}
 
     def run_setup(self, answers: SetupAnswers) -> Reply:
         wrong = answers.check()
@@ -107,11 +136,16 @@ class AssistantService:
 
     def _offer(self, title: str, changes: list[Change], source: str = "request", note: str = "",
                unchanged: str = "Nothing to change: it is already like that.") -> Reply:
-        found = self.log.propose(title, changes, source)
+        found = self.log.propose(title, changes, "ai" if self._from_ai else source, self._always_ask)
         if found is None:
             return Reply(text=unchanged)
         text = "Done. You can undo it." if found.status == "applied" else "Here is what would change."
-        return Reply(text=f"{note} {text}".strip(), change_set=found)
+        reply = Reply(text=f"{note} {text}".strip(), change_set=found)
+        if self._spoken and self._understood:
+            names = "; ".join(f"{a.symbol}, {a.name}" + (f" (ISIN {a.isin})" if a.isin else "")
+                              for a in self._understood)
+            reply.text = f"I understood {names}. Please check the name. {reply.text}"
+        return reply
 
     def _held(self) -> list[AssetCandidate]:
         """Followed assets as candidates, so that they are found even when no list knows them."""
@@ -124,6 +158,11 @@ class AssistantService:
         ]
 
     def _asset(self, text: str, phrase: str, held: bool = False) -> AssetCandidate:
+        found = self._match(text, phrase, held)
+        self._understood.append(found)
+        return found
+
+    def _match(self, text: str, phrase: str, held: bool) -> AssetCandidate:
         """The one asset the phrase means, or a question. Followed assets are tried first."""
         found = find_assets(phrase, self._held())
         if held and not found:
@@ -132,14 +171,22 @@ class AssistantService:
             found = find_assets(phrase, load_catalog()) or found
         if len(found) == 1:
             return found[0]
+        spot = re.compile(re.escape(phrase), re.IGNORECASE)
+
+        def choices(assets: list[AssetCandidate]) -> list[Choice]:
+            return [Choice(label=f"{a.symbol}, {a.name}", send=spot.sub(lambda _: a.symbol, text, count=1))
+                    for a in assets[:MAX_MATCHES]]
+
         if not found:
+            close = similar_assets(phrase, load_catalog())
+            if close:
+                raise _Ask(Reply(text=f"I don't find {phrase}. Did you mean one of these?", choices=choices(close)))
+            if self._talk:  # "that Italian utility": a description, not a name
+                raise _Ask(self._talk(text))
             raise _Ask(Reply(
                 text=f"I don't find an asset called {phrase}. Try its ticker or its ISIN."))
         more = " There are more, so a fuller name helps." if len(found) > MAX_MATCHES else ""
-        spot = re.compile(re.escape(phrase), re.IGNORECASE)
-        raise _Ask(Reply(text=f"Which {phrase} do you mean?{more}", choices=[
-            Choice(label=f"{a.symbol}, {a.name}", send=spot.sub(lambda _: a.symbol, text, count=1))
-            for a in found[:MAX_MATCHES]]))
+        raise _Ask(Reply(text=f"Which {phrase} do you mean?{more}", choices=choices(found)))
 
     def _holding(self, text: str, phrase: str) -> tuple[AssetCandidate, dict]:
         asset = self._asset(text, phrase, held=True)
@@ -222,7 +269,10 @@ class AssistantService:
         return stored[0] if stored else ProfileService().default_profile()
 
     def _do_cap(self, text: str, key: str, value: float) -> Reply:
-        return self._offer("Change a limit", cap_change(self._repo, self._settings, key, value))
+        changes = cap_change(self._repo, self._settings, key, value)
+        if self._from_ai and any(c.needs_ok for c in changes):
+            raise InvalidChange("Only you can raise a limit. Type it yourself, for example “max 8% per stock”.")
+        return self._offer("Change a limit", changes)
 
     def _do_watch(self, text: str, assets: list[str]) -> Reply:
         changes, known = [], []

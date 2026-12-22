@@ -1,7 +1,7 @@
 {% from "_macros.html" import ic %}
 <section id="page-assistant" class="page">
   <div class="page-header">
-    <div><h1>Assistant</h1><p>Say what you own or what you want. Every change is listed and can be undone.</p></div>
+    <div><h1>Assistant</h1><p>Ask a question, or say what you own or want. Every change is listed and can be undone.</p></div>
   </div>
 
   <div class="grid-2">
@@ -10,9 +10,11 @@
       <div id="as-setup" class="as-setup" hidden></div>
       <form id="as-form" class="as-form">
         <label class="sr-only" for="as-input">Your request</label>
-        <input id="as-input" type="text" maxlength="500" autocomplete="off" placeholder="For example: I own 10 VWCE at 110" />
+        <input id="as-input" type="text" maxlength="2000" autocomplete="off" placeholder="For example: I own 10 VWCE at 110" />
+        <button class="btn btn-ghost as-mic" type="button" id="as-mic" aria-label="Speak" aria-pressed="false" onclick="toggleListening()" hidden>{{ ic('mic') }}</button>
         <button class="btn btn-ghost" type="submit" aria-label="Send">{{ ic('send') }}<span class="hide-phone-label">Send</span></button>
       </form>
+      <p id="as-voice" class="text-sm text-muted as-voice" role="status" hidden></p>
     </div>
 
     <div class="stack">
@@ -28,6 +30,8 @@
         <div class="card-head"><h2>Recent changes</h2></div>
         <div id="as-recent" class="plain-list"></div>
       </div>
+      <p id="as-ai" class="text-sm text-muted"></p>
+      <button type="button" class="btn btn-ghost" onclick="newConversation()">{{ ic('plus') }}New conversation</button>
       <button type="button" class="btn btn-ghost" onclick="startAssistantSetup()">{{ ic('sliders-horizontal') }}Go through the setup questions</button>
     </div>
   </div>

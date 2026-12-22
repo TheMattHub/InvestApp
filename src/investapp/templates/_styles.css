@@ -291,6 +291,11 @@ p + .seg-row { margin-top: 14px; }
 .as-choices { display: flex; flex-wrap: wrap; gap: 8px; } .as-choices .chip-label { background: none; text-align: left; font-family: inherit; }
 .as-form { display: flex; gap: 10px; padding-top: 16px; border-top: 1px solid var(--border); }
 .as-form input { flex: 1; min-width: 0; }
+.as-mic[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.as-voice { padding-top: 10px; } .as-voice .btn { margin: 8px 8px 0 0; }
+.as-text { display: grid; gap: 10px; overflow-wrap: anywhere; } .as-text ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.as-sources { font-size: 0.83rem; color: var(--subtle); display: grid; gap: 4px; } .as-sources a { color: var(--accent); }
+.as-wait { color: var(--subtle); }
 .as-card:has(.as-setup:not([hidden])) { min-height: 0; }
 .as-setup { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
 .as-step { font-family: var(--display); font-size: 1.6rem; font-weight: 500; margin: 12px 0 8px; outline: none; }

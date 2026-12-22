@@ -1304,6 +1304,7 @@
     const secretIsSet = {};
     const secretPlaceholders = {};  // original placeholder text, restored after a clear
     const shareEl = document.getElementById('cfg-ai-share-portfolio-weights');
+    const searchEl = document.getElementById('cfg-assistant-web-search');
     const saveBtn = document.getElementById('cfg-save-btn');
 
     // A "clear" button next to a stored secret: it marks the secret as unset, so saving sends ""
@@ -1352,6 +1353,7 @@
         }
         showAiFields();
         if (shareEl) shareEl.checked = cfg['ai_share_portfolio_weights'] === '1';
+        if (searchEl) searchEl.checked = cfg['assistant_web_search'] !== '0';
       })
       .catch(() => {});
 
@@ -1367,6 +1369,7 @@
         }
         // The AI client only treats "1" as on.
         if (shareEl) payload['ai_share_portfolio_weights'] = shareEl.checked ? '1' : '0';
+        if (searchEl) payload['assistant_web_search'] = searchEl.checked ? '1' : '0';
         try {
           const r = await fetch('/api/config/', {
             method: 'POST',
@@ -2200,8 +2203,44 @@
   // Plain requests are read on the server by rules; each reply can carry a list of changes.
   let _asState = null;       // GET /api/assistant/
   let _asTurns = [];         // { me } or { reply }; kept for this tab, so a reload keeps the talk
-  let _asStep = 0, _asAnswers = null, _setupPutOff = false;
+  let _asStep = 0, _asAnswers = null, _setupPutOff = false, _asBusy = false;
+  let _asTalk = null;        // names the conversation the AI remembers
   try { _asTurns = JSON.parse(sessionStorage.getItem('investapp-assistant') || '[]'); } catch (e) { /* starts empty */ }
+
+  try { _asTalk = sessionStorage.getItem('investapp-assistant-talk'); } catch (e) { /* a new one */ }
+  if (!_asTalk) _newTalkId();
+  function _newTalkId() {
+    _asTalk = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    try { sessionStorage.setItem('investapp-assistant-talk', _asTalk); } catch (e) { /* lasts until a reload */ }
+  }
+  function newConversation() {
+    _asFetch('/conversations/' + _asTalk, null, 'DELETE').catch(() => {});
+    _newTalkId();
+    _asTurns = [];
+    _drawAssistantLog();
+    document.getElementById('as-input').focus();
+  }
+  // The AI writes plain text with a few **bold** words and "- " lists; everything is escaped first.
+  function _asText(text) {
+    return '<div class="as-text">' + _esc(text).split(/\n{2,}/).map(block => {
+      const bold = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      let html = '', items = [];
+      const flush = () => { if (items.length) html += `<ul>${items.join('')}</ul>`; items = []; };
+      block.split('\n').forEach(line => {
+        const m = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)/);
+        if (m) items.push(`<li>${bold(m[1])}</li>`);
+        else if (line.trim()) { flush(); html += `<p>${bold(line)}</p>`; }
+      });
+      flush();
+      return html;
+    }).join('') + '</div>';
+  }
+  function _asFootnotes(reply) {
+    let html = (reply.sources || []).filter(s => /^https:\/\//.test(s.url)).map(s =>
+      `<span><a href="${_esc(s.url)}" target="_blank" rel="noopener noreferrer">${_esc(s.title)}</a>${s.date ? `, ${_esc(s.date)}` : ''}</span>`).join('');
+    if (reply.cost_usd) html += `<span>AI answer, ${reply.cost_usd < 0.01 ? 'under 1 cent' : 'about ' + Math.round(reply.cost_usd * 100) + ' US cents'}. An opinion, not advice.</span>`;
+    return html ? `<div class="as-sources">${html}</div>` : '';
+  }
 
   async function _asFetch(path, body, method) {
     const r = await fetch('/api/assistant' + path, {
@@ -2236,7 +2275,7 @@
 
   function _asReply(reply, i) {
     const set = reply.change_set;
-    let html = reply.text ? `<p>${_esc(reply.text)}</p>` : '';
+    let html = reply.text ? _asText(reply.text) + _asFootnotes(reply) : '';
     if (set) {
       html += `<div class="as-set"><h3>${_esc(set.title)}</h3>${_asLines(set)}<div class="btn-row">${
         set.status === 'proposed'
@@ -2256,11 +2295,11 @@
   function _drawAssistantLog() {
     try { sessionStorage.setItem('investapp-assistant', JSON.stringify(_asTurns.slice(-30))); } catch (e) { /* not kept */ }
     const log = document.getElementById('as-log');
-    const empty = `<div class="as-turn"><p>Tell me about what you own, what you want to follow, or how much risk you want. I can't place trades.</p>
+    const empty = `<div class="as-turn"><p>${_asState && _asState.can_talk ? 'Ask me about a strategy, a product or the markets, or tell me what you own.' : 'Tell me about what you own, what you want to follow, or how much risk you want.'} I can't place trades.</p>
       <div class="as-choices">${(_asState ? _asState.examples : []).map((e, i) =>
         `<button class="chip-label" onclick="fillAssistant(${i})">${_esc(e)}</button>`).join('')}</div></div>`;
     log.innerHTML = _asTurns.length ? _asTurns.map((t, i) =>
-      t.me ? `<div class="as-me">${_esc(t.me)}</div>` : _asReply(t.reply, i)).join('') : empty;
+      t.me ? `<div class="as-me">${_esc(t.me)}</div>` : _asReply(t.reply, i)).join('') + (_asBusy ? '<p class="as-wait">Thinking…</p>' : '') : empty;
     // Show the last request at the top, so a long answer is read from its start.
     const last = [...log.querySelectorAll('.as-me')].pop() || log.lastElementChild;
     const from = last && log.lastElementChild.offsetHeight > log.clientHeight ? log.lastElementChild : last;
@@ -2282,37 +2321,49 @@
     document.getElementById('as-mode-text').textContent = _asState.mode === 'full'
       ? 'Changes happen at once, with Undo. Taking out a holding and raising a limit still ask.'
       : 'You see the list first and confirm it with one tap.';
+    document.getElementById('as-ai').innerHTML = _asState.can_talk
+      ? 'Questions are answered by the AI chosen in Settings. Amounts and dates you type are hidden from a cloud AI.'
+      : 'Short requests work without an AI. To discuss strategies and markets, <a href="#config">set one up in Settings</a>.';
     document.getElementById('as-recent').innerHTML = _asState.recent.length ? _asState.recent.slice(0, 8).map(s => `
       <details class="as-past"><summary><span><b>${_esc(s.title)}</b><small>${_day(s.created_at)}${s.status === 'undone' ? ', undone' : ''}</small></span>${_ic('chevron-down')}</summary>
         ${_asLines(s)}${s.status === 'applied' ? `<button class="btn btn-ghost btn-sm" onclick="decideChange(${s.set_id}, 'undo')">Undo</button>` : ''}</details>`).join('')
       : '<p class="text-sm text-muted">Nothing yet. Changes you make here are listed with an Undo.</p>';
   }
 
-  async function sendToAssistant(text) {
+  async function sendToAssistant(text, spoken) {
     text = text.trim();
-    if (!text) return;
+    if (!text || _asBusy) return;
+    const talk = _asTalk;
     _asTurns.push({ me: text });
+    _asBusy = true;
     _drawAssistantLog();
     let reply;
-    try { reply = await _asFetch('/message', { text }); }
+    try { reply = await _asFetch('/message', { text, spoken: !!spoken, conversation: talk }); }
     catch (e) { reply = { text: e.message }; }
+    _asBusy = false;
+    if (talk !== _asTalk) { _drawAssistantLog(); return; }  // a new conversation was started meanwhile
     if (reply.show) { _asTurns.pop(); _drawAssistantLog(); showPage(reply.show); return; }
     await _afterReply(reply);
+    if (spoken) _readAloud(reply);
     if (reply.start_setup) startAssistantSetup();
   }
   document.getElementById('as-form').addEventListener('submit', e => {
     e.preventDefault();
     const input = document.getElementById('as-input');
+    if (_asBusy) return;
     const text = input.value;
     input.value = '';
-    sendToAssistant(text);
+    if (_listener) _listener.abort();
+    _voiceNote('');
+    sendToAssistant(text, _heard);
+    _heard = false;
   });
 
   async function _afterReply(reply) {
-    if (reply.change_set) _syncChange(reply.change_set);
-    _asTurns.push({ reply });
+    const parts = [reply, ...(reply.also || [])];
+    parts.forEach(p => { if (p.change_set) _syncChange(p.change_set); _asTurns.push({ reply: p }); });
     _drawAssistantLog();
-    if (reply.change_set && reply.change_set.status !== 'proposed') await _refreshAssistantSide();
+    if (parts.some(p => p.change_set && p.change_set.status !== 'proposed')) await _refreshAssistantSide();
   }
   // The same list can stand in the talk more than once: all copies follow its state.
   function _syncChange(set) {
@@ -2338,6 +2389,71 @@
         last.insertAdjacentHTML('beforeend', `<div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="decideChange(${id}, 'undo', true)">Undo anyway</button></div>`);
       }
     }
+  }
+
+  // ── Voice ────────────────────────────────
+  // What was heard goes into the box to be read and corrected; it is never sent by itself. Speech
+  // stays on the device where the browser can do that. Otherwise the browser sends the sound to its
+  // maker, amounts included, so that needs a yes first.
+  const _Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let _listener = null, _heard = false;
+  if (_Speech && window.isSecureContext) document.getElementById('as-mic').hidden = false;
+
+  function _voiceNote(html) {
+    const el = document.getElementById('as-voice');
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+  async function toggleListening() {
+    if (_listener) { _listener.stop(); return; }
+    const lang = navigator.language || 'en-US', where = { langs: [lang], processLocally: true };
+    let local = 'unavailable';
+    try { if (_Speech.available) local = await _Speech.available(where); } catch (e) { /* not on this device */ }
+    if (local === 'downloadable' || local === 'downloading') {
+      _voiceNote('Getting the speech pack for your language. This happens once.');
+      try { local = await _Speech.install(where) ? 'available' : 'unavailable'; } catch (e) { local = 'unavailable'; }
+    }
+    if (local === 'available') { _listen(lang, true); return; }
+    let agreed = false;
+    try { agreed = localStorage.getItem('investapp-voice-online') === 'yes'; } catch (e) { /* asks each time */ }
+    if (agreed) { _listen(lang, false); return; }
+    _voiceNote(`This browser can't turn speech into text on your device. It would send the sound to the browser's maker, including any amounts you say. Your keyboard's own microphone also works in the box above.<br>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="allowOnlineVoice()">Use it anyway</button><button type="button" class="btn btn-ghost btn-sm" onclick="_voiceNote('')">No</button>`);
+  }
+  function allowOnlineVoice() {
+    try { localStorage.setItem('investapp-voice-online', 'yes'); } catch (e) { /* asks again next time */ }
+    _listen(navigator.language || 'en-US', false);
+  }
+  function _listen(lang, local) {
+    const input = document.getElementById('as-input'), mic = document.getElementById('as-mic');
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    const l = _listener = new _Speech();
+    l.lang = lang;
+    l.interimResults = true;
+    if (local) l.processLocally = true;
+    let problem = '';
+    l.onresult = e => { input.value = [...e.results].map(r => r[0].transcript).join(' ').trim(); _heard = true; };
+    l.onerror = e => { problem = { 'not-allowed': 'The microphone is blocked for this page.', 'no-speech': 'I heard nothing. Try again.', aborted: '' }[e.error] ?? 'Listening did not work. You can type instead.'; };
+    l.onend = () => {
+      _listener = null;
+      mic.setAttribute('aria-pressed', 'false');
+      _voiceNote(problem ? _esc(problem) : input.value && _heard ? 'Check the names and amounts, then press Send.' : '');
+      input.focus();
+    };
+    mic.setAttribute('aria-pressed', 'true');
+    _voiceNote('Listening…');
+    try { l.start(); } catch (e) { l.onerror({ error: 'failed' }); l.onend(); }
+  }
+  // Only voices that live on the device: the answer can hold amounts.
+  function _readAloud(reply) {
+    if (!window.speechSynthesis) return;
+    const lang = (navigator.language || 'en').slice(0, 2);
+    const voice = speechSynthesis.getVoices().find(v => v.localService && v.lang.startsWith(lang));
+    const text = [reply, ...(reply.also || [])].map(r => r.text).filter(Boolean).join(' ').replace(/\*\*/g, '');
+    if (!voice || !text) return;
+    const say = new SpeechSynthesisUtterance(text);
+    say.voice = voice;
+    speechSynthesis.speak(say);
   }
 
   async function setAssistantMode(mode) {

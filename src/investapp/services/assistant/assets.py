@@ -1,4 +1,5 @@
 """Find the asset a person means by a ticker, an ISIN or (part of) its name. Local only."""
+import difflib
 import re
 from collections.abc import Iterable
 
@@ -55,3 +56,22 @@ def find_assets(phrase: str, pool: Iterable[AssetCandidate]) -> list[AssetCandid
     ]
     partial.sort(key=lambda a: (_core_name(a.name)[: len(wanted)] != wanted, len(a.name), a.symbol))
     return partial[: MAX_MATCHES + 1]
+
+
+def similar_assets(phrase: str, pool: Iterable[AssetCandidate]) -> list[AssetCandidate]:
+    """Close spellings, for a typo or a misheard name ("Volkswagon", "enell"). These are guesses:
+    offer them as a question and never act on one."""
+    wanted = " ".join(_core_name(phrase) or _words(phrase))
+    if len(wanted) < 3:
+        return []
+    joined = wanted.replace(" ", "")  # a ticker spelled out loud: "V W C E"
+    scored = []
+    for a in {a.symbol.upper(): a for a in pool}.values():
+        name = _core_name(a.name)
+        parts = [" ".join(name), " ".join(name[: len(wanted.split())])]
+        score = max(difflib.SequenceMatcher(None, wanted, p).ratio() for p in parts)
+        if joined.upper() == a.symbol.upper().split(".")[0]:
+            score = 1.0
+        if score >= 0.75:
+            scored.append((-score, len(a.name), a.symbol, a))
+    return [s[-1] for s in sorted(scored, key=lambda s: s[:3])[:MAX_MATCHES]]

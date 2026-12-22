@@ -4,7 +4,10 @@ import threading
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from investapp.services.ai_budget import AiBudget
+from investapp.services.ai_client import AiClient
 from investapp.services.app_settings import AppSettingsService
+from investapp.services.assistant import chat
 from investapp.services.assistant.changes import (
     MODE_ASK,
     MODE_FULL,
@@ -28,6 +31,15 @@ def get_repository() -> AppRepository:
     return AppRepository()
 
 
+def _make_client(repo: AppRepository, settings: AppSettingsService) -> AiClient:
+    return AiClient(repo, settings, AiBudget(repo, settings))
+
+
+def _chat(repo: AppRepository) -> chat.Chat:
+    settings = AppSettingsService(repo)
+    return chat.Chat(repo, settings, _make_client(repo, settings))
+
+
 def refresh_ranking() -> None:
     """Rank again after a profile change, as saving the profile form does. One at a time: a change
     made during a run is picked up by the next scheduled check."""
@@ -48,7 +60,9 @@ def _after(found: ChangeSet | None, tasks: BackgroundTasks) -> None:
 
 
 class Message(BaseModel):
-    text: str = Field(min_length=1, max_length=500)
+    text: str = Field(min_length=1, max_length=2000)
+    spoken: bool = False
+    conversation: str = Field(default="default", pattern=r"^[\w-]{1,64}$")
 
 
 class ModeRequest(BaseModel):
@@ -61,6 +75,7 @@ def state(repo: AppRepository = Depends(get_repository)) -> dict:
     stored = repo.get_profile()
     return {
         "mode": service.log.mode(),
+        "can_talk": _chat(repo).available(),
         "has_profile": stored is not None,
         "setup": steps(stored[0] if stored else None),
         "examples": EXAMPLES,
@@ -77,9 +92,18 @@ def set_mode(request: ModeRequest, repo: AppRepository = Depends(get_repository)
 @router.post("/message")
 def message(request: Message, tasks: BackgroundTasks,
             repo: AppRepository = Depends(get_repository)) -> Reply:
-    reply = AssistantService(repo).handle(request.text)
-    _after(reply.change_set, tasks)
+    talker = _chat(repo)
+    talk = (lambda text: talker.say(text, request.conversation, request.spoken)) if talker.available() else None
+    reply = AssistantService(repo, talk, spoken=request.spoken).handle(request.text)
+    for part in (reply, *reply.also):
+        _after(part.change_set, tasks)
     return reply
+
+
+@router.delete("/conversations/{conversation}")
+def forget(conversation: str) -> dict:
+    chat.forget(conversation)
+    return {"ok": True}
 
 
 @router.post("/setup")

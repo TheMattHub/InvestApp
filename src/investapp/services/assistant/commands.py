@@ -53,6 +53,34 @@ def to_number(token: str) -> float:
     return float(raw) * factor
 
 
+_ONES = {w: i for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+    "sixteen seventeen eighteen nineteen".split())}
+_ONES |= {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 1_000_000}
+_WORD = "(?:" + "|".join([*_ONES, *_SCALES]) + ")"
+_SPELLED_RE = re.compile(
+    rf"\b(?P<run>(?:an?\s+(?=(?:hundred|thousand|million)\b))?{_WORD}"
+    rf"(?:(?:\s+and\s+|[\s-]+){_WORD})*)(?=\s+(?:more\s+)?(?:shares?|units?|euros?|dollars?|pounds?|percent|per cent)\b)",
+    re.IGNORECASE)
+
+
+def digits(text: str) -> str:
+    """Turns "forty shares" into "40 shares": speech often spells amounts out. English, and only before a
+    unit or a currency, so that a name such as Capital One stays as it is."""
+    def swap(m: re.Match) -> str:
+        total = part = 0
+        for word in re.findall(r"[a-z]+", m["run"].lower()):
+            if word in _ONES:
+                part += _ONES[word]
+            elif word == "hundred":
+                part = (part or 1) * 100
+            elif word in _SCALES:
+                total, part = total + (part or 1) * _SCALES[word], 0
+        return str(total + part)
+    return re.sub(r"(\d) ?(?:percent|per cent)\b", r"\1%", _SPELLED_RE.sub(swap, text), flags=re.IGNORECASE)
+
+
 # --- Dates -----------------------------------------------------------------------------------
 
 _DATE_PATTERNS = [
