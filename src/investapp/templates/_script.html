@@ -1684,29 +1684,44 @@
   })();
 
   // ── Connection for another assistant ─────
-  async function _connection(method) {
-    const box = document.getElementById('mcp-key');
+  async function _connection(method, path, body) {
+    const el = id => document.getElementById('mcp-' + id);
     let found;
     try {
-      const r = await fetch('/api/connection', { method });
+      const r = await fetch('/api/connection' + (path || ''), {
+        method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
       if (!r.ok) throw new Error(`The server answered ${r.status}.`);
       found = await r.json();
-    } catch (e) { document.getElementById('mcp-state').textContent = 'This did not work. ' + e.message; return; }
-    document.getElementById('mcp-state').textContent = found.since ? `On, with a key made on ${_day(found.since)}.` : 'Off.';
-    document.getElementById('mcp-create').textContent = found.since ? 'Replace the key' : 'Create a key';
-    document.getElementById('mcp-off').hidden = !found.since;
-    box.hidden = !found.key;
+    } catch (e) {
+      if (method !== 'GET') await _connection('GET');  // show what really holds
+      el('state').textContent = 'This did not work. ' + e.message;
+      return;
+    }
+    const on = !!found.since;
+    el('state').textContent = on ? `On, with a key made on ${_day(found.since)}.` : 'Off.';
+    el('start').hidden = on;
+    el('accept').checked = false;
+    el('create').disabled = !on;
+    el('create').textContent = on ? 'Replace the key' : 'Create a key';
+    el('off').hidden = el('shares').hidden = !on;
+    for (const [name, shared] of Object.entries(found.shares)) el(name).checked = shared;
+    el('weights').disabled = !found.shares.holdings;
+    if (method === 'PUT') return;  // a key just made stays on screen
     const address = location.origin + '/mcp';
-    document.getElementById('mcp-address').textContent = found.key ? address : '';
-    document.getElementById('mcp-secret').textContent = found.key || '';
-    document.getElementById('mcp-command').textContent = found.key
+    el('key').hidden = !found.key;
+    el('address').textContent = found.key ? address : '';
+    el('secret').textContent = found.key || '';
+    el('command').textContent = found.key
       ? `claude mcp add --transport http investapp ${address} --header "Authorization: Bearer ${found.key}"` : '';
   }
   function createConnection() {
     if (!document.getElementById('mcp-off').hidden && !confirm('Replace the key? The old one stops working at once.')) return;
-    _connection('POST');
+    _connection('POST', '', { accepted: true });
   }
-  function endConnection() { _connection('DELETE'); }
+  function saveConnectionShares() {
+    const is = name => document.getElementById('mcp-' + name).checked;
+    _connection('PUT', '/shares', { profile: is('profile'), holdings: is('holdings'), weights: is('weights') && is('holdings') });
+  }
 
   // ── AI test connection + spend meter ─────
   document.getElementById('cfg-ai-test-btn')?.addEventListener('click', async () => {

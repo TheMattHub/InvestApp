@@ -85,8 +85,18 @@ recognition you can speak instead of typing: you check the text before sending i
 request always shows the exact asset for you to confirm. Answers are opinions, not financial advice.
 
 **Connect another assistant.** If you already use an AI assistant that supports MCP, such as Claude Code,
-create a key under **Settings** and it can look things up in InvestApp and leave requests for you. It never
-gets amounts, and nothing changes until you review the request and say yes. This is off by default.
+create a key under **Settings** and it can look up markets, use your practice portfolios and leave requests
+that wait for your yes. This is off by default. Before you use it:
+
+- What the assistant reads goes to the company that runs it, unless its model runs on your own computer. So
+  does everything you type to it. InvestApp cannot tell which AI is connected.
+- It never gets amounts, share counts or cash from InvestApp. Your profile, the names of what you own and
+  their percentages have a switch each, all off at first.
+- An assistant that works on the same computer may be able to open InvestApp's pages or its database file and
+  see everything. Don't start it in InvestApp's folder or let it read that folder, and
+  [set a login](#use-from-a-phone).
+- The private choice is a model on your own computer, set up under AI analysts in Settings and used on the
+  Assistant page. Then nothing goes to an AI company.
 
 ---
 

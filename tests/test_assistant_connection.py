@@ -1,6 +1,7 @@
 """The connection for another assistant: who gets in, what it can learn, and that nothing happens
 without the person."""
 import json
+from datetime import date, timedelta
 from types import SimpleNamespace as NS
 
 import pytest
@@ -30,6 +31,7 @@ def repo(monkeypatch, tmp_path):
     for module in (service_module, tools):
         monkeypatch.setattr(module, "load_catalog", lambda: [*ASSETS, TRADED])
     monkeypatch.setattr(tools.market_context, "build", lambda repo: {"macro": [], "regions": {}})
+    monkeypatch.setattr(connection, "_prices", NS(fetch_historical_prices=lambda *a: []))
     monkeypatch.setattr(tools, "_news", NS(fetch_market_news=lambda: [], fetch_news_for_symbols=lambda s: []))
     init_db()
     repo = AppRepository()
@@ -45,7 +47,15 @@ def web(repo):
 
 @pytest.fixture()
 def key(web):
-    return web.post("/api/connection").json()["key"]
+    return make_key(web)
+
+
+def make_key(web):
+    return web.post("/api/connection", json={"accepted": True}).json()["key"]
+
+
+def share(web, **what):
+    return web.put("/api/connection/shares", json=what).json()["shares"]
 
 
 def old(web, key, method, **params):
@@ -71,14 +81,21 @@ def use(web, key, name, **args):
 # --- Who gets in -----------------------------------------------------------------------------
 
 def test_it_is_off_until_a_key_is_made_and_off_again_after(web, repo):
-    assert web.get("/api/connection").json() == {"since": None}
+    off = {"since": None, "shares": {"profile": False, "holdings": False, "weights": False}}
+    assert web.get("/api/connection").json() == off
+    for body in (None, {}, {"accepted": False}):  # the warning comes first
+        assert web.post("/api/connection", json=body).status_code == 422
+    assert web.put("/api/connection/shares", json={"profile": True}).status_code == 409
+    assert web.get("/api/connection").json() == off
     assert old(web, "", "ping").status_code == old(web, "investapp_x", "ping").status_code == 404
-    first = web.post("/api/connection").json()["key"]
+    first = make_key(web)
+    assert share(web, holdings=True, profile=True)["holdings"]
     assert old(web, first, "ping").json()["result"] == {}
-    second = web.post("/api/connection").json()["key"]
+    second = make_key(web)
+    assert web.get("/api/connection").json()["shares"]["holdings"]
     assert old(web, first, "ping").status_code == 401 and old(web, second, "ping").status_code == 200
     assert "key" not in web.get("/api/connection").json()
-    web.delete("/api/connection")
+    assert web.delete("/api/connection").json() == off
     assert old(web, second, "ping").status_code == 404
 
 
@@ -105,7 +122,8 @@ def test_with_a_login_the_key_opens_this_path_only(repo, monkeypatch):
     bearer = {"Authorization": f"Bearer {key}"}
     for path in ("/api/connection", "/api/assistant/", "/mcp/x"):
         assert web.get(path, headers=bearer).status_code == 401, path
-    assert web.post("/api/connection", headers=bearer).status_code == 401
+    assert web.post("/api/connection", headers=bearer, json={"accepted": True}).status_code == 401
+    assert web.put("/api/connection/shares", headers=bearer, json={"profile": True}).status_code == 401
 
 
 def test_other_websites_are_refused(web, key):
@@ -180,16 +198,70 @@ def _own(repo, text):
 
 def test_no_amounts_and_weights_only_when_shared(web, key, repo):
     _own(repo, "I own 43 VWCE at 101.57 on 2024-03-15")
+    repo.save_settings({"ai_share_portfolio_weights": "1"})  # that one is about InvestApp's own cloud AI
+    share(web, profile=True, holdings=True)
     text, failed = use(web, key, "get_situation")
     found = json.loads(text)
-    assert not failed and found["holdings"] == ["VWCE.DE"] and "not shared" in found["weights"]
+    assert not failed and found["holdings"] == ["VWCE.DE"] and "weights" not in found and "profile" in found
     for figure in ("43", "101.57", "4,367", "7777", "7,777", "333", "[N", "to_invest", "portfolio_value"):
         assert figure not in text, figure
-    repo.save_settings({"ai_share_portfolio_weights": "1"})
-    assert "not shared" not in use(web, key, "get_situation")[0]
+    share(web, holdings=True, weights=True)
+    found = json.loads(use(web, key, "get_situation")[0])
+    assert set(found) == {"holdings", "weights", "not_shared"}
+
+
+def test_with_the_switches_off_it_learns_nothing_about_the_person(web, key, repo, monkeypatch):
+    _own(repo, "I own 43 VWCE at 101.57 on 2024-03-15")
+    everything_off = json.loads(use(web, key, "get_situation")[0])
+    assert everything_off == {"not_shared": ["profile and limits", "what they own", "percentages"]}
+    assert share(web, weights=True) == {"profile": False, "holdings": False, "weights": False}  # needs the names
+    share(web, profile=True)
+    assert set(json.loads(use(web, key, "get_situation")[0])) == {"profile", "limits", "not_shared"}
+
+
+def test_an_asset_that_is_owned_looks_like_any_other(web, key, repo, monkeypatch):
+    """Stored prices and ratings exist for what is followed, so they would tell."""
+    _own(repo, "I own 43 VWCE at 101.57 on 2024-03-15")
+    today = date.today()
+    bars = [{"recorded_at": (today - timedelta(days=d)).isoformat(), "price": p} for d, p in ((92, 100.0), (0, 110.0))]
+    monkeypatch.setattr(connection, "_prices", NS(fetch_historical_prices=lambda *a: bars))
+    monkeypatch.setattr(AppRepository, "latest_decisions", lambda self, symbols, source: {
+        "VWCE.DE": {"rating": "buy", "created_at": "2026-12-01"}})
+    owned, other = (json.loads(use(web, key, "get_asset", symbol=s)[0]) for s in ("VWCE.DE", "VOW3.DE"))
+    assert set(owned) - {"isin"} == set(other) - {"isin"}
+    assert owned["returns"] == other["returns"] == {"3m": "10.0%", "1y": None, "3y": None}
+    share(web, holdings=True)
+    assert "investapp_rating" in json.loads(use(web, key, "get_asset", symbol="VWCE.DE")[0])
+
+
+def test_copies_of_the_real_holdings_are_not_there(web, key, monkeypatch):
+    books = {"own": False, "copy": True}
+    monkeypatch.setattr(connection.agent, "portfolios", lambda: [
+        {"portfolio": p, "name": p, "goal": "g"} for p in books])
+    monkeypatch.setattr(connection.agent, "portfolio_overview", lambda p: {
+        "portfolio": p, "name": p, "goal": "g", "copy_of_real_holdings": books[p], "cash_pct": 5.0, "result_pct": 1.0,
+        "index_result_pct": 1.0, "positions": [{"symbol": "ENEL.MI", "weight_pct": 95.0, "gain_pct": 1.0}]})
+    asked = []
+    monkeypatch.setattr(connection.agent, "request_trade", lambda *a, **k: asked.append(k["portfolio"]) or {
+        "status": "refused", "message": "The user has locked this asset."})
+    trade = {"symbol": "ENEL.MI", "side": "sell", "size": "10%", "reason": "x"}
+
+    def seen():
+        return {p["id"]: p["holdings"] for p in json.loads(use(web, key, "get_practice")[0])["portfolios"]}
+    assert set(seen()) == {"own"}
+    assert use(web, key, "request_trade", portfolio="copy", **trade)[0] == use(
+        web, key, "request_trade", portfolio="nope", **trade)[0]
+    share(web, holdings=True)
+    assert "95" not in str(seen()["copy"])
+    share(web, holdings=True, weights=True)
+    assert "95" in str(seen()["copy"])
+    # A lock, the country or the brokers are not told either.
+    text, failed = use(web, key, "request_trade", portfolio="own", **trade)
+    assert not failed and "lock" not in text and "refused" not in text and asked == ["own"]
 
 
 def test_a_figure_that_slips_through_is_withheld(web, key, monkeypatch):
+    share(web, profile=True)
     monkeypatch.setattr(tools, "profile_view", lambda p: {"note": "has 7777 to invest"})
     assert use(web, key, "get_situation") == ("error: withheld, because it holds a figure of the person", True)
 
@@ -267,7 +339,7 @@ def test_a_practice_trade_always_waits_and_is_sized_in_percent(eng, monkeypatch)
     trade = {"portfolio": portfolio, "symbol": "AAA.DE", "side": "buy", "reason": "It fits"}
     for size in ("55", "3 shares", "", "2% of 100"):
         assert use(web, key, "request_trade", size=size, **trade)[1], size
-    assert eng.controls().level == 5 and use(web, key, "request_trade", size="2%", **trade)[0].startswith("waiting")
+    assert eng.controls().level == 5 and use(web, key, "request_trade", size="2%", **trade)[0].startswith("Passed on")
     assert len(eng.state()["waiting"]) == 1
 
 
