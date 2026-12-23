@@ -69,7 +69,7 @@ COLUMN_OF = {title: column for column, titles in _TITLES.items() for title in ti
 _BUY = frozenset("buy|b|bought|purchase|savings plan|savings plan execution|market buy|limit buy|acquisto|compra|a|kauf"
                  "|sparplan|sparplanausfuhrung|achat|suscripcion|sottoscrizione|sottoscrizioni".split("|"))
 _SELL = frozenset("sell|s|sold|sale|market sell|limit sell|stop sell|vendita|v|verkauf|vente|venta|rimborso".split("|"))
-# Money columns, read only in a file of trades. They say nothing about whether a line holds titles.
+# Money and status columns, read only in a file of trades. They say nothing about whether a line holds titles.
 _MONEY_TITLES: dict[str, str] = {
     "net": "net amount|net total|net value|net proceeds|net dividend|netto|nettobetrag|importo netto|totale netto"
            "|dividendo netto|montant net|importe neto|total neto",
@@ -78,13 +78,16 @@ _MONEY_TITLES: dict[str, str] = {
     "amount": "amount|total|total amount|value|total value|cash amount|importo|totale|controvalore|betrag|gesamtbetrag|wert"
               "|summe|montant|montant total|importe|importe total|valor",
     "all_fees": "total fees|total fee|total commission|totale commissioni|gesamtgebuhren|frais totaux|comisiones totales",
-    "fee": "fee|fees|commission|commissions|comm|comm fee|trading fee|trading fees|transaction fee|transaction fees"
+    "fee": "fee|fees|commission|commissions|comm|comm fee|fees comm|fees and comm|fees commission|fees commissions"
+           "|fees and commissions|commission fees|commissions and fees|commissioni e spese|spese e commissioni|trading fee|trading fees|transaction fee|transaction fees"
            "|transaction cost|transaction costs|transaction and or third party fees|currency conversion fee|fx fee"
            "|broker fee|brokerage|charges|commissione|commissioni|spese|costi di transazione|gebuhr|gebuhren|provision"
            "|provisionen|transaktionskosten|fremdkosten|frais|frais de courtage|frais de transaction|courtage"
            "|comision|comisiones|gastos",
     "tax": "tax|taxes|tax amount|withholding tax|withheld tax|tassa|tasse|imposta|imposte|ritenuta|ritenuta fiscale|ritenute"
            "|steuer|steuern|quellensteuer|impot|impots|taxe|taxes|retenue a la source|retencion|impuesto|impuestos",
+    "status": "status|order status|state|orderstatus|auftragsstatus|stato|stato ordine|statut|etat|statut de l ordre|estado"
+              "|estado de la orden",
 }
 _MONEY_OF = {title: column for column, titles in _MONEY_TITLES.items() for title in titles.split("|")}
 _DIVIDEND = frozenset(
@@ -95,6 +98,15 @@ _DIVIDEND = frozenset(
 _FEE = frozenset(
     "fee|fees|commission|transaction fee|custody fee|platform fee|service fee|adr fee|charge|charges|commissione|commissioni"
     "|spese|gebuhr|gebuhren|depotgebuhr|provision|frais|frais de courtage|droits de garde|comision|comisiones".split("|"))
+# Word beginnings of a status that means nothing was bought or sold, or not yet.
+_NOT_DONE = re.compile(
+    r"\b(?:cancel|reject|expire|pending|fail|declin|open|queued|working|annul|revoc|rifiut|respint|scadut|(?:in )?attesa"
+    r"|in sospeso|storn|abgelehnt|abgelaufen|abgebrochen|ausstehend|offen|gelosch|gestrichen|rejet|refus|en attente"
+    r"|anulad|rechazad|caducad|vencid|pendiente)")
+_TAX = re.compile(r"\b(?:tax|taxes|withholding|ritenut[ae]|impost[ae]|tass[ae]|impots?|taxes?|retenue|retencion(?:es)?|impuestos?)\b"
+                  r"|steuer(?:n|abzug)?\b")
+_LIKE_FEE = re.compile(r"\b(?:fees?|comm|commission|charges?|brokerage|levy|stamp duty|spese|frais|comision|gastos|bollo)"
+                       r"|gebuhr|provision")
 _CURRENCIES = frozenset(c for c in commands.CURRENCIES.values()) | {
     "GBX", "PLN", "CZK", "HUF", "CAD", "AUD", "NZD", "SGD", "ZAR", "ILS", "TRY", "BRL", "MXN", "INR", "KRW", "CNY"}
 _ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
@@ -154,9 +166,11 @@ class _Row:
 
     @property
     def pays(self) -> str:
-        """"dividend" or "fee" for a line that is no trade but money in or out."""
+        """"dividend", "fee" or "tax" for a line that is no trade but money in or out."""
         side = plain(self.side)
-        return "dividend" if side in _DIVIDEND else "fee" if side in _FEE else ""
+        if side in _BUY | _SELL:
+            return ""
+        return "dividend" if side in _DIVIDEND else "fee" if side in _FEE else "tax" if _TAX.search(side) else ""
 
     @property
     def label(self) -> str:
@@ -275,8 +289,9 @@ def _money_currency(titles: list[str], line: list[str], column: int) -> str:
 
 
 def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, int],
-                answers: Answers) -> tuple[list[_Row], int]:
-    """The rows, and how many lines had no asset or no quantity (cash, totals, footnotes)."""
+                answers: Answers) -> tuple[list[_Row], list[str]]:
+    """The rows, and what was left out: orders that never went through, lines with no asset or no
+    quantity (cash, totals, footnotes) and columns that look like a fee."""
     has_trades = "side" in columns and any(
         plain(line[columns["side"]]) in _BUY | _SELL | _DIVIDEND | _FEE for line in lines if len(line) > columns["side"])
     if not has_trades:
@@ -297,12 +312,21 @@ def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, in
         in_title = in_title or next((c for c in found if c in _CURRENCIES), "")
     money = _find_money(titles) if has_trades else {}
     amount_is = next((kind for kind in ("net", "gross", "amount") if kind in money), "")
+    status = money.get("status", [None])[0]
+    unread_fees = [j for j, t in enumerate(titles) if has_trades and _LIKE_FEE.search(plain(t))
+                   and plain(t) not in COLUMN_OF.keys() | _MONEY_OF.keys()]
     rows, empty = [], 0
+    not_done: Counter = Counter()
+    lost_fees: dict[str, None] = {}
     for line in lines:
         if not any(line):
             continue
         def cell(column: int | None, line: list[str] = line) -> str:
             return line[column] if column is not None and column < len(line) else ""
+        if _NOT_DONE.search(plain(cell(status))):
+            not_done[cell(status)] += 1
+            continue
+        lost_fees |= {titles[j]: None for j in unread_fees if re.search(r"[1-9]", cell(j))}
         row = _Row(symbol=cell(columns.get("symbol")), name=cell(columns.get("name")),
                    quantity=cell(columns.get("quantity")), price=cell(paid), cost=cell(columns.get("cost")),
                    currency=cell(columns.get("currency")) or in_title, date=cell(columns.get("date")),
@@ -320,7 +344,10 @@ def _from_table(titles: list[str], lines: list[list[str]], columns: dict[str, in
             rows.append(row)
         else:
             empty += 1
-    return rows, empty
+    notes = [f"{_lines(n)} with the status “{text}”" for text, n in not_done.items()]
+    if empty:
+        notes.append(f"{_lines(empty)} without an asset or a number of shares")
+    return rows, [*notes, *(f"The column “{t}”, which looks like a fee but which I can't read" for t in lost_fees)]
 
 
 def _from_lines(text: str) -> tuple[list[_Row], list[str]]:
@@ -485,7 +512,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         raise _Asks(*questions)
 
     other: Counter = Counter()
-    paid, taken_back = _payments(rows, numbers, dates, answers, other)
+    paid, notes = _payments(rows, numbers, dates, answers, other)
     lines = []
     for row in rows:
         if row.pays:
@@ -549,7 +576,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
     for key, payment in kept_fees:
         if found[key].trades:
             found[key].payments.append(payment)
-    return list(found.values()), other, taken_back
+    return list(found.values()), other, notes
 
 
 def _fees(fees: list[tuple[str, str]], numbers: _Numbers, currency: str) -> tuple[float, dict[str, float]]:
@@ -581,28 +608,30 @@ def _convert(amount: float, currency: str, into: str) -> float | None:
 
 def _payments(rows: list[_Row], numbers: _Numbers, dates: _Dates, answers: Answers,
               other: Counter) -> tuple[list[tuple[_Row, FilePayment]], list[str]]:
-    """The dividends as received and the fees that have a line of their own, and what the broker took
-    back. Lines that can't be used are counted in `other`."""
+    """The dividends as received and the fees that have a line of their own, and notes on what the
+    broker took back and on taxes. Lines that can't be used are counted in `other`."""
     # Where money paid out has a minus, a fee without one was given back.
-    signed = any((numbers.read(r.amount) or 0) < 0 for r in rows if r.pays == "fee" or plain(r.side) in _BUY)
+    signed = any((numbers.read(r.amount) or 0) < 0 for r in rows if r.pays in ("fee", "tax") or plain(r.side) in _BUY)
     found: list[tuple[_Row, FilePayment]] = []
     back: list[tuple[_Row, FilePayment]] = []
+    taxes: list[tuple[_Row, FilePayment]] = []
     for row in rows:
         if not row.pays:
             continue
         if not row.key:
-            other["with a fee or dividend of no particular asset"] += 1
+            what = "tax" if row.pays == "tax" else "fee or dividend"
+            other[f"with a {what} of no particular asset"] += 1
             continue
         if not (day := dates.read(row.date)):
-            other["with a dividend or fee but no date I can read"] += 1
+            other["with a dividend, fee or tax but no date I can read"] += 1
             continue
         amount = numbers.read(row.amount) or 0.0
         currency = row.amount_currency or _major(_currency(row))
         returned = amount < 0 if row.pays == "dividend" else amount > 0 and signed
         amount = abs(amount)
-        if row.pays == "fee":
+        if row.pays != "dividend":
             if not amount:
-                charged, elsewhere = _fees(row.fees, numbers, currency)
+                charged, elsewhere = _fees(row.fees if row.pays == "fee" else row.taxes, numbers, currency)
                 if len(elsewhere) == 1 and not charged:
                     (currency, charged), = elsewhere.items()
                 amount = charged
@@ -615,15 +644,28 @@ def _payments(rows: list[_Row], numbers: _Numbers, dates: _Dates, answers: Answe
         if amount <= 0:
             other[f"of type “{row.side}” without an amount"] += 1
             continue
-        (back if returned else found).append((row, FilePayment(row.pays, day, amount, currency)))
+        (back if returned else taxes if row.pays == "tax" else found).append((row, FilePayment(row.pays, day, amount, currency)))
     for row, payment in back:
         # It cancels an earlier line of this file, if there is one.
         same = next((x for x in found if x[0].key == row.key and replace(x[1], day="") == replace(payment, day="")), None)
         if same:
             found.remove(same)
-    return found, [
+    unmatched = []
+    for row, tax in taxes:
+        # Some brokers write the tax on a dividend in a line of its own, which means that the
+        # dividend's line is before tax.
+        at = next((i for i, (r, p) in enumerate(found) if p.kind == "dividend" and r.key == row.key
+                   and (p.day, p.currency) == (tax.day, tax.currency) and p.amount > tax.amount
+                   and not r.taxes and r.amount_is != "net"), None)
+        if at is None:
+            unmatched.append(f"{row.label}, a tax of {number_text(tax.amount)} {tax.currency}".rstrip()
+                             + f" on {day_text(tax.day)}, which I could not take off a dividend of that day")
+        else:
+            r, p = found[at]
+            found[at] = r, replace(p, amount=round(p.amount - tax.amount, 4))
+    return found, [*unmatched, *(
         f"{row.label}, a {p.kind} of {number_text(p.amount)} {p.currency}".rstrip()
-        + f" given back on {day_text(p.day)}. If you had recorded it before, delete it there" for row, p in back]
+        + f" given back on {day_text(p.day)}. If you had recorded it before, delete it there" for row, p in back)]
 
 
 def _received(row: _Row, amount: float, currency: str, numbers: _Numbers, answers: Answers, day: str) -> float | None:
@@ -695,17 +737,17 @@ class HoldingsImport:
         header = _find_header(text, answers)
         left_out: list[str] = []
         if header:
-            rows, empty = _from_table(*header, answers)
-            if empty:
-                left_out.append(f"{_lines(empty)} without an asset or a number of shares")
+            rows, left_out = _from_table(*header, answers)
         else:
             rows, unread = _from_lines(text)
             left_out += [f"“{line}”, which I could not read" for line in unread]
         if not rows:
+            if left_out and header:
+                raise InvalidChange(f"There is nothing to import in this list. Left out: {'; '.join(left_out)}.")
             raise InvalidChange("I found no holdings in this. Each line needs an asset and a number of shares, "
                                 "for example “10 VWCE at 110”.")
-        positions, other, taken_back = _positions(rows, answers)
-        left_out += [*(f"{_lines(n)} {what}" for what, n in other.items()), *taken_back]
+        positions, other, notes = _positions(rows, answers)
+        left_out += [*(f"{_lines(n)} {what}" for what, n in other.items()), *notes]
         if len(positions) > MAX_ASSETS:
             raise InvalidChange(f"This list has {len(positions)} assets. Please split it into parts of {MAX_ASSETS}.")
 

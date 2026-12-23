@@ -301,6 +301,43 @@ def test_what_the_broker_gave_back(repo) -> None:
     assert sum("given back" in x for x in reply.left_out) == 2
 
 
+@pytest.mark.parametrize("status", [
+    "Cancelled", "Canceled", "Rejected", "Expired", "Pending", "Annullato", "Rifiutato", "Scaduto", "In attesa",
+    "Storniert", "Abgelehnt", "Abgelaufen", "Ausstehend", "Annulé", "Rejeté", "Expiré", "En attente",
+    "Cancelada", "Rechazado", "Caducada", "Pendiente"])
+def test_an_order_that_did_not_go_through_is_no_trade(repo, status) -> None:
+    text = ("date;status;type;isin;shares;price\n2024-01-15;Executed;Buy;IE00BK5BQT80;10;100,00\n"
+            f"2024-01-16;{status};Buy;IE00BK5BQT80;10;100,00\n")
+    reply = _read(repo, text)
+    assert _rows(reply)["VWCE.DE"][0] == 10 and reply.left_out == [f"1 line with the status “{status}”"]
+    with pytest.raises(InvalidChange, match=status):
+        _read(repo, text.replace("Executed", status))
+
+
+US = "Date,Action,Symbol,Quantity,Price,Fees & Comm,Amount\n01/15/2024,Buy,IWDA.L,10,$100.00,$4.95,-$1004.95\n"
+
+
+def test_fee_columns_are_read_or_named(repo) -> None:
+    assert _read(repo, US).change_set.changes[0].trade.add[0].fee == 4.95
+    odd = _read(repo, US.replace("Fees & Comm", "Exchange Fee Zone B"))
+    assert odd.change_set.changes[0].trade.add[0].fee == 0
+    assert odd.left_out == ["The column “Exchange Fee Zone B”, which looks like a fee but which I can't read"]
+    assert _read(repo, US.replace("Fees & Comm", "Exchange Fee Zone B").replace("$4.95", "")).left_out == []
+
+
+def test_a_tax_with_a_line_of_its_own_is_taken_off_the_dividend(repo) -> None:
+    text = US + "06/20/2024,Cash Dividend,IWDA.L,,,,$10.00\n06/20/2024,NRA Tax Adj,IWDA.L,,,,-$1.50\n"
+    reply = _read(repo, text)
+    assert [t.amount for t in reply.change_set.changes[0].trade.add if t.kind == "dividend"] == [8.5]
+    assert reply.left_out == []
+    _apply(repo, text)
+    assert _read(repo, text).change_set is None
+    late = _read(repo, US + "07/20/2024,NRA Tax Adj,IWDA.L,,,,-$1.50\n")
+    assert late.change_set is None and "a tax of 1.5 USD on 20 Jul 2024" in late.left_out[0]
+    refund = _read(repo, US + "07/21/2024,Withholding Tax,IWDA.L,,,,-$1.00\n07/20/2024,NRA Tax Adj,IWDA.L,,,,$1.50\n")
+    assert any("given back" in x for x in refund.left_out)
+
+
 def test_trades_without_a_day_become_one_position(repo) -> None:
     _apply(repo, "Type,Ticker,Quantity,Price\nBuy,VWCE,10,100\nBuy,VWCE,10,120\n")
     assert _recorded() == [("buy", None, 20, 110)]

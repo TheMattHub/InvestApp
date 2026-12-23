@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1174 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1197 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -343,5 +343,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   tax is likelier than two dividends. Cost if wrong: the person adds a real second one by hand.
 - Ruling: a file imported before today gets its fees added to the same trades. A trade typed by hand, or from another
   export, stays as it is, because its price may hold the fee already.
+- Fixed: a cancelled, rejected, expired or pending order was imported as a real trade. Its line is now left out and named.
 - Limits: share splits, taxes on sales and charges of no particular asset are not recorded. A fee in another currency than
   the trade is its own entry, so it counts in the true return but not in the average price. Tested with invented files only.
