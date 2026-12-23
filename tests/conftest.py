@@ -9,7 +9,7 @@ from investapp.config import get_settings
 _FALLBACK_DIR = tempfile.TemporaryDirectory(prefix="investapp-tests-", ignore_cleanup_errors=True)
 os.environ["INVESTAPP_DATABASE_PATH"] = os.path.join(_FALLBACK_DIR.name, "investapp.db")
 
-_BACKGROUND = ("startup-cycle", "split-check", "industries")
+_BACKGROUND = ("startup-cycle", "split-check", "industries", "practice-start")
 
 
 @pytest.fixture(autouse=True)

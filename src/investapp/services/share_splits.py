@@ -146,7 +146,6 @@ def check(repo: AppRepository, symbols: Iterable[str] | None = None,
     """Look for splits of followed assets, and download again the prices stored in old shares.
     An asset Yahoo doesn't answer for is tried again the next day."""
     wanted = None if symbols is None else set(symbols)
-    today = datetime.now(UTC).date()
     first: dict[str, str] = {}
     for t in TransactionService().list(profile_id):
         first[t.symbol] = min(first.get(t.symbol, "9999"), _counted_from(t))
@@ -154,23 +153,30 @@ def check(repo: AppRepository, symbols: Iterable[str] | None = None,
         symbol = entry.symbol
         if wanted is not None and symbol not in wanted:
             continue
-        oldest = repo.get_earliest_recorded_date(symbol)
-        start = min(first.get(symbol, entry.added_at[:10]), oldest or "9999")
-        if start >= today.isoformat():
-            continue
-        found = _fetch_splits(symbol, start)
-        if found:
-            repo.save_splits(symbol, found)
-        unfixed = [s for s in repo.get_splits(symbol) if not s["prices_fixed"]]
-        if not unfixed:
-            continue
-        latest = unfixed[-1]["split_on"]
-        if oldest and oldest < latest:
-            prices = _fetch_prices(symbol, oldest, today.isoformat())
-            if not prices:
-                continue
-            repo.replace_prices_before(symbol, latest, prices)
-        repo.mark_split_prices_fixed(symbol, (today - timedelta(days=_SETTLING)).isoformat())
+        fix_prices(repo, symbol, first.get(symbol, entry.added_at[:10]))
+
+
+def fix_prices(repo: AppRepository, symbol: str, since: str = "9999") -> None:
+    """Look for splits of one asset since that day or its first stored price, and download again the
+    prices stored in old shares."""
+    today = datetime.now(UTC).date()
+    oldest = repo.get_earliest_recorded_date(symbol)
+    start = min(since, oldest or "9999")
+    if start >= today.isoformat():
+        return
+    found = _fetch_splits(symbol, start)
+    if found:
+        repo.save_splits(symbol, found)
+    unfixed = [s for s in repo.get_splits(symbol) if not s["prices_fixed"]]
+    if not unfixed:
+        return
+    latest = unfixed[-1]["split_on"]
+    if oldest and oldest < latest:
+        prices = _fetch_prices(symbol, oldest, today.isoformat())
+        if not prices:
+            return
+        repo.replace_prices_before(symbol, latest, prices)
+    repo.mark_split_prices_fixed(symbol, (today - timedelta(days=_SETTLING)).isoformat())
 
 
 def check_soon(repo: AppRepository, symbols: list[str], profile_id: str = DEFAULT_PROFILE_ID) -> None:
