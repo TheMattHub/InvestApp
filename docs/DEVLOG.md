@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1232 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log). Practice portfolios can be experiments on a list of companies.
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1278 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,15 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-23 (online demo)
+- `scripts/build_demo.py` records the real app on an invented person and market, and writes plain files any website can host. See `docs/demo.md`.
+- Ruling: recorded answers rather than the app running in the browser (Pyodide). That would accept any request, but needs a
+  download of 10 MB or more before the first page, and the app's background threads don't work there.
+- Ruling: one Assistant change at a time, because each is recorded from the same starting point.
+- Ruling: headlines begin with "Example:" and open no article, since they name real companies. The invented portfolio and
+  the AI-run practice portfolio are near the index, so the demo promises nothing.
+- Limits: checked in Chromium only, desktop and phone size. Dates stand still until the next build.
 
 ### 2026-12-22 (leaving out tobacco, weapons and the like)
 

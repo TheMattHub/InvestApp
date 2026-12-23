@@ -1,0 +1,9 @@
+/* The line above every page of the demo. Colours are the app's own. */
+.demo-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 24px; padding: 10px 14px;
+  border: 1px dashed var(--border2); border-radius: var(--radius); font-size: 0.87rem; }
+.demo-note p { flex: 1 1 260px; color: var(--muted); }
+.demo-note strong { color: var(--text); font-weight: 600; }
+.demo-note [hidden] { display: none; }
+@media (max-width: 640px) { .demo-note { flex-wrap: nowrap; margin-bottom: 18px; font-size: 0.8rem; line-height: 1.4; } .demo-note p { flex-basis: 0; } }
+/* Speech goes to the browser's maker in some browsers, and the demo knows a few requests only. */
+#as-mic { display: none; }
