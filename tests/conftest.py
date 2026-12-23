@@ -1,5 +1,15 @@
+import os
+import tempfile
+import threading
+
 import pytest
 from investapp.config import get_settings
+
+# Nothing in a test may reach the app's own database, whatever path it forgot to set.
+_FALLBACK_DIR = tempfile.TemporaryDirectory(prefix="investapp-tests-", ignore_cleanup_errors=True)
+os.environ["INVESTAPP_DATABASE_PATH"] = os.path.join(_FALLBACK_DIR.name, "investapp.db")
+
+_BACKGROUND = ("startup-cycle", "split-check", "industries")
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +81,7 @@ def _fast_test_defaults(request, monkeypatch):
     their own monkeypatch — pytest-local monkeypatch takes precedence.
     """
     if request.node.get_closest_marker("integration"):
+        yield
         return
 
     monkeypatch.setenv("INVESTAPP_MARKET_PROVIDER", "demo")
@@ -114,3 +125,10 @@ def _fast_test_defaults(request, monkeypatch):
     monkeypatch.setattr(_trading_engine, "run_trading_check", lambda: None)
     monkeypatch.setattr(_practice, "run_value_job", lambda: None)
     _trading_controls._attempts.clear("trading")
+
+    yield
+    # Work left in the background would go on without these stubs, and could make the next test read
+    # this one's settings, and so its database.
+    for thread in threading.enumerate():
+        if thread.name in _BACKGROUND:
+            thread.join(timeout=30)

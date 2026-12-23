@@ -377,4 +377,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   next to 9,005.00, and "50,025" shares.
 - Number boxes say how they read "5.000" and "1.234,56": the first was taken as five without a word.
 - CI has a Windows job that runs the README's commands and the tests.
+- Tests: a background thread that outlived its test could make the next one read the app's own database (seen on Windows,
+  as a holding the test had not made). Each test now waits for its threads, and the default database is a temporary one.
 - Backups in `data/` were not ignored by git; now only the built-in lists are tracked.
