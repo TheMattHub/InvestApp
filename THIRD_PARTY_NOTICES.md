@@ -1,5 +1,9 @@
 # Third-party notices
 
+The Windows installer also contains Python and the packages InvestApp uses, unmodified. After installing, their
+names, versions and licences are in `app\PACKAGES.txt`, and the licence texts in `python\LICENSE.txt` and
+the `.dist-info` folders of `python\packages`.
+
 ## ai-hedge-fund
 
 The persona analyst prompts in `src/investapp/services/analysis/personas.py` are adapted in

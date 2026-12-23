@@ -27,17 +27,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
-from investapp.config import PROJECT_ROOT, Settings, get_settings
+from investapp.config import DATA_ROOT, PROJECT_ROOT, Settings, get_settings
 from investapp.storage import init_db
 
-STATE_FILE = PROJECT_ROOT / "data" / "runtime" / "services.json"
-LOG_FILE   = PROJECT_ROOT / "data" / "logs" / "web.log"
+STATE_FILE = DATA_ROOT / "data" / "runtime" / "services.json"
+LOG_FILE   = DATA_ROOT / "data" / "logs" / "web.log"
 
 if os.name == "nt":
     _KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _PROCESS_QUERY = 0x1000
     _PROCESS_TERM  = 0x0001
     _STILL_ACTIVE  = 259
+
+# Without it, a helper started from the windowless launcher flashes a black window.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -94,7 +97,8 @@ def _terminate(pid: int) -> None:
 def _force_kill(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=_NO_WINDOW)
     else:
         os.kill(pid, signal.SIGKILL)
 
@@ -168,7 +172,7 @@ def _get_pid_on_port(port: int) -> int | None:
         return None
     result = subprocess.run(
         ["netstat", "-ano", "-p", "tcp"],
-        check=False, capture_output=True, text=True, errors="replace",
+        check=False, capture_output=True, text=True, errors="replace", creationflags=_NO_WINDOW,
     )
     return _listener_in(result.stdout, port)
 
@@ -237,7 +241,9 @@ def cmd_start() -> int:
 
     init_db()
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "investapp.app"]
+    # Windows would write the log in its own code page and fail on other characters. An option,
+    # because the Python inside the Windows installer ignores environment variables.
+    cmd = [sys.executable, "-X", "utf8", "-m", "investapp.app"]
     kwargs: dict = (
         {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP
                           | getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -254,8 +260,6 @@ def cmd_start() -> int:
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
-            # Windows would write the log in its own code page and fail on other characters.
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             **kwargs,
         )
 

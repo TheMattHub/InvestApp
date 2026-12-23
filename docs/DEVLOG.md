@@ -63,6 +63,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-23 (Windows installer)
+
+- `InvestApp-Setup.exe`: one download, no Python, Git or administrator password. Built and tried on Windows at each pull request (install, two quick double-clicks, a purchase, an update over the running app, uninstall, install again), and attached to a release when it is published.
+- Ruling: python.org's embeddable Python plus the plain source, not a single frozen file. The app already starts itself through `sys.executable`, the source goes along as the AGPL asks, and virus scanners distrust programs that unpack themselves.
+- Ruling: records are in `%LOCALAPPDATA%\InvestApp`, apart from the program, so an update can replace the program's folder as a whole and uninstalling keeps them. Copies installed with Git keep using their own `data` folder.
+- Not signed. Windows warns before opening it, and Smart App Control may block it. Options are in the roadmap.
+- Packages are not pinned: each build takes the newest ones the project allows, and is released only if the check passes. `PACKAGES.txt` in the program's folder lists what went in; a GPL or AGPL package stops the build.
+
 ### 2026-12-23 (online demo)
 - `scripts/build_demo.py` records the real app on an invented person and market, and writes plain files any website can host. See `docs/demo.md`.
 - Ruling: recorded answers rather than the app running in the browser (Pyodide). That would accept any request, but needs a

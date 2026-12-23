@@ -81,6 +81,9 @@ You can connect another assistant that supports MCP, such as Claude Code. That i
 
 ## Install
 
+**On Windows,** the next release will come with an installer: one file to download and double-click, with
+nothing else to install. [How it works](docs/guide.md#windows-installer). Until then, use the steps below.
+
 You need [Python](https://www.python.org/downloads/) 3.11 or later and [Git](https://git-scm.com/downloads).
 
 ```
@@ -128,6 +131,7 @@ InvestApp is young and made by one person. Before you rely on it:
 
 - **AI features** have been tested with scripted replies, not yet with a real AI provider. Whether its forecasts or trades are any good is unknown; the experiments are there to find out.
 - **Imports** have been tested with made-up files and screenshots, not yet with real exports from brokers. Check every line.
+- **The Windows installer** has been tried on test machines, not yet on a home computer. It is unsigned, so Windows warns before opening it.
 - **Phones:** checked in a desktop browser at phone size, not yet in Safari or on a real phone.
 - **Automatic trading** uses pretend money only. No broker is connected.
 - **Prices** come from free, unofficial sources that may be late, wrong or refuse requests. The app says so when Yahoo refuses.

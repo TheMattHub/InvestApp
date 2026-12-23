@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1278 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1287 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -13,8 +13,9 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `app.py` — FastAPI app, routers, APScheduler jobs
 - `auth.py` — `AuthMiddleware` (sign-in page `/login`, signed cookie, Basic for scripts, cross-site POST refusal even with no login set), `check_auth_config()` (no start in production without a login). Public paths: `/health`, `/login`, `/static/*` only; `/mcp` skips the login and checks its own key
 - `manage.py` — the `investapp` command. `_server_pid()` checks that the recorded process is ours before it is trusted or stopped; `_code_stamp()` makes `start` and `open` restart a server that predates an update. CI runs it on Windows (`windows` job)
+- `windows_app.py` — what the installed Windows app's shortcuts and its installer run (`pythonw -m investapp.windows_app open|start|stop|release|backup`): no console, so failures show in a window. `installer/windows/`: `build.py` (python.org's embeddable Python + packages + source), `investapp.iss` (Inno Setup, per user), `check.ps1` (install, use, update, uninstall); workflow `windows-installer.yml` runs them and attaches the file to a published release. Embedded Python ignores `PYTHON*` variables. New folders read at run time must be added to `build.py` as to the `Dockerfile`
 - `static/` — manifest, icons, vendored Chart.js (no CDN); everything here is public
-- `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT`
+- `config.py` — `get_settings()` cached, env-driven; `PROJECT_ROOT` (program files) and `DATA_ROOT` (`data/`, `.env`): the same folder, except in the installed Windows app (`installed-by-setup.txt`), where records are in `%LOCALAPPDATA%\InvestApp`
 - `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
 - `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
 - `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`. `canonical_symbol("AAPL")` → `AAPL.US`: both add endpoints use it, and `by_symbol()` lets US listings answer to the plain ticker.
