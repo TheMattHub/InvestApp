@@ -30,11 +30,6 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: python installer/windows/build.py "${TAG:-0.0.0}"
 
-      - name: TEMPORARY screenshots
-        shell: pwsh
-        continue-on-error: true
-        run: installer/windows/shots.ps1
-
       - name: Install, use, update, uninstall
         timeout-minutes: 8
         shell: pwsh
