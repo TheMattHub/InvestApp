@@ -2,6 +2,7 @@
 
 How to set up and run InvestApp in detail. For what it does, start with the [README](../README.md).
 
+- [Windows installer](#windows-installer)
 - [Commands](#commands)
 - [Update](#update)
 - [Configuration](#configuration-no-env-required)
@@ -13,6 +14,30 @@ How to set up and run InvestApp in detail. For what it does, start with the [REA
 - [Notifications](#notifications)
 - [Data and backups](#data--backups)
 - [Project layout](#project-layout)
+
+## Windows installer
+
+From the first release after 1.0.0, `InvestApp-Setup.exe` on the
+[releases page](https://github.com/TheMattHub/InvestApp/releases) installs InvestApp on 64-bit Windows 10 or 11,
+without Python, Git or an administrator password. Open it, press Install, and InvestApp opens in your browser.
+
+**Windows will warn you.** The file has no paid signature yet, so Windows may say "Windows protected your PC".
+Download it only from the page above, then choose **More info** and **Run anyway**. Where Smart App Control is on,
+as on some new Windows 11 computers, Windows may block the file with no way past; use the steps in the
+[README](../README.md#install) instead, and don't turn that protection off for InvestApp.
+
+- **Open and stop:** use InvestApp and Stop InvestApp in the Start menu. Closing the browser doesn't stop it, so
+  alerts and reminders keep coming while the computer is on. Setup can also start it when you sign in to Windows.
+- **Your records** are in `%LOCALAPPDATA%\InvestApp`, apart from the program. "InvestApp records folder" in the
+  Start menu opens it. A `.env` file, if you want one, goes there too.
+- **Update:** download the new version and open it. It stops InvestApp and saves a copy of your records, without
+  keys and passwords, in `data\backups` first.
+- **Uninstall** from Windows Settings, Apps. Your records stay unless you say otherwise.
+- **Commands** in the next section work as `%LOCALAPPDATA%\Programs\InvestApp\investapp.cmd logs`.
+
+**Moving from a copy installed with Git:** stop it, then copy every file whose name starts with `investapp.db` from its
+`data` folder to `%LOCALAPPDATA%\InvestApp\data`, and `.env` if you have one to `%LOCALAPPDATA%\InvestApp`. Do this
+after installing and before opening the new one: untick "Open InvestApp" on the last page of setup.
 
 ## Commands
 
@@ -34,6 +59,8 @@ The app opens at **http://127.0.0.1:8765** by default. Installed as in the READM
 digest goes out at 18:00 from the same process, so the computer has to be on. Both times can be changed.
 
 ## Update
+
+With the Windows installer, see [above](#windows-installer). For a copy installed with Git:
 
 Your records are in the `data` folder, so copy that first. On Windows:
 

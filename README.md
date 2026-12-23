@@ -80,6 +80,9 @@ You can connect another assistant that supports MCP, such as Claude Code. That i
 
 ## Install
 
+**On Windows,** the next release will come with an installer: one file to download and double-click, with
+nothing else to install. [How it works](docs/guide.md#windows-installer). Until then, use the steps below.
+
 You need [Python](https://www.python.org/downloads/) 3.11 or later and [Git](https://git-scm.com/downloads).
 
 ```

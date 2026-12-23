@@ -75,7 +75,7 @@ begin
     exit;
   RunApp('release');
   if not RunApp('backup') then
-    if SuppressibleMsgBox('A copy of your records could not be saved before the update.' #13#10#13#10
+    if SuppressibleMsgBox('A copy of your records could not be saved before the update.' + #13#10#13#10 +
         'Update anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then
       Result := 'The update was stopped. Nothing was changed.';
 end;
@@ -85,8 +85,8 @@ begin
   if Step = usUninstall then
     RunApp('release');
   if Step = usPostUninstall then
-    if SuppressibleMsgBox('InvestApp is removed.' #13#10#13#10 'Delete your records too: profile, holdings, '
-        'trades, settings and backups? This cannot be undone.' #13#10#13#10
+    if SuppressibleMsgBox('InvestApp is removed.' + #13#10#13#10 + 'Delete your records too: profile, holdings, ' +
+        'trades, settings and backups? This cannot be undone.' + #13#10#13#10 +
         'Choose No to keep them for a later install.', mbConfirmation,
         MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       DelTree(ExpandConstant('{localappdata}\InvestApp'), True, True, True);
