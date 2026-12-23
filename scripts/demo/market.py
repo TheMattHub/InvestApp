@@ -1,0 +1,222 @@
+"""An invented market that answers in place of every website InvestApp asks.
+
+`install()` replaces httpx's network layer: the app runs unchanged, gets made-up prices, news and
+rates, and can reach nothing outside. Prices come from a fixed seed per symbol, so two builds on the
+same day are alike. They are not the assets' real prices and must never look like a source of them.
+"""
+import json
+import math
+import random
+import zlib
+from bisect import bisect_right
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, time, timedelta
+from email.utils import format_datetime
+from functools import cache
+
+import httpx
+
+YEARS = 6
+# Chosen by looking at the result: ordinary years, some holdings up and some down, and no strategy that
+# looks better than it should.
+MARKET_SEED, ASSET_SEED = "market 559", "asset 78"
+_SAME = {"IWDA.L": "SWDA.L"}  # two listings of one fund
+# Euros for one unit, invented like everything else.
+_IN_EUR = {"EUR": 1.0, "USD": 0.90, "GBP": 1.16, "GBp": 0.0116, "CHF": 1.05, "SEK": 0.09, "DKK": 0.134,
+           "NOK": 0.086, "HKD": 0.115, "CAD": 0.65, "PLN": 0.235, "SGD": 0.68, "CNY": 0.125}
+# Yearly growth and yearly swing by type.
+_NATURE = {"etf": (0.07, 0.14), "fund": (0.06, 0.12), "bond": (0.015, 0.045), "stock": (0.08, 0.27)}
+_TOPICS = {
+    "Tobacco": "PM MO BATS.L IMB.L",
+    "Aerospace & Defense": "LMT RTX NOC GD BA LHX HII TDG AIR.PA RHM.DE LDO.MI BA.L HO.PA SAF.PA MTX.DE SAAB-B.ST",
+    "Gambling": "LVS MGM WYNN CZR FLTR ENT.L EVO.ST 0027.HK 1928.HK",
+}
+_INDUSTRY = {symbol: industry for industry, symbols in _TOPICS.items() for symbol in symbols.split()}
+_HEADLINES = [
+    ("reports quarterly results", "Revenue and margins are the numbers to watch in a report like this."),
+    ("names a new finance chief", "A change at the top is worth noting, and rarely a reason to trade."),
+    ("holds its investor day", "Management sets out its plan for the next three years."),
+    ("shares gains with a higher dividend", "The payment rises for another year."),
+    ("cuts its outlook for next year", "A weak quarter leads to a lower forecast."),
+]
+_MARKET_NEWS = [
+    ("Shares end the week with small gains", "A quiet week, with technology ahead and energy behind."),
+    ("Bond yields little changed before the central bank meets", "Few expect a move in rates this month."),
+    ("Dollar weak against the euro for a third week", "For investors in euros this lowers the value of US shares."),
+    ("Small companies lag the wider market", "The gap to large companies is the widest of the year."),
+]
+NEWS_LINK = "https://example.com/invented-headline"
+
+
+class Market:
+    def __init__(self, now: datetime) -> None:
+        self.now = now  # moved back while the practice portfolios' past is made
+        self._last = now.date()
+        while self._last.weekday() > 4:
+            self._last -= timedelta(days=1)
+        first = self._last - timedelta(days=365 * YEARS + 1)
+        self.days = [d for i in range((self._last - first).days + 1)
+                     if (d := first + timedelta(days=i)).weekday() < 5]
+        rng = random.Random(MARKET_SEED)
+        self._common = [rng.gauss(0, 1) for _ in self.days]
+        self._assets: dict[str, tuple[str, str, float]] = {}  # Yahoo symbol: type, currency, last price
+        self._names: dict[str, str] = {}
+
+    def add(self, symbol: str, name: str, asset_type: str, currency: str, price: float) -> None:
+        self._assets[symbol] = (asset_type, currency, price)
+        self._names[symbol] = name
+
+    @cache  # noqa: B019  one market per build
+    def closes(self, symbol: str) -> list[float]:
+        """One close per day in `days`, ending at the asset's price today."""
+        kind, _, last = self._assets[symbol]
+        rng = random.Random(f"{ASSET_SEED} {_SAME.get(symbol, symbol)}")
+        growth, swing = _NATURE.get(kind, _NATURE["stock"])
+        if kind == "stock":
+            growth, swing = rng.gauss(0.07, 0.05), rng.uniform(0.17, 0.3)
+        shared = {"stock": 0.5, "bond": 0.2}.get(kind, 0.93)
+        step = swing / math.sqrt(260)
+        logs, at = [], 0.0
+        for common in self._common:
+            logs.append(at)
+            at += growth / 260 + step * (shared * common + math.sqrt(1 - shared**2) * rng.gauss(0, 1))
+        return [float(f"{last * math.exp(x - logs[-1]):.5g}") for x in logs]
+
+    def rates(self, pair: str) -> list[float] | None:
+        """Closes of a currency pair such as USDEUR=X."""
+        name = pair.removesuffix("=X")
+        name = "USD" + name if len(name) == 3 else name
+        one, other = name[:3], name[3:]
+        if one not in _IN_EUR or other not in _IN_EUR:
+            return None
+        rng = random.Random("".join(sorted((one, other))))
+        logs, at = [], 0.0
+        for _ in self.days:
+            logs.append(at)
+            at += rng.gauss(0, 0.0035) - 0.01 * at  # wanders around its level
+        sign = 1 if one < other else -1
+        return [_IN_EUR[one] / _IN_EUR[other] * math.exp(sign * (x - logs[-1])) for x in logs]
+
+    def series(self, symbol: str) -> tuple[str, list[float]] | None:
+        """(currency, closes up to `now`)."""
+        if symbol.endswith("=X"):
+            closes, currency = self.rates(symbol), symbol[-5:-2]
+        elif symbol in self._assets:
+            closes, currency = self.closes(symbol), self._assets[symbol][1]
+        else:
+            return None
+        return (currency, closes[:bisect_right(self.days, self.now.date())]) if closes else None
+
+    def history(self, symbol: str, name: str, since: date) -> Iterable[dict]:
+        """Rows for the app's price table, under the app's own symbol."""
+        currency, closes = self.series(symbol)
+        for i, close in enumerate(closes):
+            if i and self.days[i] >= since:
+                yield {"symbol": name, "recorded_at": self.days[i].isoformat(), "price": close,
+                       "price_currency": currency, "change_percent": (close / closes[i - 1] - 1) * 100,
+                       "data_source": "yahoo_history"}
+
+    # ── What the websites would answer ────────────────────────────────
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        host, path, query = request.url.host, request.url.path, request.url.params
+        if host == "fc.yahoo.com":
+            return httpx.Response(404, headers={"set-cookie": "A3=demo; Domain=.yahoo.com; Path=/"})
+        if path.endswith("/getcrumb"):
+            return httpx.Response(200, text="demo")
+        if path == "/v7/finance/quote":
+            found = [self._quote(s) for s in query.get("symbols", "").split(",")]
+            return httpx.Response(200, json={"quoteResponse": {"result": [q for q in found if q]}})
+        if path.startswith("/v8/finance/chart/"):
+            return self._chart(path.rsplit("/", 1)[1], query)
+        if path == "/v1/finance/search":
+            symbol = query.get("q", "")
+            return httpx.Response(200, json={"quotes": [
+                {"symbol": symbol, "industry": self.industry(symbol)}]})
+        if path == "/rss/headline":
+            return self._rss(query.get("s", ""))
+        if path == "/rss/topfinancenews":
+            return self._rss(None)
+        if host == "fred.stlouisfed.org":
+            value = {"FEDFUNDS": 3.5, "DGS10": 4.1, "DGS2": 3.6, "CPIAUCSL": 330.2, "VIXCLS": 16.4}[query["id"]]
+            return httpx.Response(200, text=f"observation_date,{query['id']}\n{self._last},{value}\n")
+        if host == "data-api.ecb.europa.eu":
+            value = 2.15 if "MRR" in path else 1 / _IN_EUR["USD"] if "USD" in path else 2.05
+            return httpx.Response(200, text=f"TIME_PERIOD,OBS_VALUE\n{self._last},{value:.4f}\n")
+        return httpx.Response(404)  # nothing else exists in the demo
+
+    def industry(self, symbol: str) -> str:
+        return _INDUSTRY.get(symbol, "Other")
+
+    def _quote(self, symbol: str) -> dict | None:
+        found = self.series(symbol)
+        if not found:
+            return None
+        currency, closes = found
+        return {"symbol": symbol, "regularMarketPrice": closes[-1], "currency": currency,
+                "regularMarketChangePercent": (closes[-1] / closes[-2] - 1) * 100}
+
+    def _chart(self, symbol: str, query: httpx.QueryParams) -> httpx.Response:
+        found = self.series(symbol)
+        if not found:
+            return httpx.Response(404)
+        currency, closes = found
+        days = self.days[:len(closes)]
+        if "period1" in query:
+            low, high = (datetime.fromtimestamp(int(query[k]), UTC).date() for k in ("period1", "period2"))
+        else:
+            low, high = days[-5], days[-1]
+        rows = [(d, c) for d, c in zip(days, closes) if low <= d <= high]
+        body = {"meta": {"currency": currency, "regularMarketPrice": closes[-1],
+                         "regularMarketTime": int(self.now.timestamp())},
+                "timestamp": [int(datetime.combine(d, time(15), tzinfo=UTC).timestamp()) for d, _ in rows],
+                "indicators": {"quote": [{"close": [c for _, c in rows]}]}}
+        return httpx.Response(200, json={"chart": {"result": [body]}})
+
+    def _rss(self, symbol: str | None) -> httpx.Response:
+        if symbol is None:
+            stories = _MARKET_NEWS
+        elif symbol not in self._names:
+            stories = []
+        else:
+            i = zlib.crc32(symbol.encode()) % len(_HEADLINES)
+            stories = [(f"Example: {self._names[symbol]} {text}", more)
+                       for text, more in (_HEADLINES[i], _HEADLINES[(i + 2) % len(_HEADLINES)])]
+        items = "".join(
+            f"<item><title>{_xml(title)}</title><description>{_xml(more + ' Invented for this demo.')}</description>"
+            f"<link>{NEWS_LINK}?{zlib.crc32(title.encode())}</link>"
+            f"<pubDate>{format_datetime(self.now - timedelta(hours=3 + 7 * i))}</pubDate></item>"
+            for i, (title, more) in enumerate(stories))
+        return httpx.Response(200, text=f"<rss><channel>{items}</channel></rss>")
+
+
+def _xml(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;")
+
+
+def install(market: Market) -> None:
+    """From here on, no request of this process leaves the computer."""
+    def handle(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        return market.answer(request)
+
+    httpx.HTTPTransport.handle_request = handle
+    # Without a network there is nothing to open or close, and preparing for one is most of the build's time.
+    httpx.HTTPTransport.__init__ = lambda self, *args, **kwargs: None
+    httpx.HTTPTransport.__enter__ = lambda self: self
+    httpx.HTTPTransport.__exit__ = lambda self, *args: None
+    httpx.HTTPTransport.close = lambda self: None
+
+
+def prices_for_browser(market: Market, symbols: dict[str, str]) -> dict:
+    """Closes for the price chart: daily for the last year, weekly before it, to keep the files small.
+    `symbols` maps the app's symbol to Yahoo's."""
+    year = len(market.days) - 262
+    keep = [*range(year % 5, year, 5), *range(year, len(market.days))]
+    return {"days": [market.days[i].isoformat() for i in keep],
+            "currency": {name: market.series(yahoo)[0] for name, yahoo in symbols.items()},
+            "closes": {name: [closes[i] for i in keep]
+                       for name, yahoo in symbols.items() if (closes := market.closes(yahoo))}}
+
+
+def dumps(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
