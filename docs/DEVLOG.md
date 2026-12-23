@@ -78,6 +78,7 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - The answer is an entry in the record, one per split and day, so it cannot count twice; deleting it undoes it. The cost stays the same and no money moves in the true return.
 - Stored prices from before a split are downloaded again, not multiplied, since some of them may be in new shares already. Until 5 days after a split this is repeated daily, in case Yahoo changes its older prices late.
 - The `transactions` table is copied once at start-up, because SQLite can't widen the list of allowed kinds. Ids are kept.
+- Found in review before merging: brokers show old trades either in the shares of that time or in today's. A file in today's shares was counted ten times after a 10 for 1 split. The import now recognises a recorded trade in both forms, and asks once per file when nothing recorded shows which form it uses. A list of positions and "I own 100" mean today's shares. A change that adds an old buy says what it counts as now.
 - Known limits: practice portfolios ignore splits; stored prices of assets that are neither owned nor watched are not repaired; the reference price of an asset that is only watched is not adjusted; split lines in a broker's file are left out and named; an asset Yahoo doesn't know has to be corrected by hand.
 
 ### 2026-12-22 (repo page)
@@ -351,3 +352,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - `ledger.read()` read the log and SQLite's counter in two statements. An entry written between them looked like a
   missing one, so a request was refused with "entries are missing". Both now come from one statement. Trading always
   failed on the safe side.
+
+### 2026-12-22 (fees and dividends in a broker's file)
+- The import reads fee, tax and amount columns and dividend and fee lines, in the five languages of the other columns.
+- Ruling: a dividend is recorded as received, after tax. When a file has an amount and a tax but does not say whether the
+  tax is off, shares times dividend per share settles it; if that is missing, the person is asked once.
+- Ruling: a dividend of another amount within 4 days of a recorded one is held back and named, not added. Before and after
+  tax is likelier than two dividends. Cost if wrong: the person adds a real second one by hand.
+- Ruling: a file imported before today gets its fees added to the same trades. A trade typed by hand, or from another
+  export, stays as it is, because its price may hold the fee already.
+- Limits: share splits, taxes on sales and charges of no particular asset are not recorded. A fee in another currency than
+  the trade is its own entry, so it counts in the true return but not in the average price. Tested with invented files only.

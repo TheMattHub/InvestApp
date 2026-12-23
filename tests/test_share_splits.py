@@ -6,10 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from investapp.app import create_app
-from investapp.models import TransactionInput
+from investapp.models import AssetCandidate, TransactionInput
 from investapp.services import share_splits, true_returns
-from investapp.services.assistant import checkup, holding_changes
-from investapp.services.assistant.changes import InvalidChange
+from investapp.services.assistant import checkup, holding_changes, holdings_import
+from investapp.services.assistant import service as service_module
+from investapp.services.assistant.service import AssistantService
 from investapp.services.transactions import TransactionError, TransactionService
 from investapp.storage import AppRepository, get_connection, init_db
 
@@ -179,12 +180,96 @@ def test_the_check_up_and_the_assistant_know_splits(repo):
     settle(repo, 1)
     assert checkup._splits(repo) == []
     assert len(holding_changes._entries(SYMBOL)) == 2
-    fresh, others, _ = holding_changes.new_trades(SYMBOL, [("2024-01-10", 10.0, 600.0)])
-    assert fresh == [] and others == []  # a broker's file never replaces a split
-    from investapp.catalog import load_catalog
-    asset = next(a for a in load_catalog() if a.symbol.startswith("NVDA"))
-    with pytest.raises(InvalidChange, match="splits"):
-        holding_changes.correct(asset.model_copy(update={"symbol": SYMBOL}), repo.get_asset_row(SYMBOL), quantity=5)
+    seen = holding_changes.new_trades(SYMBOL, [holding_changes.FileTrade("2024-01-10", 10.0, 600.0)])
+    assert seen.fresh == [] and seen.others == []  # a broker's file never replaces a split
+
+
+@pytest.fixture()
+def owned(repo, monkeypatch):
+    """10 bought at 600 before a 10 for 1 split. The function imports lines of a broker's file."""
+    asset = AssetCandidate(asset_id="nvda-us", symbol=SYMBOL, name="NVIDIA Corporation", asset_type="stock",
+                           regions=["United States"], sectors=["technology"], risk_level="growth", notes="",
+                           price_currency="USD")
+    for module in (holdings_import, service_module):
+        monkeypatch.setattr(module, "load_catalog", lambda: [asset])
+    TransactionService().apply(add=[tx()])
+    repo.save_splits(SYMBOL, {"2024-06-10": (10, 1)})
+
+    def load(*lines, title="Date,Type,Ticker,Shares,Price,Currency", **answers):
+        return holdings_import.HoldingsImport(repo).run(
+            "\n".join([title, *lines]), holdings_import.Answers(**answers))
+    return load
+
+
+def after(reply):
+    assert reply.change_set, reply
+    return reply.change_set.changes[0].after["holding"]["quantity"]
+
+
+THEN, TODAY = "2024-01-10,buy,NVDA,10,600,USD", "2024-01-10,buy,NVDA,100,60,USD"
+OTHER_THEN, OTHER_TODAY = "2024-02-10,buy,NVDA,5,700,USD", "2024-02-10,buy,NVDA,50,70,USD"
+
+
+@pytest.mark.parametrize("counted", [0, 1])
+def test_a_file_in_either_kind_of_shares_is_recognised(repo, owned, counted):
+    settle(repo, counted)
+    if not counted:  # the record is in today's shares
+        old = next(t for t in TransactionService().list(symbol=SYMBOL) if t.kind == "buy")
+        TransactionService().apply(correct={old.tx_id: tx(quantity=100, price=60)})
+    for line in (THEN, TODAY):
+        assert "nothing new" in owned(line).text
+    assert after(owned(THEN, OTHER_THEN)) == after(owned(TODAY, OTHER_TODAY)) == 150
+
+
+def test_a_file_that_shows_nothing_recorded_is_asked_about(repo, owned):
+    settle(repo, 1)
+    question = owned(OTHER_TODAY).questions
+    assert [q.key for q in question] == ["held"]
+    question = owned(OTHER_TODAY, held="replace").questions[0]
+    assert question.key == "shares_are" and [o.label[:4] for o in question.options] == ["50, ", "500,"]
+    assert after(owned(OTHER_TODAY, held="replace", shares_are="today")) == 50
+    assert after(owned(OTHER_TODAY, held="add", shares_are="today")) == 150
+    reply = owned(OTHER_THEN, held="add", shares_are="then")
+    assert after(reply) == 150
+    assert "5 bought then count as 50 now" in [line.after for line in reply.change_set.changes[0].lines]
+    # Taken in, it is known the next time, whichever way it is shown.
+    AssistantService(repo).log.apply(reply.change_set.set_id)
+    assert held(repo)[0] == 150
+    for lines in ((THEN, OTHER_THEN), (TODAY, OTHER_TODAY), (OTHER_TODAY,)):
+        assert "nothing new" in owned(*lines).text
+
+
+def test_trades_after_the_split_need_no_question(repo, owned):
+    settle(repo, 1)
+    assert after(owned("2024-07-01,sell,NVDA,30,120,USD", held="add")) == 70
+
+
+def test_an_unanswered_split_comes_before_old_trades(repo, owned):
+    assert "nothing new" in owned(TODAY).text  # the same trade, in other shares
+    reply = owned(OTHER_TODAY, held="add")
+    assert reply.change_set is None and "Portfolio page first" in reply.left_out[0]
+
+
+def test_a_list_of_positions_is_in_todays_shares(repo, owned):
+    settle(repo, 1)
+    title = "Ticker,Shares,Average price,Currency,Purchase date"
+    assert after(owned("NVDA,120,60,USD,2024-01-10", title=title, held="replace")) == 120
+    assert after(owned("NVDA,120,60,USD,2024-01-10", title=title, held="add")) == 220
+    reply = owned("NVDA,120,60,USD,2024-01-10", title=title, held="replace")
+    AssistantService(repo).log.apply(reply.change_set.set_id)
+    assert held(repo) == (120, 60, "2024-01-10")
+
+
+def test_trades_without_prices_are_not_guessed_after_a_split(repo, owned):
+    settle(repo, 1)
+    reply = owned("2024-02-10,buy,NVDA,5,,USD", held="replace")
+    assert reply.change_set is None and "lack a day or a price" in reply.left_out[0]
+
+
+def test_owning_a_number_means_todays_shares(repo, owned):
+    settle(repo, 1)
+    reply = AssistantService(repo, always_ask=True).handle("I own 150 NVDA")
+    assert after(reply) == 150
 
 
 def test_the_page_can_ask_and_answer(repo):

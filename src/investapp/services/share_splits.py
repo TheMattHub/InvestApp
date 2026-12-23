@@ -11,6 +11,7 @@ import logging
 import threading
 from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from investapp.models import PendingSplit, SplitChoice, Transaction, TransactionInput
@@ -75,6 +76,37 @@ def _open(repo: AppRepository, profile_id: str) -> dict[str, tuple[PendingSplit,
             out[entry.symbol] = PendingSplit(
                 symbol=entry.symbol, name=entry.name, choices=choices,
                 splits=[f"{_ratio(s)} on {s['split_on']}" for s in missing]), missing
+    return out
+
+
+@dataclass(frozen=True)
+class Known:
+    """A split that matters for the recorded trades of an asset."""
+
+    day: str
+    ratio: float  # new shares for each old one
+    counted: float | None  # what the record multiplies earlier trades by; None: not answered yet
+
+
+def known(repo: AppRepository, symbol: str, profile_id: str = DEFAULT_PROFILE_ID) -> list[Known]:
+    """The splits to mind when trades from before them are added. One that is not answered matters
+    only when something from before it is recorded; otherwise the question comes afterwards."""
+    record = TransactionService().list(profile_id, symbol)
+    answered = [t for t in record if t.kind == "split"]
+    trades = [_counted_from(t) for t in record if t.kind in ("buy", "sell")]
+    found = repo.get_splits(symbol)
+
+    def near(day: str, days: Iterable[str]) -> bool:
+        return any(_days_apart(day, d) <= _SAME_SPLIT for d in days)
+
+    out = []
+    for t in answered:
+        seen = next((s for s in found if near(t.traded_at, [s["split_on"]])), None)
+        ratio = seen["new_units"] / seen["old_units"] if seen and t.quantity == 1 else t.quantity
+        out.append(Known(t.traded_at[:10], ratio, t.quantity))
+    for s in found:
+        if not near(s["split_on"], (t.traded_at for t in answered)) and any(d < s["split_on"] for d in trades):
+            out.append(Known(s["split_on"], s["new_units"] / s["old_units"], None))
     return out
 
 
