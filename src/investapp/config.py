@@ -6,7 +6,21 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(PROJECT_ROOT / ".env")
+# The Windows installer leaves this marker beside the program.
+INSTALLED_MARKER = "installed-by-setup.txt"
+
+
+def _data_root() -> Path:
+    """Where `data/` and `.env` live. The Windows installer replaces the program's folder at each
+    update and removes it when uninstalled, so there the person's records are kept apart."""
+    local = os.getenv("LOCALAPPDATA")
+    if local and (PROJECT_ROOT / INSTALLED_MARKER).exists():
+        return Path(local) / "InvestApp"
+    return PROJECT_ROOT
+
+
+DATA_ROOT = _data_root()
+load_dotenv(DATA_ROOT / ".env")
 
 # The app links here from every page. If you change InvestApp and let others use your version over a
 # network, section 13 of the AGPL-3.0 requires offering them its source: point this at your copy.
@@ -50,7 +64,7 @@ def resolve_path(path_value: str) -> Path:
     candidate = Path(path_value)
     if candidate.is_absolute():
         return candidate
-    return PROJECT_ROOT / candidate
+    return DATA_ROOT / candidate
 
 
 @lru_cache
