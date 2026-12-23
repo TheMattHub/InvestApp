@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from investapp.catalog import by_symbol, load_catalog
 from investapp.models import AssetCandidate
+from investapp.services import share_splits
 from investapp.services.assistant import commands, holding_changes
 from investapp.services.assistant.assets import find_assets, similar_assets
 from investapp.services.assistant.changes import (
@@ -122,6 +123,7 @@ class Answers(BaseModel):
     price_is_paid: Literal["yes", "no"] | None = None
     tax_is_off: Literal["yes", "no"] | None = None
     held: Literal["replace", "add", "keep"] | None = None
+    shares_are: Literal["then", "today"] | None = None  # of trades from before a share split
     assets: dict[str, str] = Field(default_factory=dict)  # asset as written -> symbol, "" to leave it out
 
 
@@ -191,6 +193,8 @@ class _Position:
     problem: str = ""
     oversold: bool = False  # more sold than bought in this file, which may continue an earlier one
     trades: list[FileTrade] | None = None  # when the file has the day and price of each
+    netted: bool = False  # from trades of which some lack that
+    first_day: str = ""
     payments: list[FilePayment] = field(default_factory=list)
     only_paid: bool = False  # dividends and fees, no trade
 
@@ -541,7 +545,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
     kept_fees: list[tuple[str, FilePayment]] = []
     incomplete: set[str] = set()
     for day, quantity, row in lines:
-        p = found.setdefault(row.key, _Position(row=row))
+        p = found.setdefault(row.key, _Position(row=row, first_day=day or ""))
         price, cost = numbers.read(row.price), numbers.read(row.cost)
         if price is None and cost is not None:
             price = cost / quantity
@@ -571,6 +575,7 @@ def _positions(rows: list[_Row], answers: Answers) -> tuple[list[_Position], Cou
         p.quantity = round(p.quantity + quantity, 8)
     for key in incomplete:
         found[key].trades = None
+        found[key].netted = bool(found[key].row.side)
     for row, payment in paid:
         found.setdefault(row.key, _Position(row=row, only_paid=True)).payments.append(payment)
     for key, payment in kept_fees:
@@ -761,7 +766,8 @@ class HoldingsImport:
             elif p.quantity > 0 and not p.oversold or self._continues(p):
                 open_.append(p)
             elif p.oversold:
-                left_out.append(f"{p.row.label}, because more shares are sold than bought in this list")
+                left_out.append(f"{p.row.label}, because more shares are sold than bought in this list. "
+                                "A share split in between can be the reason")
             else:
                 left_out.append(f"{p.row.label}, which you have sold completely")
         followed = self._service.followed()
@@ -777,7 +783,9 @@ class HoldingsImport:
         questions += more
         named = [p for p in positions if p.payments and not p.only_paid and id(p) not in used]
         payers += self._match(named, bought, bought, Answers(), [], "")[0]  # already in left_out
-        changes, clash = self._changes(matched, answers, left_out)
+        changes, clash, split = self._changes(matched, answers, left_out)
+        if split:
+            questions.append(split)
         self._add_payments([*matched, *payers], changes, clash, left_out)
         if clash and answers.held is None:
             questions.append(Question(
@@ -799,7 +807,7 @@ class HoldingsImport:
                    f"{' and '.join(x for x in (', '.join(parts[:-1]), *parts[-1:]) if x)}. " \
                    "Please check the names and numbers."
             if any(r.side for r in rows):
-                said += " Share splits are not taken into account."
+                said += " Share splits since then are asked about on the Portfolio page."
             if any(r.taxes and not r.pays for r in rows):
                 said += " Taxes on sales are not recorded."
             if any(c.after["holding"] and c.after["entry_price"] is None for c in changes):
@@ -856,10 +864,10 @@ class HoldingsImport:
         return matched, questions
 
     def _changes(self, matched: list[tuple[_Position, AssetCandidate]], answers: Answers,
-                 left_out: list[str]) -> tuple[list, list[str]]:
-        """The changes, and the holdings that are here already with other numbers. Holdings that the
-        list does not mention stay as they are."""
-        changes, clash = [], []
+                 left_out: list[str]) -> tuple[list, list[str], Question | None]:
+        """The changes, the holdings that are here already with other numbers, and what to ask about a
+        share split. Holdings that the list does not mention stay as they are."""
+        changes, clash, split = [], [], None
         seen: set[str] = set()
         for p, asset in matched:
             asset = self._service.as_followed(asset)
@@ -870,7 +878,7 @@ class HoldingsImport:
             before = self._repo.get_asset_row(asset.symbol)
             listed = (p.quantity, p.price, p.currency or None, p.bought or None)
             held = before and before["holding"]
-            new = holding_changes.new_trades(asset.symbol, p.trades or [])
+            new = holding_changes.new_trades(asset.symbol, p.trades or [], answers.shares_are)
             others = new.others
             for tx_id in [i for i in new.fees if p.currency not in ("", (before or {}).get("price_currency"))]:
                 del new.fees[tx_id]  # recorded in another currency since
@@ -897,12 +905,25 @@ class HoldingsImport:
                 if answers.held == "add" and p.price is None and before["entry_price"] is not None:
                     left_out.append(f"{asset.symbol}, because the list has no purchase price to add to yours")
                     continue
+            since = [s for s in share_splits.known(self._repo, asset.symbol) if (p.first_day or "") < s.day]
+            if p.netted and since:
+                left_out.append(f"{asset.symbol}, because it had a share split and some of its trades in this file "
+                                "lack a day or a price")
+                continue
+            if new.unanswered or p.bought and not p.trades and answers.held == "add" \
+                    and any(s.counted is None for s in since):
+                left_out.append(f"{asset.symbol}, because it had a share split. Answer the question about it on the "
+                                "Portfolio page first")
+                continue
+            if new.ask:
+                split = split or _split_question(asset.symbol, new.ask)
+                continue
             try:
                 changes.append(
                     holding_changes.record(asset, before, new.fresh, p.currency or None, others, new.fees) if p.trades else
                     holding_changes.correct(asset, before, *listed)
                     if held and answers.held == "replace" else
-                    holding_changes.buy(asset, before, *listed, source="import"))
+                    holding_changes.add_position(asset, before, *listed))
             except InvalidChange as exc:
                 left_out.append(f"{asset.symbol}. {exc}")
                 continue
@@ -910,7 +931,7 @@ class HoldingsImport:
                 days = ", ".join(day_text(d) for d in sorted(set(new.alike))[:3])
                 changes[-1].lines.append(Line(
                     label="Please check", after=f"The same number of shares is already recorded on {days}, at another price"))
-        return changes, clash
+        return changes, clash, split
 
     def _add_payments(self, matched: list[tuple[_Position, AssetCandidate]], changes: list[Change],
                       clash: list[str], left_out: list[str]) -> None:
@@ -940,6 +961,18 @@ class HoldingsImport:
                 done = holding_changes.add_payments(asset, before, change, fresh)
                 if change is None:
                     changes.append(done)
+
+
+def _split_question(symbol: str, ask: holding_changes.SplitQuestion) -> Question:
+    t = ask.trade
+    return Question(
+        key="shares_are",
+        text=f"The file has {'a buy' if t.shares > 0 else 'a sale'} of {number_text(abs(t.shares))} {symbol} on "
+             f"{day_text(t.day)}, before a share split. How many shares is that today?",
+        help="Some brokers show old trades in today's shares, others in the shares of that time. "
+             "Your answer counts for the whole file.",
+        options=_options(today=f"{number_text(abs(t.shares))}, the split is already in it",
+                         then=f"{number_text(round(ask.shares_today, 8))}, the split came later"))
 
 
 def _kinds(payments: list[FilePayment]) -> str:

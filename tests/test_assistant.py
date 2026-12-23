@@ -344,7 +344,7 @@ def test_wrong_requests_are_explained(assistant) -> None:
     assert "recorded in USD" in assistant.handle("bought 1 Apple at 100 EUR").text
     assert "in your portfolio" in assistant.handle("stop watching Apple").text
     assert "among the assets you follow" in assistant.handle("sold 1 Enel").text
-    assert "no label for tobacco" in assistant.handle("no tobacco").text
+    assert "can't leave that out" in assistant.handle("no palm oil").text
     assert "already like that" in assistant.handle("I own 4 Apple").text
 
 

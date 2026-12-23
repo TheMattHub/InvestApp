@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1197 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1232 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,24 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-22 (leaving out tobacco, weapons and the like)
+
+- "Tobacco, weapons" was the example on the profile page, but no asset carried such a label, so nothing was left out. Tobacco, weapons, gambling, alcohol and fossil fuels now work, by the industry Yahoo gives for each company. Its search answers without the crumb that fundamentals need. Tried on the built-in lists: 930 of 950 shares have an industry.
+- Ruling: weapons means the whole aerospace and defence industry, since Yahoo has no finer one. That also leaves out aircraft makers such as Airbus. Leaving out too much is the safer mistake here.
+- The app says what it can't check: words it has no data for, shares without an industry, and funds, which may hold such companies.
+- Fixed on the way: when nothing fitted the profile, the ranking fell back to a list that included what had been left out. Sectors now match in any spelling ("Real Estate", "real-estate").
+- Known limits: a company is judged by its main business only; other makers of weapons parts in mixed groups are not found; analysing a segment by hand still shows everything in it.
+
+### 2026-12-22 (share splits)
+
+- A share split used to leave a holding at its old number of shares and the new price, so a 10 for 1 split looked like a 90% loss. The app now looks for splits once a day and after each change to the record, and asks on the Portfolio page how many shares the broker shows.
+- Ruling: it asks and never adjusts by itself. A person who typed the purchase in today's shares and one who typed it in the shares of that time look the same in the record. Spin-offs, which Yahoo also reports as splits, are answered the same way: the number stayed.
+- The answer is an entry in the record, one per split and day, so it cannot count twice; deleting it undoes it. The cost stays the same and no money moves in the true return.
+- Stored prices from before a split are downloaded again, not multiplied, since some of them may be in new shares already. Until 5 days after a split this is repeated daily, in case Yahoo changes its older prices late.
+- The `transactions` table is copied once at start-up, because SQLite can't widen the list of allowed kinds. Ids are kept.
+- Found in review before merging: brokers show old trades either in the shares of that time or in today's. A file in today's shares was counted ten times after a 10 for 1 split. The import now recognises a recorded trade in both forms, and asks once per file when nothing recorded shows which form it uses. A list of positions and "I own 100" mean today's shares. A change that adds an old buy says what it counts as now.
+- Known limits: practice portfolios ignore splits; stored prices of assets that are neither owned nor watched are not repaired; the reference price of an asset that is only watched is not adjusted; split lines in a broker's file are left out and named; an asset Yahoo doesn't know has to be corrected by hand.
 
 ### 2026-12-22 (repo page)
 
@@ -292,7 +310,7 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Average cost, not first-in-first-out, and buying fees count as cost. Tax lots are not covered.
 - Existing holdings became one opening buy each, with the price, date and exchange rate they had. Backups carry the
   entries; importing never merges them into an asset that already has a history.
-- Known limit: stock splits are not adjusted for; correct the entry by hand.
+- Known limit then: stock splits were not adjusted for (built later the same day, see share splits).
 
 ### 2026-12-22 (automated trading on simulated money)
 - Built `services/trading/`, `routers/trading.py`, the Trading page, the 5-minute `trading_check` job and `investapp trading-reset`. Design and threat model: `docs/superpowers/specs/2026-12-22-automated-trading-design.md`.

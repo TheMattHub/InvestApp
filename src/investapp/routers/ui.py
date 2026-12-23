@@ -22,7 +22,7 @@ from investapp.models import (
 )
 from investapp.routers.transactions import save
 from investapp.routers.watchlist import first_buy
-from investapp.services import yahoo_health
+from investapp.services import exclusions, yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
@@ -182,6 +182,9 @@ def _build_ui_context(request: Request) -> dict[str, object]:
         "ter_limit_options": TER_LIMIT_OPTIONS,
         "status_message": request.query_params.get("message"),
         "not_sold_label": NOT_SOLD_LABEL,
+        "exclusion_help": exclusions.HOW_TOPICS_WORK,
+        "exclusions_unknown": exclusions.unknown(profile),
+        "exclusions_unchecked": exclusions.unchecked(_repository, profile),
         "git_backup_configured": bool(
             app_settings.get("github_token") and app_settings.get("github_repo")
         ),
@@ -271,6 +274,7 @@ def save_profile_from_form(
         ),
     )
     _repository.save_profile(profile)
+    exclusions.refresh_soon(_repository)
     _monitoring_workflow.run_monitoring_cycle()
 
     query = urlencode({"message": "Profile saved and monitoring refreshed."})
