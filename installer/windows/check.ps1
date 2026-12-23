@@ -26,7 +26,13 @@ function Install($tasks) {
 }
 function Up { try { (Invoke-RestMethod "$url/health" -TimeoutSec 5).status -eq "ok" } catch { $false } }
 function WaitUp { foreach ($i in 1..120) { if (Up) { return $true }; Start-Sleep 1 }; $false }
-function Launch($command) { Run "$app\python\pythonw.exe" "-m investapp.windows_app $command" }
+# Not Run: Start-Process -Wait would also wait for the server that the launcher leaves running.
+function Launch($folder, $command) {
+  $p = Start-Process "$folder\python\pythonw.exe" -ArgumentList "-m investapp.windows_app $command" -PassThru
+  $null = $p.Handle  # without it, ExitCode stays empty
+  if (-not $p.WaitForExit(180000)) { return "still running after 3 minutes" }
+  $p.ExitCode
+}
 
 Install "desktopicon"
 Check "in the Start menu" (Test-Path "$menu\InvestApp.lnk")
@@ -57,7 +63,7 @@ Check "stopped for the update" (-not (Up))
 Check "copy saved before the update" (Get-ChildItem "$records\data\backups\*.gz")
 Check "old files gone" (-not (Test-Path "$app\app\src\investapp\left_over.py"))
 Check "starts at sign-in when asked" (Test-Path $login)
-Check "starts" ((Launch "start") -eq 0)
+Check "starts" ((Launch $app "start") -eq 0)
 Check "purchase kept" ((Invoke-WebRequest "$url/api/transactions/").Content -match "2.123456")
 
 # Uninstalling stops the app and keeps the records.
@@ -72,7 +78,7 @@ Check "records kept" (Test-Path "$records\data\investapp.db")
 $odd = "$env:LOCALAPPDATA\Programs\Nicol$([char]0xF2) test"
 $code = Run $Setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=`"`" /DIR=`"$odd`""
 Check "installed in another folder" ($code -eq 0)
-$code = Run "$odd\python\pythonw.exe" "-m investapp.windows_app start"
+$code = Launch $odd "start"
 Check "starts there with the old records" ($code -eq 0 -and (Invoke-WebRequest "$url/api/transactions/").Content -match "2.123456")
 Check "removed" ((Run "$odd\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") -eq 0)
 Remove-Item $records -Recurse -Force
