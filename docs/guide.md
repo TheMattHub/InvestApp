@@ -117,6 +117,16 @@ sources are listed with their dates, and each answer shows what it cost. In brow
 recognition you can speak instead of typing: you check the text before sending it, and a spoken
 request always shows the exact asset for you to confirm. Answers are opinions, not financial advice.
 
+**Try an experiment.** Under **Practice**, create a practice portfolio that may trade "only a list of companies".
+Search for 4 to 20 companies or have some picked at random, choose 3, 6 or 12 months, and who trades: you, the AI or
+both. "Use this list again" starts a second one, for example your picks against the AI's. The page compares the result
+with equal parts of the whole list, with a simple rule and with random picks. The AI also writes down how likely each
+company is to beat the others, and these forecasts are checked four weeks later.
+
+The AI looks when you ask, or every week or four weeks if you turn that on. The page shows the most a look can cost
+before you do. InvestApp must be running, and at the levels that ask first a trade waits one day for your yes. It is
+all pretend money. A few months on a few companies prove little, so take a good result as a question, not an answer.
+
 **Connect another assistant.** If you already use an AI assistant that supports MCP, such as Claude Code,
 create a key under **Settings** and it can look up markets, use your practice portfolios and leave requests
 that wait for your yes. This is off by default. Before you use it:

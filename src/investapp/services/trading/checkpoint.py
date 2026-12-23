@@ -132,6 +132,11 @@ def build_book(events: list[dict[str, Any]], account_id: str, now: datetime) -> 
                 book.day_start = data["result"]
             if data.get("restart"):
                 book.loss_from = data["result"]
+        if event["kind"] == "payout" and data["pocket_quantity"] > 0:
+            book.realised += data["pocket_quantity"] * data["per_share"]
+            if data["ratio"] != 1:
+                pocket = book.pockets.setdefault(data["symbol"], Pocket())
+                pocket.quantity = max(0.0, pocket.quantity + data["pocket_quantity"] * (data["ratio"] - 1))
         if event["kind"] != "filled":
             continue
         symbol, side = data["symbol"], data["side"]
@@ -194,6 +199,8 @@ class Inputs:
     takes_orders: bool = True
     allows_automation: bool = True
     ask_first: bool = False  # the caller wants the user's yes, whatever the level
+    outside_list: bool = False  # the portfolio trades a fixed list of companies and this is not one
+    ended: bool = False  # an experiment whose last day has come
 
 
 @dataclass
@@ -241,6 +248,8 @@ MESSAGES = {
     "odd_price": "The price does not fit the last known close, so it is not trusted.",
     "no_rate": "There is no current exchange rate for this asset.",
     "too_small": "The order is too small.",
+    "not_on_list": "This portfolio trades only the companies on its list.",
+    "ended": "This experiment has ended.",
     "not_enough_shares": "The account does not hold that many free shares.",
     "not_enough_cash": "There is not enough free cash.",
     "repeat": "The same trade was made or requested a few minutes ago.",
@@ -373,6 +382,8 @@ def check(i: Inputs) -> Decision:
         return _refuse("advice_only")
     if i.account_id not in c.accounts or not c.currency:
         return _refuse("not_set_up")
+    if i.ended:
+        return _refuse("ended")
     if loss_reached(c, i.book, i.result):
         return _refuse("loss_cap")
     sending = [o for o in i.open_orders if o.status == "sending"]
@@ -383,6 +394,8 @@ def check(i: Inputs) -> Decision:
     if not _valid_request(i):
         return _refuse("bad_request")
     asset = i.asset
+    if i.outside_list:
+        return _refuse("not_on_list")
     if asset is None or not asset.listed:
         return _refuse("unknown_asset")
     if not asset.types & _TRADABLE_TYPES:
@@ -473,11 +486,15 @@ def check_by_hand(i: Inputs) -> Decision:
     not stop it, but is listed in `asks` for the user to see before confirming."""
     if i.broker_is_live:
         return _refuse("live_not_allowed")
+    if i.ended:
+        return _refuse("ended")
     sending = [o for o in i.open_orders if o.status == "sending"]
     if any(i.now - o.updated_at > UNCLEAR_AFTER for o in sending):
         return _refuse("order_unclear")
     if not _valid_request(i) or i.size_kind == "percent_of_budget":
         return _refuse("bad_request")
+    if i.outside_list:
+        return _refuse("not_on_list")
     if i.asset is None or i.asset.dead:
         return _refuse("unknown_asset")
     code, asks = _price(i)

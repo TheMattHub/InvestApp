@@ -14,6 +14,7 @@ from investapp.services.trading import agent, controls, engine, ledger, practice
 from investapp.services.trading.broker import BrokerRejected, SimulatedBroker
 from investapp.services.trading.checkpoint import Price
 from investapp.services.trading.engine import ApprovalError, TradingEngine
+from investapp.services.true_returns import Closes
 from investapp.storage import AppRepository, get_connection, init_db
 
 PASSWORD = "correct horse"
@@ -26,11 +27,23 @@ class FakeMarket:
         self.prices = {"AAA.DE": 10.0, "BBB.DE": 20.0, "CCC.DE": 5.0}
         self.age = timedelta(minutes=1)
         self.on_quotes = None
+        self.paid, self.history = {}, {}
 
     def quotes(self, symbols):
         if self.on_quotes:
             self.on_quotes()
         return {s: Price(self.prices[s], "EUR", datetime.now(UTC) - self.age) for s in symbols if s in self.prices}
+
+    def payouts(self, symbol, since, force=False):
+        return self.paid.get(symbol, [])
+
+    def closes(self, symbol, since):
+        return self.history.get(symbol, Closes([], []))
+
+    stored_closes = closes
+
+    def fill_history(self, symbols):
+        pass
 
     def last_close(self, symbol, today):
         return {"AAA.DE": 10.0, "BBB.DE": 20.0, "CCC.DE": 5.0}.get(symbol)
@@ -513,8 +526,8 @@ def test_agent_refuses_odd_sizes(eng, size):
 def test_agent_offers_no_way_to_loosen():
     public = {n for n, v in vars(agent).items() if callable(v) and getattr(v, "__module__", "") == agent.__name__}
     assert public == set(agent.__all__) == {
-        "automation_level", "pause_trading", "portfolio_overview", "portfolios", "request_trade", "trade_status",
-        "trading_status"}
+        "automation_level", "due_reviews", "pause_trading", "portfolio_overview", "portfolios", "record_forecast",
+        "request_trade", "save_review", "trade_status", "trading_status"}
 
 
 def _imports(path: Path) -> set[str]:

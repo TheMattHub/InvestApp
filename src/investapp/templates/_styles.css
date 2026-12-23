@@ -166,6 +166,9 @@ h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 4px; }
 .practice-head h2 { margin-bottom: 0; overflow-wrap: anywhere; scroll-margin-top: 80px; } .practice-head > div:first-child { flex: 1 1 260px; min-width: 0; } .practice-head select { width: auto; }
 .practice-choice { display: flex; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--border); background: none; text-align: left; font-size: 0.88rem; cursor: pointer; }
 .practice-choice:hover { background: var(--surface2); } .practice-choice span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .practice-choice strong { flex: none; font-weight: 600; }
+.practice-picked { display: flex; flex-wrap: wrap; gap: 6px; } .practice-picked:not(:empty) { margin-bottom: 10px; }
+.practice-picked button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 7px; padding: 4px 9px; background: var(--accent-dim); color: var(--accent); font-size: 0.82rem; font-weight: 500; cursor: pointer; }
+.practice-picked .ic { width: 13px; height: 13px; }
 .practice-check { margin-top: 16px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface2); }
 .practice-check p .ic { width: 15px; height: 15px; vertical-align: -2px; color: var(--amber); }
 
@@ -610,7 +613,7 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--border); vertical-alig
   .arow-main > .score { display: none; }
   .arow-more { padding: 6px 0 16px; }
 
-  .btn, .form-tab, .filter-chip, .chip-label, .filter-reset-btn, .trend-horizon-btn, .trend-link, .seg button, .link-btn, .filter-active button { min-height: 40px; }
+  .btn, .form-tab, .filter-chip, .chip-label, .filter-reset-btn, .trend-horizon-btn, .trend-link, .seg button, .link-btn, .filter-active button, .practice-picked button { min-height: 40px; }
   .btn-xs { min-width: 40px; }
   .trend-horizon-btn { min-width: 44px; }
   .icon-btn, .trend-modal-close, #build-toast-close { width: 40px; height: 40px; }

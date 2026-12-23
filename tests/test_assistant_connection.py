@@ -241,7 +241,7 @@ def test_copies_of_the_real_holdings_are_not_there(web, key, monkeypatch):
         {"portfolio": p, "name": p, "goal": "g"} for p in books])
     monkeypatch.setattr(connection.agent, "portfolio_overview", lambda p: {
         "portfolio": p, "name": p, "goal": "g", "copy_of_real_holdings": books[p], "cash_pct": 5.0, "result_pct": 1.0,
-        "index_result_pct": 1.0, "positions": [{"symbol": "ENEL.MI", "weight_pct": 95.0, "gain_pct": 1.0}]})
+        "index_result_pct": 1.0, "companies": [], "positions": [{"symbol": "ENEL.MI", "weight_pct": 95.0, "gain_pct": 1.0}]})
     asked = []
     monkeypatch.setattr(connection.agent, "request_trade", lambda *a, **k: asked.append(k["portfolio"]) or {
         "status": "refused", "message": "The user has locked this asset."})

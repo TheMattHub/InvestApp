@@ -1,5 +1,6 @@
 """The Trading page's endpoints: what only the signed-in user may do. No AI tool may call these."""
 
+import threading
 from typing import Any
 
 from fastapi import APIRouter
@@ -33,6 +34,12 @@ class NewPortfolio(BaseModel):
     copy_holdings: bool = False
     run_by: str = "me"
     password: str | None = None
+    companies: list[str] = Field(default_factory=list, max_length=100)
+    months: int = 6
+
+
+class Reviews(BaseModel):
+    every_days: int
 
 
 class RunBy(BaseModel):
@@ -147,8 +154,22 @@ def practice_overview() -> JSONResponse:
 
 @router.post("/practice")
 async def create_practice(body: NewPortfolio) -> JSONResponse:
-    return await _run_practice(practice.create, _engine(), body.name, body.goal, body.cash, body.copy_holdings,
-                               body.run_by, body.password)
+    answer = await _run_practice(practice.create, _engine(), body.name, body.goal, body.cash, body.copy_holdings,
+                                 body.run_by, body.password, body.companies, body.months)
+    if body.companies and answer.status_code == 200:  # price history for the comparison and the AI
+        threading.Thread(target=practice.run_value_job, name="practice-start", daemon=True).start()
+    return answer
+
+
+@router.get("/practice/companies")
+def suggest_companies(index: str, count: int = 10) -> JSONResponse:
+    """Companies drawn by lot from an index, for a new experiment."""
+    return JSONResponse(practice.suggest_companies(_repository, index, count))
+
+
+@router.post("/practice/{account_id}/reviews")
+async def practice_reviews(account_id: str, body: Reviews) -> JSONResponse:
+    return await _run_practice(practice.set_review_every, account_id, body.every_days)
 
 
 @router.post("/practice/{account_id}/run-by")

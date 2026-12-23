@@ -7,12 +7,12 @@ contain amounts, because a cloud AI may read them.
 
 from typing import Any
 
-from investapp.services.trading import practice
+from investapp.services.trading import experiment, practice
 from investapp.services.trading.engine import TradingEngine
 from investapp.services.trading.ledger import LedgerBroken
 
-__all__ = ["automation_level", "pause_trading", "portfolio_overview", "portfolios", "request_trade", "trade_status",
-           "trading_status"]
+__all__ = ["automation_level", "due_reviews", "pause_trading", "portfolio_overview", "portfolios", "record_forecast",
+           "request_trade", "save_review", "trade_status", "trading_status"]
 
 
 def request_trade(
@@ -85,6 +85,32 @@ def portfolio_overview(portfolio: str) -> dict[str, Any] | None:
         return practice.for_ai(TradingEngine(), portfolio)
     except (LedgerBroken, ValueError):
         return None
+
+
+def record_forecast(portfolio: str, odds: dict[str, dict[str, Any]]) -> bool:
+    """Write down, for every company of an experiment, the chance (1 to 99) that it does better than the
+    average of the list: {symbol: {"chance", "reason"}}. It cannot be changed afterwards. False when no
+    forecast is due or a company is missing; `forecast_until` in the overview tells when one is due."""
+    try:
+        if portfolio not in TradingEngine().controls().accounts:
+            return False
+        return experiment.record_forecast(portfolio, odds)
+    except (LedgerBroken, ValueError):
+        return False
+
+
+def due_reviews() -> list[str]:
+    """Portfolios that the user wants reviewed regularly and whose time has come."""
+    try:
+        return practice.due_for_review(TradingEngine())
+    except (LedgerBroken, ValueError):
+        return []
+
+
+def save_review(portfolio: str, status: str, comment: str, detail: str, cost_usd: float,
+                trades: list[dict[str, Any]], scheduled: bool) -> None:
+    """Keep what the AI said about a portfolio, for the user to read."""
+    practice.save_review(portfolio, status, comment, detail, cost_usd, trades, scheduled)
 
 
 def pause_trading(reason: str) -> None:
