@@ -8,7 +8,7 @@
   <div id="practice-notice" role="status"></div>
 
   <div id="practice-empty" class="card" style="display:none;">
-    <div class="empty-state"><div class="empty-state-icon">{{ ic('flask-conical') }}</div><div class="empty-state-title">No practice portfolio yet</div><div class="empty-state-sub">Start one from any amount, or from a copy of your holdings. With several, you can compare your picks with the AI's.</div></div>
+    <div class="empty-state"><div class="empty-state-icon">{{ ic('flask-conical') }}</div><div class="empty-state-title">No practice portfolio yet</div><div class="empty-state-sub">Start one from any amount, or from a copy of your holdings. With several, you can compare your picks with the AI's. Or run an experiment: choose a list of companies and see whether the AI beats a simple rule on it.</div></div>
   </div>
 
   <div id="practice-body" style="display:none;">
@@ -20,7 +20,7 @@
         <thead><tr><th scope="col">Portfolio</th><th scope="col">Run by</th><th scope="col">Value</th><th scope="col">Result</th><th scope="col">World index</th></tr></thead>
         <tbody id="practice-rows"></tbody>
       </table></div>
-      <p class="text-xs text-subtle" style="margin-top:12px;">Each result counts from that portfolio's own first day, and the index over the same days. The index is an ETF on world stocks that reinvests dividends. Practice portfolios receive no dividends, so they start with a small handicap.</p>
+      <p class="text-xs text-subtle" style="margin-top:12px;">Each result counts from that portfolio's own first day, and the index over the same days. The index is an ETF on world stocks that reinvests dividends. Dividends arrive as pretend cash, before tax, and share splits are counted.</p>
     </div>
 
     <div class="practice-head">
@@ -45,12 +45,21 @@
         </form>
         <div class="card" id="practice-ai">
           <h2>Trades from the AI</h2>
-          <p class="text-sm text-muted">It looks at this portfolio, its goal, your profile and the ranking, and proposes up to five trades. Your level and limits in <a href="#trading">Automatic trading</a> decide which run by themselves and which wait for you.</p>
+          <p class="text-sm text-muted"><span id="practice-ai-what"></span> Your level and limits in <a href="#trading">Automatic trading</a> decide which run by themselves and which wait for you.</p>
           <div id="practice-ai-body" aria-live="polite" style="margin-top:14px;"></div>
           <div class="btn-row" style="margin-top:14px;"><button id="practice-ai-btn" class="btn btn-ghost" onclick="practiceAiEstimate()">{{ ic('sparkles') }}Ask the AI for trades</button></div>
+          <div class="mini-row" style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;"><label class="text-sm" for="practice-every">Look by itself</label><select id="practice-every" style="width:auto;" onchange="practiceEvery(this)"><option value="0">Only when I ask</option><option value="7">Every week</option><option value="28">Every four weeks</option></select></div>
+          <div id="practice-every-note" aria-live="polite"></div>
+          <div id="practice-reviews"></div>
+        </div>
+        <div class="card" id="practice-list-card">
+          <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;"><h2 id="practice-list-title"></h2><button class="btn btn-ghost btn-sm" onclick="practiceOpenNew(true)">Use this list again</button></div>
+          <div id="practice-score"></div>
+          <div id="practice-list" style="margin-top:12px;"></div>
         </div>
       </div>
       <div class="stack">
+        <div class="card" id="practice-rivals-card"><h2>Better than a simple rule?</h2><div id="practice-rivals"></div></div>
         <div class="card"><h2>Holds</h2><div id="practice-positions"></div></div>
         <div class="card"><h2>What each did</h2><div id="practice-effect"></div></div>
       </div>
@@ -69,8 +78,18 @@
     <div class="field-stack">
       <div><label class="form-label" for="practice-new-name">Name</label><input id="practice-new-name" type="text" maxlength="60" placeholder="e.g. Dividend shares" required /></div>
       <div><label class="form-label" for="practice-new-goal">Goal or strategy (optional, the AI follows it)</label><textarea id="practice-new-goal" rows="2" maxlength="600"></textarea></div>
+      <div><span class="form-label">It may trade</span>
+        <div class="chips" role="radiogroup" aria-label="It may trade"><label class="chip-label"><input type="radio" name="practice-new-what" value="any" checked onchange="_practiceNewWhat()" />Anything</label><label class="chip-label"><input type="radio" name="practice-new-what" value="list" onchange="_practiceNewWhat()" />Only a list of companies (experiment)</label></div></div>
+      <div id="practice-new-list" style="display:none;">
+        <p class="text-sm text-muted" style="margin-bottom:12px;">The list and the last day are fixed once it starts. The result is compared with equal parts of the whole list and with a simple rule. The AI also writes down how likely each company is to beat the others, and gets a score.</p>
+        <label class="form-label" for="practice-new-find">Companies, 4 to 20</label>
+        <div id="practice-new-picked" class="practice-picked"></div>
+        <input id="practice-new-find" type="search" autocomplete="off" placeholder="Name, symbol or ISIN" oninput="practiceNewFind(this.value)" /><div id="practice-new-found"></div>
+        <div class="row gap-8" style="margin-top:10px;flex-wrap:wrap;"><button type="button" class="btn btn-ghost btn-sm" onclick="practiceDraw(this)">Pick 10 at random</button><label class="text-sm" for="practice-new-index">from</label><select id="practice-new-index" style="width:auto;flex:1 1 140px;"></select></div>
+        <div style="margin-top:14px;"><label class="form-label" for="practice-new-months">Runs for</label><select id="practice-new-months"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="12">12 months</option></select></div>
+      </div>
       <div><label class="form-label" for="practice-new-cash">Cash to start with</label><input id="practice-new-cash" type="number" min="0" step="any" value="10000" required />
-        <label class="row gap-8 text-sm" style="margin-top:10px;"><input id="practice-new-copy" type="checkbox" />Also start with a copy of my holdings</label></div>
+        <label id="practice-new-copy-row" class="row gap-8 text-sm" style="margin-top:10px;"><input id="practice-new-copy" type="checkbox" />Also start with a copy of my holdings</label></div>
       <div class="trade-levels" role="radiogroup" aria-label="Run by">
         <label class="trade-level"><input type="radio" name="practice-new-by" value="me" checked /><span><strong>You</strong><small>Only you trade in it.</small></span></label>
         <label class="trade-level"><input type="radio" name="practice-new-by" value="ai" /><span><strong>The AI</strong><small>Only the AI trades in it. At the levels that ask first, you approve its trades.</small></span></label>

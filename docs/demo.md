@@ -21,7 +21,7 @@ can get in. Build it again after a change to the app: the demo is recorded from 
 | Search, filters and price charts for the 1,304 built-in assets | Adding or correcting a holding through the dialogs |
 | About 15 typed requests to the Assistant, with confirm and undo | Any other request, and voice |
 | Importing the example list | Files and screenshots |
-| Practice portfolios: open, buy, sell, close; approve or decline the AI's waiting trade | Practice portfolios run by an AI |
+| Practice portfolios: open, buy, sell, close; approve or decline the AI's waiting trade | Practice portfolios run by an AI, and experiments |
 | Splitting a month's money, for common amounts | AI analyses, messages, backups |
 
 One Assistant change can be active at a time; undoing it, or "Start again" at the top, brings the first state back.

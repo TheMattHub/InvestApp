@@ -81,6 +81,14 @@
     return answer({ total: results.length, results });
   }
 
+  // Companies by lot for an experiment, as in practice.suggest_companies.
+  async function draw(q) {
+    const from = (await file('assets')).filter(a => a.asset_type === 'stock' && a.index_memberships.includes(q.get('index')));
+    const drawn = [];
+    while (from.length && drawn.length < Number(q.get('count'))) drawn.push(from.splice(Math.floor(Math.random() * from.length), 1)[0]);
+    return answer(drawn.map(a => ({ symbol: a.symbol, name: a.name })));
+  }
+
   // ── Price chart, as in routers/prices.py ──
   const DAYS = { '1m': 30, '3m': 90, '6m': 180, '1a': 365, '1y': 365, '3a': 1095, '5a': 1825, '5y': 1825 };
   async function closes(symbol) {
@@ -159,14 +167,16 @@
       return answer({ ...now, done: result });
     };
     if (!id) {
-      if (body.copy_holdings || body.run_by !== 'me') return refuse('In the demo a new portfolio starts with cash and is run by you.', 422);
+      if (body.copy_holdings || body.run_by !== 'me' || body.companies?.length) {
+        return refuse('In the demo a new portfolio starts with cash, may trade anything, and is run by you.', 422);
+      }
       const name = body.name.trim().slice(0, 60);
       if (!name || !(body.cash > 0)) return refuse('Give the portfolio a name and some cash to start with.', 422);
       const at = new Date().toISOString();
       return done({ kind: 'open', portfolio: { account_id: 'mine-' + Date.now().toString(36), name, goal: body.goal || '', currency: 'EUR',
         created_at: at, copied: false, run_by: 'me', cash: body.cash, value: body.cash, start_value: body.cash, result_pct: 0, index_pct: 0,
         missing: [], positions: [], effect: { start: 0, user: 0, approved: 0, assistant: 0 }, count: { user: 0, approved: 0, assistant: 0 },
-        trades: [], series: [{ day: at.slice(0, 10), pct: 0, index_pct: 0 }] } }, []);
+        trades: [], series: [{ day: at.slice(0, 10), pct: 0, index_pct: 0 }], dividends: 0, experiment: null, review_every: 0, reviews: [] } }, []);
     }
     if (action === 'close') return done({ kind: 'close', id }, null);
     if (action !== 'trade') return refuse();
@@ -239,6 +249,7 @@
       if (path === '/api/universe/search') return search(url.searchParams);
       if (path.startsWith('/api/prices/')) return prices(path.slice(12), (url.searchParams.get('horizon') || '6m').toLowerCase());
       if (path === '/api/trading/practice') return answer(await practice());
+      if (path === '/api/trading/practice/companies') return draw(url.searchParams);
       if (path.startsWith('/api/ai/deep-dive/') && path.endsWith('/latest')) return answer({ deep_dive: null });
       if (path.startsWith('/api/portfolio/isin/')) {
         const isin = path.slice(20).trim().toUpperCase();

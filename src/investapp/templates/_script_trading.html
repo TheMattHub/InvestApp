@@ -245,6 +245,9 @@
       case 'filled': return `${what}: done for ${_fmt(d.value)}, fee ${_fmt(d.fee)}`;
       case 'failed': return `A trade failed. ${_esc(d.why)}`;
       case 'day': return 'A new day started for the loss caps';
+      case 'payout': return d.payout === 'split' ? `Share split of ${_esc(d.symbol)}: ${_fmt(d.ratio)} new shares for each old one` : `Dividend from ${_esc(d.symbol)}: ${_fmt(d.quantity * d.per_share)}`;
+      case 'forecast': return `The assistant wrote down its forecasts up to ${_day(d.until)}`;
+      case 'forecast_result': return `The forecasts up to ${_day(d.until)} were checked`;
       default: return _esc(e.kind);
     }
   }

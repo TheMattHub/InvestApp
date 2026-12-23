@@ -226,6 +226,8 @@ class ToolBox:
             if p is None:
                 continue
             out = {"id": p["portfolio"], "name": self._vault.mask(p["name"]), "goal": self._vault.mask(p["goal"])}
+            if p["companies"]:
+                out |= {"trades_only": [c["symbol"] for c in p["companies"]], "ends": p["ends_on"]}
             if p["copy_of_real_holdings"] and not self._share:
                 out["holdings"] = "a copy of their real ones; not shared, the person can allow percentages under Settings"
             else:
