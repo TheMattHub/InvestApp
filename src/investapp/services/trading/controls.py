@@ -177,7 +177,7 @@ def change(changes: dict[str, Any], password: str | None,
     return _apply(build, password, results or {})
 
 
-def set_access(account_id: str, currency: str, allowed: bool, password: str | None) -> Controls:
+def set_access(account_id: str, currency: str, allowed: bool, password: str | None, actor: str = "user") -> Controls:
     """Let the AI trade in an account, or stop it there."""
     def build(old: Controls) -> Controls:
         accounts = [a for a in old.accounts if a != account_id]
@@ -191,11 +191,11 @@ def set_access(account_id: str, currency: str, allowed: bool, password: str | No
             update |= {k: 0 for k in _LIMITS} | {"level": min(old.level, 3), "locked_cash": 0}
         return old.model_copy(update=update)
 
-    return _apply(build, password, {})
+    return _apply(build, password, {}, actor)
 
 
 def _apply(build: Callable[[Controls], Controls], password: str | None,
-           results: dict[str, float | None]) -> Controls:
+           results: dict[str, float | None], actor: str = "user") -> Controls:
     with get_connection() as conn:
         old = current(ledger.read(conn))
     verified = bool(loosened(old, build(old)))
@@ -207,7 +207,7 @@ def _apply(build: Callable[[Controls], Controls], password: str | None,
         if loosened(old, new) and not verified:
             raise PasswordNeeded("The settings changed meanwhile. Reload the page.")
         if new != old:
-            store(conn, new, "user")
+            store(conn, new, actor)
             for account_id in set(old.accounts) - set(new.accounts):
                 cancel_waiting(conn, "The assistant may no longer trade in this portfolio.", account_id)
             if old.paused and not new.paused:

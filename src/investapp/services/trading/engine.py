@@ -17,7 +17,7 @@ from typing import Any
 from investapp.services.platforms import not_sold_to
 from investapp.services.portfolio import _catalog_by_symbol
 from investapp.services.trading import controls as user_controls
-from investapp.services.trading import ledger
+from investapp.services.trading import experiment, ledger, payouts
 from investapp.services.trading.broker import (
     Account,
     Broker,
@@ -48,6 +48,7 @@ from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection
 logger = logging.getLogger(__name__)
 
 WAIT_HOURS = 24
+_JUMP = 0.2  # a change since the last close that may be a share split
 _MOVED = 0.02  # an approved price may differ this much from the reviewed one
 _SEND_SECONDS = 60
 _GIVE_UP = timedelta(minutes=10)
@@ -71,6 +72,7 @@ class _Snapshot:
     quotes: dict[str, Price] = field(default_factory=dict)
     rates: dict[str, float] = field(default_factory=dict)
     last_close: float | None = None
+    terms: experiment.Terms = field(default_factory=lambda: experiment.Terms())
 
 
 def _now() -> datetime:
@@ -103,7 +105,8 @@ class TradingEngine:
     def controls(self) -> Controls:
         return self._read("")[1]
 
-    def _asset(self, symbol: str) -> Asset | None:
+    def _asset(self, symbol: str, on_list: bool = False) -> Asset | None:
+        """`on_list`: the user put it on an experiment's list, so it need not be in the active list."""
         row = self._repo.get_catalog_entry(symbol)
         if row is None:
             return None
@@ -115,7 +118,7 @@ class TradingEngine:
         return Asset(
             symbol=row["symbol"], name=row["name"], isin=row["isin"] or "",
             types=frozenset(t.strip().lower() for t in types if t.strip()), currency=currency,
-            listed=bool(row["active"]) and row["data_quality"] == "verified", dead=row["data_quality"] == "dead",
+            listed=(on_list or bool(row["active"])) and row["data_quality"] == "verified", dead=row["data_quality"] == "dead",
             not_sold=saved is not None and not_sold_to(saved[0], row["symbol"], row["isin"], categories),
         )
 
@@ -125,11 +128,16 @@ class TradingEngine:
         if not account_id:
             return snap
         currency = self._broker.currency(account_id)
-        snap.asset = self._asset(symbol) if symbol else None
+        snap.terms = experiment.terms(account_id)
+        snap.asset = self._asset(symbol, symbol in snap.terms.companies) if symbol else None
         snap.account = self._broker.account(account_id)
         wanted = set(book.pockets) | ({snap.asset.symbol} if snap.asset else set())
         snap.quotes = self._market.quotes(wanted)
         snap.rates = self._market.rates(currency, {q.currency for q in snap.quotes.values()})
+        today = _now().date()
+        if any((last := self._market.last_close(s, today)) and abs(q.price / last - 1) > _JUMP
+               for s, q in snap.quotes.items() if s in book.pockets) and self.settle_payouts(account_id, force=True):
+            return self._gather(account_id, symbol)  # a split, not a loss
         if snap.asset:
             snap.last_close = self._market.last_close(snap.asset.symbol, _now().date())
         return snap
@@ -172,7 +180,8 @@ class TradingEngine:
             cash=account.cash, held=account.positions.get(snap.asset.symbol, 0.0) if snap.asset else 0.0,
             result=result, fee_for=self._broker.fee, open_orders=open_orders, approved=approved,
             takes_orders=self._broker.takes_orders, allows_automation=self._broker.allows_automation,
-            ask_first=ask_first,
+            ask_first=ask_first, ended=snap.terms.ended,
+            outside_list=bool(snap.terms.companies and snap.asset and snap.asset.symbol not in snap.terms.companies),
         ))
         if decision.code == "loss_cap":
             self._pause_for_loss(conn, controls)
@@ -296,7 +305,7 @@ class TradingEngine:
     @staticmethod
     def _changed_since(conn: sqlite3.Connection, seq: int) -> bool:
         return conn.execute(
-            "SELECT 1 FROM trading_log WHERE seq > ? AND kind IN ('filled', 'controls') LIMIT 1", (seq,)
+            "SELECT 1 FROM trading_log WHERE seq > ? AND kind IN ('filled', 'controls', 'payout') LIMIT 1", (seq,)
         ).fetchone() is not None
 
     # ── The user's answer ─────────────────────────────────────────────
@@ -397,7 +406,7 @@ class TradingEngine:
             ledger.append(conn, "filled", "broker", {
                 "account_id": row["account_id"], "order_id": order_id, "symbol": row["symbol"], "side": row["side"],
                 "quantity": fill.quantity, "price": fill.price, "value": fill.value, "fee": fill.fee,
-                "automatic": bool(row["automatic"]), "by": _made_by(row),
+                "automatic": bool(row["automatic"]), "by": _made_by(row), "priced_at": review["priced_at"],
                 "pocket_quantity": min(review["pocket_quantity"], fill.quantity)})
             review.update(filled_value=round(fill.value, 2), filled_fee=fill.fee)
             conn.execute("UPDATE trading_orders SET review_json = ? WHERE order_id = ?", (json.dumps(review), order_id))
@@ -449,6 +458,7 @@ class TradingEngine:
         if controls.paused or not (book.pockets or book.realised):
             return
         snap = self._gather(account_id, None)
+        _, controls, book = self._read(account_id)  # again: a share split may just have been booked
         with ledger.exclusive() as conn:
             if self._changed_since(conn, snap.seq):
                 return  # the next run looks again
@@ -459,6 +469,35 @@ class TradingEngine:
                 ledger.append(conn, "day", "guard", {"account_id": account_id, "result": result})
             if loss_reached(controls, book, result):
                 self._pause_for_loss(conn, controls)
+
+    def settle_payouts(self, account_id: str, force: bool = False) -> bool:
+        """Book the dividends and splits of what an account holds or held. True when there was one.
+        `force` asks Yahoo again even when it was asked a short while ago."""
+        with get_connection() as conn:
+            events = ledger.read(conn)
+            opened = conn.execute("SELECT * FROM sim_accounts WHERE account_id = ?", (account_id,)).fetchone()
+            starts = {r["symbol"]: r["quantity"] for r in conn.execute(
+                "SELECT symbol, quantity FROM practice_starts WHERE account_id = ?", (account_id,))}
+        since = datetime.fromisoformat(opened["created_at"])
+        symbols = {*starts, *(e["data"]["symbol"] for e in payouts.timeline(events, account_id))}
+        found = [p for s in symbols for p in self._market.payouts(s, since.date().isoformat(), force)
+                 if since < p.at <= _now() and not payouts.is_known(events, account_id, p)]
+        rates = self._market.rates(opened["currency"], {p.currency for p in found if p.currency})
+        booked = False
+        for p in sorted(found, key=lambda p: p.at):
+            if p.kind == "dividend" and p.currency not in rates:
+                continue  # the next run tries again
+            with ledger.exclusive() as conn:
+                events = ledger.read(conn)
+                if payouts.is_known(events, account_id, p):
+                    continue
+                held = payouts.held_at(events, account_id, p.symbol, p.at, starts.get(p.symbol, 0.0))
+                data = payouts.entry(account_id, p, *held, rates.get(p.currency, 1.0))
+                if data:
+                    payouts.book(conn, data)
+                    ledger.append(conn, "payout", "broker", data)
+                    booked = True
+        return booked
 
     def pause(self, actor: str, reason: str) -> None:
         with ledger.exclusive() as conn:

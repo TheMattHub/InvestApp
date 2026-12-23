@@ -515,6 +515,24 @@ _SCHEMA_STATEMENTS: list[str] = [
         index_price REAL,
         PRIMARY KEY (account_id, day)
     )""",
+    # An experiment is a practice portfolio with an end day (`ends_on`) and a fixed list of companies.
+    """CREATE TABLE IF NOT EXISTS practice_companies (
+        account_id TEXT NOT NULL REFERENCES practice_portfolios(account_id),
+        symbol TEXT NOT NULL,
+        PRIMARY KEY (account_id, symbol)
+    )""",
+    # What the AI said and did each time it was asked about a practice portfolio.
+    """CREATE TABLE IF NOT EXISTS practice_reviews (
+        review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES practice_portfolios(account_id),
+        created_at TEXT NOT NULL,
+        scheduled INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('done', 'skipped', 'failed')),
+        comment TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        cost_usd REAL NOT NULL,
+        trades_json TEXT NOT NULL
+    )""",
     # Changes made through the assistant, with the state before and after (services/assistant).
     """CREATE TABLE IF NOT EXISTS assistant_changes (
         set_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -558,6 +576,10 @@ _MIGRATION_STATEMENTS: list[str] = [
     "ALTER TABLE holding_metadata ADD COLUMN entry_fx_date TEXT",
     "ALTER TABLE holding_metadata ADD COLUMN entry_fx_pair TEXT",
     "ALTER TABLE ai_decisions ADD COLUMN settlement_note TEXT",
+    "ALTER TABLE practice_portfolios ADD COLUMN review_every INTEGER NOT NULL DEFAULT 0",  # days; 0 = on request
+    "ALTER TABLE practice_portfolios ADD COLUMN ends_on TEXT",
+    "ALTER TABLE practice_portfolios ADD COLUMN rivals_json TEXT",  # worked out again every hour
+    "ALTER TABLE practice_portfolios ADD COLUMN final_json TEXT",  # the result on the last day
 ]
 
 

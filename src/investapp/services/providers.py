@@ -392,6 +392,44 @@ class YahooQuoteProvider:
                 yahoo_health.report(yahoo_health.PRICES, exc.response.status_code)
             return None
 
+    def fetch_payouts(self, symbol: str, start_date: str) -> dict | None:
+        """Dividends and splits since ``start_date`` in one request; None without an answer. Returns
+        {"currency", "dividends": [(time, day, amount per share)], "splits": [(time, day, new shares per
+        old one)]}, oldest first. The time is the opening of the first session without the dividend, or
+        with the new shares; the day is that session's date at the exchange. Yahoo states an old
+        dividend per share of today."""
+        from datetime import UTC, date, datetime, time
+        from zoneinfo import ZoneInfo
+
+        start = datetime.combine(date.fromisoformat(start_date), time.min, tzinfo=UTC)
+        try:
+            with httpx.Client(timeout=15.0, follow_redirects=True, transport=self._transport) as client:
+                response = client.get(
+                    f"{self.base_url}{_to_yahoo_symbol(symbol)}",
+                    params={"interval": "1d", "period1": int(start.timestamp()),
+                            "period2": int(datetime.now(UTC).timestamp()), "events": "div,splits"},
+                    headers={"User-Agent": "Mozilla/5.0"},
+                )
+                response.raise_for_status()
+                result = response.json()["chart"]["result"][0]
+            meta, events = result["meta"], result.get("events") or {}
+            tz = ZoneInfo(str(meta.get("exchangeTimezoneName") or "UTC"))
+
+            def dated(kind: str, value) -> list[tuple[datetime, str, float]]:
+                rows = [(datetime.fromtimestamp(e["date"], UTC), value(e)) for e in (events.get(kind) or {}).values()]
+                return sorted((at, at.astimezone(tz).date().isoformat(), v) for at, v in rows if v > 0)
+
+            return {
+                "currency": str(meta.get("currency") or _currency_from_symbol(symbol)),
+                "dividends": dated("dividends", lambda e: float(e["amount"])),
+                "splits": dated("splits", lambda e: float(e["numerator"]) / float(e["denominator"])),
+            }
+        except Exception as exc:
+            if (isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in yahoo_health.REFUSAL_STATUS):
+                yahoo_health.report(yahoo_health.PRICES, exc.response.status_code)
+            return None
+
     def fetch_intraday_prices(self, symbol: str, range_key: str) -> list[dict]:
         """Fetch hourly bars for the last 1d or 5d from Yahoo's chart API.
 

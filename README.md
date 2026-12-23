@@ -60,7 +60,8 @@ answers", not "will go up".
 ### And also
 
 - **Inside your ETFs:** each company's weight across all your ETFs and shares, and how much the ETFs overlap.
-- **Practice portfolios:** try a strategy with pretend money at real prices and compare it with a world index.
+- **Practice portfolios:** try a strategy with pretend money at real prices and compare it with a world index. Run an **experiment** on a list of
+  companies you choose: you, the AI or both trade it for some months, against a simple rule and against holding them all.
 - **Alerts and reminders** by email or Telegram.
 - **Works on a phone** through the browser, light or dark.
 
@@ -128,7 +129,7 @@ app has no analytics and sends nothing to its author. It does contact:
 
 InvestApp is young and made by one person. Before you rely on it:
 
-- **AI features** have been tested with scripted replies, not yet with a real AI provider.
+- **AI features** have been tested with scripted replies, not yet with a real AI provider. Whether its forecasts or trades are any good is unknown; the experiments are there to find out.
 - **Imports** have been tested with made-up files and screenshots, not yet with real exports from brokers. Check every line.
 - **Phones:** checked in a desktop browser at phone size, not yet in Safari or on a real phone.
 - **Automatic trading** uses pretend money only. No broker is connected.

@@ -94,9 +94,9 @@ Increments from the design (§15). Each ships on its own and is useful alone.
 
 ## Tier 3 — Execution and guardrails
 
-**Built on simulated money** ([design and threat model](superpowers/specs/2026-12-22-automated-trading-design.md)): five automation levels, a trading budget, loss caps, locked assets and cash, a pause button, a log that cannot be edited, and a simulated broker. The assistant can only request trades; one checkpoint decides. **Practice portfolios** test strategies with pretend money, run by the user, the AI, or both, with a record of who did what and a comparison with a world index.
+**Built on simulated money** ([design and threat model](superpowers/specs/2026-12-22-automated-trading-design.md)): five automation levels, a trading budget, loss caps, locked assets and cash, a pause button, a log that cannot be edited, and a simulated broker. The assistant can only request trades; one checkpoint decides. **Practice portfolios** test strategies with pretend money, run by the user, the AI, or both, with a record of who did what and a comparison with a world index. Dividends and splits are counted. An **experiment** limits one to a chosen list of companies for 3, 6 or 12 months, compares it with holding the list and with a simple rule, and scores the AI's forecasts; the AI can look every week or every four weeks by itself.
 
-Next: let the assistant request trades, let the AI trade its practice portfolios on a schedule, dividends and splits in practice portfolios, alert on each trade and pause, and a second price source. A real broker and real money wait for the owner's decision.
+Next: let the assistant request trades, a first experiment with a real AI provider, alert on each trade and pause, and a second price source. A real broker and real money wait for the owner's decision.
 
 The original outline, for what is still to come:
 

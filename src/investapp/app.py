@@ -31,7 +31,13 @@ from investapp.routers.ui import router as ui_router
 from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
-from investapp.services import company_exposure, exclusions, portfolio_assessment, share_splits
+from investapp.services import (
+    company_exposure,
+    exclusions,
+    portfolio_assessment,
+    practice_ai,
+    share_splits,
+)
 from investapp.services import portfolio as portfolio_service
 from investapp.services.analysis import runner as analysis_runner
 from investapp.services.analysis import scorecard
@@ -285,6 +291,17 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         minutes=60,
         next_run_time=datetime.now(UTC),
         id="practice_values",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # The AI's regular reviews of practice portfolios, only where the user turned them on.
+    scheduler.add_job(
+        lambda: practice_ai.run_due_reviews(),
+        trigger="interval",
+        minutes=60,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=5),
+        id="practice_reviews",
         max_instances=1,
         coalesce=True,
         replace_existing=True,
