@@ -64,7 +64,7 @@ def _show_until(done: threading.Event, text: str) -> None:
     gdi32.CreateFontW.restype = wintypes.HFONT
     gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
 
-    width, height = 440, 110
+    width, height = 520, 120
     left = (user32.GetSystemMetrics(0) - width) // 2
     top = (user32.GetSystemMetrics(1) - height) // 2
     # WS_EX_TOPMOST | WS_EX_TOOLWINDOW; WS_POPUP | WS_VISIBLE | WS_BORDER | SS_CENTER | SS_CENTERIMAGE

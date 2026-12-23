@@ -24,8 +24,17 @@ OutputBaseFilename=InvestApp-Setup
 SetupIconFile=investapp.ico
 UninstallDisplayIcon={app}\investapp.ico
 WizardStyle=modern
+WizardImageFile=wizard-side.bmp
+WizardSmallImageFile=wizard-small.bmp
 Compression=lzma2
 SolidCompression=yes
+
+[Messages]
+WizardSelectTasks=Install InvestApp
+SelectTasksDesc=It takes less than a minute and needs nothing else on this computer.
+SelectTasksLabel2=Your records stay on this computer, in a folder of their own. Choose what you want, then click Install.
+FinishedHeadingLabel=InvestApp is installed
+FinishedLabel=Open it from the desktop or the Start menu. It shows in your web browser.
 
 [Tasks]
 Name: desktopicon; Description: "Put InvestApp on the desktop"
@@ -59,6 +68,12 @@ Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\app"
 
 [Code]
+procedure CurPageChanged(Page: Integer);
+begin
+  if Page = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+end;
+
 function RunApp(Command: String): Boolean;
 var
   Code: Integer;

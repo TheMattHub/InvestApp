@@ -16,7 +16,7 @@ Start-Process "$app\python\pythonw.exe" "-m investapp.windows_app stop"; Start-S
 [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 2
 Start-Process "$app\unins000.exe" "/SILENT"; Start-Sleep 10; Shot 7-uninstall
 [System.Windows.Forms.SendKeys]::SendWait("%n"); Start-Sleep 5; Shot 8-after
-Get-Process | ? { $_.Path -like "$app*" } | Stop-Process -Force
+Get-Process | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
 if (Test-Path "$app\unins000.exe") { Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait; Start-Sleep 5 }
 Remove-Item "$env:LOCALAPPDATA\InvestApp" -Recurse -Force -ErrorAction SilentlyContinue
 exit 0
