@@ -3,6 +3,7 @@
 How to set up and run InvestApp in detail. For what it does, start with the [README](../README.md).
 
 - [Commands](#commands)
+- [Update](#update)
 - [Configuration](#configuration-no-env-required)
 - [Market data](#market-data)
 - [The assistant](#the-assistant)
@@ -14,6 +15,9 @@ How to set up and run InvestApp in detail. For what it does, start with the [REA
 - [Project layout](#project-layout)
 
 ## Commands
+
+Type them in the InvestApp folder as `.venv\Scripts\investapp open` on Windows or
+`.venv/bin/investapp open` on macOS and Linux. With the environment activated, `investapp open` is enough.
 
 | Command | Effect |
 |---|---|
@@ -28,6 +32,28 @@ How to set up and run InvestApp in detail. For what it does, start with the [REA
 The app opens at **http://127.0.0.1:8765** by default. Installed as in the README, logs are written to
 `data/logs/web.log`. There is no separate worker: markets are checked every 30 minutes and the daily
 digest goes out at 18:00 from the same process, so the computer has to be on. Both times can be changed.
+
+## Update
+
+Your records are in the `data` folder, so copy that first. On Windows:
+
+```
+.venv\Scripts\investapp stop
+xcopy data ..\investapp-data-copy /E /I
+git pull
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\investapp open
+```
+
+On macOS and Linux, use `.venv/bin/` and `cp -r data ../investapp-data-copy`. Stop the app before you copy:
+recent changes can be in the `investapp.db-wal` file next to `investapp.db`, and the two belong together.
+
+**From version 1.0.0**, `git pull` stops with "divergent branches", because the project's history was
+replaced. Install InvestApp again in a new folder as in the README, but before the first `open`, stop the old
+one and copy `investapp.db` (with `investapp.db-wal` and `investapp.db-shm`, if they are there) from the old
+`data` folder to the new one, and `.env` if you have it.
+
+**To go back,** stop the app, put the copied files back in the old version's `data` folder and start that version.
 
 ## Configuration (no .env required)
 
@@ -204,7 +230,17 @@ without quantities: export again.
 and prices too) to a `backups` folder next to the database, with API keys, tokens and passwords
 removed. "Download full copy" on the Data page gives you the same file. The Docker image does this nightly and keeps 7 (`INVESTAPP_DB_BACKUP_KEEP`).
 
-**Restore a full database copy** into the Docker volume:
+**Restore a full database copy** on your own computer: stop the app, delete `investapp.db`,
+`investapp.db-wal` and `investapp.db-shm` in the `data` folder, unpack the copy there as `investapp.db`, and
+start the app. On Windows, 7-Zip opens `.gz` files, or type this in the InvestApp folder:
+
+```
+.venv\Scripts\python -c "import gzip,shutil; shutil.copyfileobj(gzip.open(r'C:\path\to\copy.db.gz'), open(r'data\investapp.db','wb'))"
+```
+
+Keys and passwords are not in the copy: enter them again under Settings.
+
+Into the Docker volume:
 
 ```
 docker compose stop

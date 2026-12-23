@@ -365,6 +365,7 @@ def start_fundamentals_bootstrap(repo: AppRepository, service, enabled: bool) ->
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     workflow = MonitoringWorkflow()
+    AppRepository().close_interrupted_job_runs()
     scheduler = _build_scheduler(workflow)
     schedule_missed_jobs(scheduler, AppRepository())
     scheduler.start()
@@ -399,7 +400,13 @@ def create_app() -> FastAPI:
         password=settings.auth_password,
         app_name=settings.app_name,
     )
-    mimetypes.add_type("application/manifest+json", ".webmanifest")
+    # Windows takes these from its registry, where other programs may have changed them, and the
+    # browser refuses a script sent as plain text (nosniff).
+    for media_type, suffix in (
+        ("application/manifest+json", ".webmanifest"), ("text/javascript", ".js"),
+        ("image/svg+xml", ".svg"), ("font/woff2", ".woff2"), ("image/png", ".png"),
+    ):
+        mimetypes.add_type(media_type, suffix)
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(ui_router)
     app.include_router(health_router)

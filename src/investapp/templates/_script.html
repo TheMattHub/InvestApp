@@ -1,4 +1,43 @@
 <script>
+  // The app is in English, and so are the figures the server writes. Following the browser's language
+  // here would show 1,234.50 and 1.234,50 on one page.
+  const _LOCALE = 'en-GB';
+  document.addEventListener('DOMContentLoaded', () => { if (window.Chart) Chart.defaults.locale = _LOCALE; });
+
+  // Number boxes read a point as the decimal sign, so "5.000" is five. Say so while it is typed.
+  // Chrome also drops one of the two signs in "1.234,56" and keeps 1.23456, so both are remembered.
+  const _signs = new WeakMap();
+  document.addEventListener('focusin', e => { if (e.target.type === 'number' && !e.target.value) _signs.delete(e.target); });
+  document.addEventListener('beforeinput', e => {
+    if (e.target.type === 'number' && e.data) {
+      _signs.set(e.target, (_signs.get(e.target) || '') + e.data.replace(/[^.,]/g, ''));
+    }
+  });
+  document.addEventListener('input', e => {
+    const input = e.target;
+    if (input.type !== 'number') return;
+    if (!input.value && !input.validity.badInput) _signs.delete(input);
+    const signs = _signs.get(input) || '';
+    const place = input.closest('.row, .pct-input') || input;
+    let hint = place.nextElementSibling;
+    if (!hint || !hint.matches('.number-hint')) hint = null;
+    const text = input.validity.badInput
+      ? 'This is not read as a number. Leave out the separators between thousands, as in 1234.50.'
+      : signs.includes('.') && signs.includes(',')
+      ? `This is read as ${_units(input.value)}. Clear it and leave out the separators between thousands, as in 1234.50.`
+      : /^[1-9]\d{0,2}\.\d{3}$/.test(input.value)
+        ? `This is read as ${_units(input.value)}, because a point marks decimals. For thousands, type ${input.value.replace('.', '')}.`
+        : '';
+    if (!text) { if (hint) hint.remove(); return; }
+    if (!hint) {
+      hint = document.createElement('div');
+      hint.className = 'number-hint text-xs';
+      hint.setAttribute('role', 'status');
+      place.after(hint);
+    }
+    hint.textContent = text;
+  });
+
   // An installed app can outlive its session: go to the sign-in page instead of failing silently.
   const _nativeFetch = window.fetch;
   window.fetch = async (input, init = {}) => {
@@ -269,8 +308,8 @@
         if (r.ok && j.ok) {
           const c = j.imported;
           setOk(importResult,
-            `Done: ${c.profiles} profile, ${c.watchlist_entries} watchlist items, ` +
-            `${c.alert_events} alerts, ${c.recommendation_snapshots} snapshots restored.`
+            `Done: ${c.profiles} profile, ${c.watchlist_entries} assets, ${c.holding_metadata} of them holdings, ` +
+            `${c.alert_events} alerts, ${c.recommendation_snapshots} snapshots restored.` + (j.warning ? ' ' + j.warning : '')
           );
         } else {
           setErr(importResult, j.detail || 'Import failed.');
@@ -307,10 +346,10 @@
         const json = await resp.json();
         if (resp.ok && json.ok) {
           const c = json.imported;
-          resultEl.style.color = 'var(--green)';
+          resultEl.style.color = json.warning ? 'var(--amber)' : 'var(--green)';
           resultEl.textContent =
-            `Imported ${c.profiles} profile(s), ${c.watchlist_entries} watchlist item(s), ` +
-            `${c.alert_events} alert(s), ${c.recommendation_snapshots} snapshot(s) restored.`;
+            `Imported ${c.profiles} profile(s), ${c.watchlist_entries} asset(s), ${c.holding_metadata} of them holdings, ` +
+            `${c.alert_events} alert(s), ${c.recommendation_snapshots} snapshot(s) restored.` + (json.warning ? ' ' + json.warning : '');
         } else {
           resultEl.style.color = 'var(--red)';
           resultEl.textContent = json.detail || 'Import failed.';
@@ -728,7 +767,7 @@
           btn.className = 'filter-chip';
           btn.dataset.filterGroup = groupKey;
           btn.dataset.filterValue = chip.value;
-          btn.textContent = `${chip.label} (${chip.count.toLocaleString()})`;
+          btn.textContent = `${chip.label} (${chip.count.toLocaleString(_LOCALE)})`;
           const isActive = (groupKey === 'index'  && chip.value === activeIndex)
                         || (groupKey === 'region' && chip.value === activeRegion);
           btn.classList.toggle('active', isActive);
@@ -799,7 +838,7 @@
         }
         if (_wasBuilding && !data.building) {
           clearInterval(_buildPollTimer);
-          showBuildToast(`Catalog build complete — ${data.verified.toLocaleString()} verified symbols ready`, 'success');
+          showBuildToast(`Catalog build complete — ${data.verified.toLocaleString(_LOCALE)} verified symbols ready`, 'success');
           // Reload Markets Explorer chips if visible.
           if (document.getElementById('explorer-index-chips')) _loadExplorerDynamicChips();
         }
@@ -876,6 +915,7 @@
     const [qty, date, submit, title] = _TRADE_WORDS[t.first ? 'first' : t.kind];
     const unit = t.currency ? ` in ${t.currency}` : '';
     const optional = ' <span class="text-muted" style="font-weight:400;">(optional)</span>';
+    el('pam-backdrop').querySelectorAll('.number-hint').forEach(h => h.remove());
     el('pam-title').textContent = `${tx ? 'Correct' : title} ${t.symbol}`;
     el('pam-name').textContent = [t.name, t.owned && `you own ${_units(t.owned)}`].filter(Boolean).join(', ');
     el('pam-note').hidden = t.first || cash || !!tx;
@@ -898,7 +938,7 @@
     setTimeout(() => el('pam-qty').focus(), 60);
   }
 
-  function _units(n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 8 }); }
+  function _units(n) { return Number(n).toLocaleString(_LOCALE, { maximumFractionDigits: 8 }); }
 
   function closePortfolioModal() {
     document.getElementById('pam-backdrop').classList.remove('open');
@@ -1029,7 +1069,7 @@
     renderGoal();
   }
   function _month(iso) {
-    return new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    return new Date(iso + 'T00:00:00').toLocaleDateString(_LOCALE, { month: 'long', year: 'numeric' });
   }
   function renderGoal() {
     const card = document.getElementById('savings-goal'), p = _goal;
@@ -1137,7 +1177,7 @@
         const i = p.idea, cash = p.part === 'cash_or_short_duration';
         const what = p.amount < 0.01 ? 'Already at its target'
           : !i ? (cash ? 'Keep it in your account' : 'Nothing in the lists fits your profile here')
-          : `${i.owned ? 'More of' : 'For example'} ${_esc(i.name)} (${_esc(i.symbol)})${i.units ? `, about ${Number(i.units.toPrecision(3)).toLocaleString()} units` : ''}`;
+          : `${i.owned ? 'More of' : 'For example'} ${_esc(i.name)} (${_esc(i.symbol)})${i.units ? `, about ${Number(i.units.toPrecision(3)).toLocaleString(_LOCALE)} units` : ''}`;
         const trade = i && { kind: 'buy', first: !i.owned, symbol: i.symbol, name: i.name, assetId: i.asset_id, assetType: i.asset_type, currency: i.currency || '' };
         return `<div class="arow"><div class="arow-main is-split">
           <div><span class="arow-sym">${_PLAN_PARTS[p.part] || _esc(_cap(p.part))}</span><p class="text-sm text-muted">${what}</p></div>
@@ -1251,7 +1291,7 @@
     if (document.getElementById('page-dashboard').classList.contains('active')) loadValueHero();
   }
   function _signed(n, digits = 2) {
-    return (n >= 0 ? '+' : '−') + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return (n >= 0 ? '+' : '−') + Math.abs(n).toLocaleString(_LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   async function loadValueHero() {
@@ -1321,9 +1361,9 @@
     const cur = d.base_currency, pts = d.points, vals = pts.map(p => p.value);
     const first = vals[0], last = vals[vals.length - 1], prev = vals[vals.length - 2];
     const label = _HERO_HORIZONS.find(x => x[0] === _heroHorizon)[1];
-    const day = p => new Date(p.date + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    const day = p => new Date(p.date + 'T00:00:00').toLocaleDateString(_LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
     // The year only helps on the long view; elsewhere it doubles the label for nothing.
-    const axisDay = p => new Date(p.date + 'T00:00:00').toLocaleDateString(undefined, _heroHorizon === '5a' ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+    const axisDay = p => new Date(p.date + 'T00:00:00').toLocaleDateString(_LOCALE, _heroHorizon === '5a' ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
     document.getElementById('hero-day').textContent = `${_signed(last - prev)} ${cur} (${_signed((last / prev - 1) * 100)}%)`;
     document.getElementById('hero-period').textContent = `${label}: ${_signed((last / first - 1) * 100, 1)}%`;
     document.getElementById('hero-note').textContent = "The holdings you have now, priced on each day at current exchange rates"
@@ -1349,7 +1389,7 @@
         scales: { x: { grid: { display: false }, border: { display: false }, ticks: { color: muted, maxRotation: 0, autoSkipPadding: 40, align: 'inner', font: { family: 'Geist' },
             callback(v) { return axisDay(pts[v]); } } },
           y: { position: 'right', border: { display: false }, grid: { color: 'rgba(255,255,255,0.09)' },
-            ticks: { color: muted, maxTicksLimit: 4, font: { family: 'Geist' }, callback: v => Number(v).toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 }) } } } },
+            ticks: { color: muted, maxTicksLimit: 4, font: { family: 'Geist' }, callback: v => Number(v).toLocaleString(_LOCALE, { notation: 'compact', maximumFractionDigits: 1 }) } } } },
     });
   }
 
@@ -1485,7 +1525,7 @@
 
   function _fmt(n) {
     if (n == null || isNaN(n)) return '–';
-    return Number(n).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    return Number(n).toLocaleString(_LOCALE, {minimumFractionDigits:2, maximumFractionDigits:2});
   }
 
   function switchPortfolioTab(tab) {
@@ -1808,7 +1848,7 @@
     let note = '';
     if (!sum('scored') && sum('pending') && d.next_due) {
       const day = new Date(d.next_due + 'T00:00:00');
-      const when = day.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+      const when = day.toLocaleDateString(_LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
       note = day > new Date()
         ? `<p style="margin-bottom:10px;">No view has reached its horizon yet. The first one does on ${_esc(when)}.</p>`
         : '<p style="margin-bottom:10px;">The first views have reached their horizon and are waiting for prices.</p>';
@@ -2048,7 +2088,7 @@
     }
   }
   function renderNewsPage(data) {
-    const ts = data.generated_at ? new Date(data.generated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    const ts = data.generated_at ? new Date(data.generated_at).toLocaleTimeString(_LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
     document.getElementById('news-generated-at').textContent = ts ? 'Updated ' + ts + '.' : '';
     document.getElementById('news-tabs-bar').innerHTML = '<div class="form-tabs">' +
       data.categories.map((c, i) =>
@@ -2123,13 +2163,13 @@
   function _assessMsg(text, isErr) {
     _aiStatus(document.getElementById('assessment-status'), text, isErr);
   }
-  // "2026-12-17T…" as "17 Dec 2026" in the reader's own language order.
+  // "2026-12-17T…" as "17 Dec 2026".
   function _cap(s) { s = String(s || ''); return s.toLowerCase() === 'etf' ? 'ETF' : s.charAt(0).toUpperCase() + s.slice(1); }
   function _day(iso) {
     const d = new Date(String(iso || '').slice(0, 10) + 'T00:00:00');
-    return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    return isNaN(d) ? '' : d.toLocaleDateString(_LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
   }
-  function _whole(n) { return Math.round(Number(n)).toLocaleString(); }
+  function _whole(n) { return Math.round(Number(n)).toLocaleString(_LOCALE); }
   function _usd(x) { return '$' + Number(x || 0).toFixed(2); }
   function _pct1(x) { return Number(x).toFixed(1) + '%'; }
 
@@ -2949,7 +2989,7 @@
       const els = [...document.querySelectorAll(`#as-setup [data-q="${q.id}"]`)];
       if (q.type === 'many') _asAnswers[q.id] = els.filter(e => e.checked).map(e => e.value);
       else if (els[0].type === 'radio') _asAnswers[q.id] = (els.find(e => e.checked) || {}).value || null;
-      else if (q.type === 'amount') _asAnswers[q.id] = els[0].value === '' ? 0 : Number(els[0].value);
+      else if (q.type === 'amount') _asAnswers[q.id] = els[0].validity.badInput ? NaN : Number(els[0].value);
       else _asAnswers[q.id] = els[0].value.trim();
     });
   }
@@ -2959,7 +2999,7 @@
       const missing = _asState.setup[_asStep].questions.find(q => q.type !== 'many' && q.type !== 'amount' && !_asAnswers[q.id]);
       const bad = _asState.setup[_asStep].questions.find(q => q.type === 'amount' && !(_asAnswers[q.id] >= 0));
       if (missing || bad) {
-        document.getElementById('as-setup-error').textContent = missing ? `Please answer: ${missing.label}` : 'An amount can’t be negative.';
+        document.getElementById('as-setup-error').textContent = missing ? `Please answer: ${missing.label}` : 'Enter the amount as a plain number, such as 1234.50.';
         return;
       }
     }
@@ -3186,7 +3226,7 @@
     if (s < 3600) return Math.floor(s / 60) + 'm ago';
     if (s < 86400) return Math.floor(s / 3600) + 'h ago';
     if (s < 86400 * 7) return Math.floor(s / 86400) + 'd ago';
-    return d.toLocaleDateString();
+    return d.toLocaleDateString(_LOCALE);
   }
   document.querySelectorAll('[data-day]').forEach(el => { el.textContent = _day(el.dataset.day) || el.textContent; });
   document.querySelectorAll('[data-timestamp]').forEach(el => {
@@ -3332,9 +3372,9 @@
       function _fmtLabel(raw) {
         if (!isIntraday) return _day(raw);
         const d = new Date(raw);  // "...Z" suffix → JS parses as UTC, displays as local
-        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const time = d.toLocaleTimeString(_LOCALE, { hour: '2-digit', minute: '2-digit' });
         if (horizon === '1d') return time;
-        return d.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' }) + ' ' + time;
+        return d.toLocaleDateString(_LOCALE, { weekday: 'short', month: 'numeric', day: 'numeric' }) + ' ' + time;
       }
 
       const color = cp >= 0 ? getComputedStyle(document.documentElement).getPropertyValue('--green').trim()

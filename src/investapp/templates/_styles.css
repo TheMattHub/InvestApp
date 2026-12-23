@@ -422,6 +422,7 @@ input[type="search"]::-webkit-search-cancel-button { appearance: none; width: 12
 
 /* ── Text ── */
 code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.86em; background: var(--surface3); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+.number-hint { color: var(--amber); margin-top: 5px; }
 .text-muted { color: var(--muted); } .text-subtle { color: var(--subtle); }
 .text-green { color: var(--green); } .text-amber { color: var(--amber); } .text-red { color: var(--red); } .text-blue { color: var(--blue); }
 .text-sm { font-size: 0.88rem; } .text-xs { font-size: 0.8rem; }

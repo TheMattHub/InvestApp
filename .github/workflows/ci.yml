@@ -29,6 +29,65 @@ jobs:
       - name: Test
         run: pytest tests/ -q
 
+  # Installs and runs the app on Windows with the commands of the README, then runs the tests there.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      INVESTAPP_MARKET_PROVIDER: demo
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install as in the README
+        shell: cmd
+        run: |
+          py -m venv .venv || exit /b 1
+          .venv\Scripts\python -m pip install -e .
+
+      - name: Start, use, restart after an update, back up, stop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $app = ".venv\Scripts\investapp"
+          function Check($what, $ok) { if (-not $ok) { & $app logs -n 200; throw "failed: $what" }; "ok: $what" }
+          $url = "http://127.0.0.1:8765"
+          & $app start
+          Check "starts" ($LASTEXITCODE -eq 0)
+          Check "already running" ((& $app start) -match "Already running")
+          Check "status" ((& $app status) -match "running")
+          Check "page" ((Invoke-WebRequest "$url/").Content -match "InvestApp")
+          $js = Invoke-WebRequest "$url/static/chart-4.4.0.umd.js"
+          Check "script type" ("$($js.Headers['Content-Type'])" -match "javascript")
+          $buy = '[{"symbol":"VWCE.DE","kind":"buy","traded_at":"2024-03-01","quantity":2.123456,"price":100.5,"currency":"EUR"}]'
+          $r = Invoke-WebRequest "$url/api/transactions/" -Method Post -ContentType "application/json" -Body $buy
+          Check "record a purchase" ($r.StatusCode -eq 201)
+          Check "full copy" ((Invoke-WebRequest "$url/api/data/full-copy").RawContentLength -gt 1000)
+          & $app backup
+          Check "backup" ($LASTEXITCODE -eq 0 -and (Get-ChildItem data\backups\*.gz))
+          (Get-Item src\investapp\app.py).LastWriteTime = Get-Date
+          Check "restarts after an update" ((& $app start) -join " " -match "updated.*ready")
+          Check "purchase kept" ((Invoke-WebRequest "$url/api/transactions/").Content -match "2.123456")
+          & $app stop
+          Check "stops" ($LASTEXITCODE -eq 0)
+          Check "stopped" ((& $app stop) -match "not running")
+          $env:INVESTAPP_WEB_HOST = "0.0.0.0"
+          Check "starts for a phone" ((& $app start) -join " " -match "ready.*127.0.0.1")
+          & $app stop
+          Remove-Item Env:INVESTAPP_WEB_HOST
+          $other = Start-Process py -ArgumentList "-m http.server 8765 --bind 127.0.0.1" -PassThru
+          Start-Sleep 4
+          Check "leaves another program alone" ((& $app start) -join " " -match "another program")
+          & $app stop
+          Check "other program still runs" (-not $other.HasExited)
+          Stop-Process $other -Force
+          exit 0
+
+      - name: Test
+        shell: cmd
+        run: |
+          .venv\Scripts\python -m pip install -e ".[dev]" || exit /b 1
+          .venv\Scripts\python -m pytest tests/ -q
+
   # Builds the image and starts it through the compose file. The unit tests run from the
   # repository, so they cannot see a file missing from the image.
   docker:

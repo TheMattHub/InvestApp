@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from investapp.app import create_app
 from investapp.config import get_settings
-from investapp.storage import DEFAULT_PROFILE_ID, get_connection, init_db
+from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection, init_db
 
 
 def test_legacy_snapshot_without_suitability_assessment_still_renders(
@@ -78,3 +78,23 @@ def test_legacy_snapshot_without_suitability_assessment_still_renders(
         assert digest_preview.status_code == 200
     finally:
         get_settings.cache_clear()
+
+
+def test_a_job_cut_off_by_a_stop_does_not_run_forever(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "jobs.db"))
+    get_settings.cache_clear()
+    init_db()
+    repo = AppRepository()
+    repo.finish_job_run(repo.start_job_run("monitoring_cycle"), status="success")
+    repo.start_job_run("monitoring_cycle")
+    repo.close_interrupted_job_runs()
+    assert [j.status for j in repo.list_job_runs()] == ["interrupted", "success"]
+
+
+def test_an_old_backup_says_that_holdings_are_missing() -> None:
+    from investapp.routers.data import _lost_holdings
+    holding = {"entry_id": 1, "quantity": 5}
+    assert "1 of your holdings" in _lost_holdings(
+        {"watchlist_entries": [{"symbol": "VWCE.DE"}], "holding_metadata": [holding]})
+    assert _lost_holdings(
+        {"watchlist_entries": [{"symbol": "VWCE.DE", "entry_id": 1}], "holding_metadata": [holding]}) is None

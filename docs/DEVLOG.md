@@ -364,3 +364,19 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Fixed: a cancelled, rejected, expired or pending order was imported as a real trade. Its line is now left out and named.
 - Limits: share splits, taxes on sales and charges of no particular asset are not recorded. A fee in another currency than
   the trade is its own entry, so it counts in the true return but not in the average price. Tested with invented files only.
+
+### 2026-12-22 (check before the first trial at home)
+- Copies of v1.0.0 and of the last commit before the pull requests of 22 December were filled with invented data and
+  updated to this version. Nothing was lost, a second start changed nothing, and the old version still opened its copied
+  database. Prices in pence are stored in pounds afterwards; in v1.0.0, foreign holdings were not converted, so totals differ.
+- `git pull` from v1.0.0 fails, because its history is not part of `main`. The guide now has an "Update" section.
+- `investapp`: the recorded process number is checked before it is trusted or stopped (after a reboot it can belong
+  to another program), a server started before an update is restarted, a busy port is noticed on Windows, and
+  `INVESTAPP_WEB_HOST=0.0.0.0` is opened as 127.0.0.1.
+- Ruling: figures and dates follow English (`_LOCALE`), not the browser's language. An Italian browser showed 4263,63
+  next to 9,005.00, and "50,025" shares.
+- Number boxes say how they read "5.000" and "1.234,56": the first was taken as five without a word.
+- CI has a Windows job that runs the README's commands and the tests.
+- Tests: a background thread that outlived its test could make the next one read the app's own database (seen on Windows,
+  as a holding the test had not made). Each test now waits for its threads, and the default database is a temporary one.
+- Backups in `data/` were not ignored by git; now only the built-in lists are tracked.

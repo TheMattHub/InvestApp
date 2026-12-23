@@ -50,11 +50,11 @@ class MonitoringService:
             if abs(mover.move_percent) >= mover_threshold:
                 alerts.append(
                     AlertPreview(
-                        title="Watchlist mover detected",
+                        title="Large price move today",
                         severity="medium" if mover.direction == "up" else "high",
                         message=(
-                            f"{mover.name} moved {mover.move_percent:.2f}% and is one of the "
-                            "largest tracked daily moves in the screened universe."
+                            f"{mover.name} moved {mover.move_percent:+.2f}%, the largest move "
+                            "today among the assets InvestApp follows."
                         ),
                         channels=instant_channels,
                     )
