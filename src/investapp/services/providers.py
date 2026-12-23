@@ -18,7 +18,7 @@ from investapp.models import (
     RiskTolerance,
     UserProfile,
 )
-from investapp.services import yahoo_health
+from investapp.services import exclusions, yahoo_health
 from investapp.services.platforms import candidate_not_sold
 
 logger = logging.getLogger(__name__)
@@ -345,6 +345,52 @@ class YahooQuoteProvider:
             prev_close = close
 
         return snapshots
+
+    def fetch_industry(self, symbol: str) -> str | None:
+        """A company's main business, such as "Tobacco"; "" when Yahoo knows none, None without an answer.
+        Yahoo's search gives it without the crumb that the fundamentals need."""
+        yahoo_sym = _to_yahoo_symbol(symbol)
+        try:
+            with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+                response = client.get(
+                    "https://query1.finance.yahoo.com/v1/finance/search",
+                    params={"q": yahoo_sym, "quotesCount": 5, "newsCount": 0},
+                    headers={"User-Agent": "Mozilla/5.0"},
+                )
+                response.raise_for_status()
+                quotes = response.json()["quotes"]
+            return next((q.get("industry") or "" for q in quotes if q.get("symbol") == yahoo_sym), "")
+        except Exception:
+            return None
+
+    def fetch_splits(self, symbol: str, start_date: str) -> dict[str, tuple[float, float]] | None:
+        """{day: (new units, old units)} since ``start_date``; None when Yahoo gave no answer."""
+        from datetime import UTC, date, datetime, time
+        from zoneinfo import ZoneInfo
+
+        start = datetime.combine(date.fromisoformat(start_date), time.min, tzinfo=UTC)
+        try:
+            with httpx.Client(timeout=15.0, follow_redirects=True) as client:
+                response = client.get(
+                    f"{self.base_url}{_to_yahoo_symbol(symbol)}",
+                    params={"interval": "1mo", "period1": int(start.timestamp()),
+                            "period2": int(datetime.now(UTC).timestamp()), "events": "splits"},
+                    headers={"User-Agent": "Mozilla/5.0"},
+                )
+                response.raise_for_status()
+                result = response.json()["chart"]["result"][0]
+            tz = ZoneInfo(str(result["meta"].get("exchangeTimezoneName") or "UTC"))
+            found = ((result.get("events") or {}).get("splits") or {}).values()
+            return {
+                datetime.fromtimestamp(s["date"], tz=tz).date().isoformat():
+                    (float(s["numerator"]), float(s["denominator"]))
+                for s in found if s["numerator"] > 0 and s["denominator"] > 0
+            }
+        except Exception as exc:
+            if (isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in yahoo_health.REFUSAL_STATUS):
+                yahoo_health.report(yahoo_health.PRICES, exc.response.status_code)
+            return None
 
     def fetch_intraday_prices(self, symbol: str, range_key: str) -> list[dict]:
         """Fetch hourly bars for the last 1d or 5d from Yahoo's chart API.
@@ -1090,7 +1136,9 @@ class ScreeningEngine:
         if profile is None:
             return candidates
 
-        candidates = [c for c in candidates if not candidate_not_sold(profile, c)]
+        # Never brought back below, even when nothing else fits.
+        candidates = [c for c in candidates
+                      if not candidate_not_sold(profile, c) and not exclusions.matches(profile, c)]
         risk_limit = self._risk_limit(profile)
         screened: list[AssetCandidate] = []
         for candidate in candidates:
@@ -1102,8 +1150,6 @@ class ScreeningEngine:
             if profile.preferred_sectors and "diversified" not in candidate.sectors:
                 if not (set(profile.preferred_sectors) & set(candidate.sectors)):
                     continue
-            if set(profile.excluded_sectors) & set(candidate.sectors):
-                continue
             if self._risk_rank(candidate.risk_level) > risk_limit:
                 continue
             if (

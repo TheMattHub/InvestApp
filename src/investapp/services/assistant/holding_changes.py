@@ -6,13 +6,14 @@ record with the new entry, so that a contradiction is explained before anything 
 import hashlib
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
 from pydantic import ValidationError
 
 from investapp.models import AssetCandidate, Transaction, TransactionInput
+from investapp.services import share_splits
 from investapp.services.assistant.changes import (
     Change,
     InvalidChange,
@@ -24,6 +25,7 @@ from investapp.services.assistant.changes import (
     number_text,
 )
 from investapp.services.transactions import TransactionError, TransactionService, position
+from investapp.storage import AppRepository
 
 _NEW_ID = 2**62  # sorts after every stored entry
 _SAME_PRICE = 0.01  # how far two exports of one trade may differ
@@ -55,16 +57,24 @@ class FilePayment:
     currency: str
 
 
+@dataclass(frozen=True)
+class SplitQuestion:
+    trade: FileTrade
+    shares_today: float  # if the file shows the shares of that time
+
+
 @dataclass
 class NewTrades:
     fresh: list[tuple[str, FileTrade]]  # not recorded yet, each with its reference
     others: list[int]  # buys and sells recorded some other way that the file does not show
     alike: list[str]  # days on which a new trade looks like a recorded one except for its price
     fees: dict[int, float]  # fees that recorded trades of the same file still lack
+    ask: SplitQuestion | None = None  # set when the file's shares could be from before or after a split
+    unanswered: bool = False  # the record itself waits for an answer about a split
 
 
 def _entries(symbol: str) -> list[Transaction]:
-    return [t for t in TransactionService().list(symbol=symbol) if t.kind in ("buy", "sell")]
+    return [t for t in TransactionService().list(symbol=symbol) if t.kind in ("buy", "sell", "split")]
 
 
 def _entry(**values: Any) -> TransactionInput:
@@ -99,6 +109,11 @@ def _change(asset: AssetCandidate, before: dict | None, entries: list[Transactio
     if len(trade.add) > (_SHOWN if before and before["holding"] else 1):
         days = sorted(t.traded_at for t in trade.add if t.traded_at)
         change.lines.append(Line(label="Recorded as", after=f"{len(trade.add)} trades, {day_text(days[0])} to {day_text(days[-1])}"))
+    old = [(t.quantity, t.quantity * times) for t in trade.add
+           if t.kind == "buy" and (times := _counted_since(asset.symbol, t.traded_at)) != 1]
+    if old:
+        change.lines.append(Line(label="Share split since", after=f"{number_text(sum(o[0] for o in old))} bought then "
+                                 f"count as {number_text(round(sum(o[1] for o in old), 8))} now"))
     return change
 
 
@@ -144,15 +159,33 @@ def _reference(*what: Any) -> str:
     return "file:" + hashlib.sha256(repr(what).encode()).hexdigest()[:32]
 
 
-def new_trades(symbol: str, trades: list[FileTrade]) -> NewTrades:
+def _counted_since(symbol: str, day: str | None) -> float:
+    """What the record multiplies the shares of a trade on that day by, for the splits since."""
+    return math.prod(t.quantity for t in _entries(symbol)
+                     if t.kind == "split" and (day or "")[:10] < t.traded_at[:10])
+
+
+def _in_todays_shares(symbol: str, day: str | None, quantity: float | None, price: float | None) -> dict[str, float]:
+    """How to record numbers that count every split, as a list of positions shows them."""
+    times = _counted_since(symbol, day)
+    now = {"quantity": quantity and quantity / times, "price": None if price is None else price * times}
+    return {k: round(v, 8) for k, v in now.items() if v is not None}
+
+
+def new_trades(symbol: str, trades: list[FileTrade], shares_are: str | None = None) -> NewTrades:
     """What a broker's file adds to the record.
 
     Another export of the same broker can round the price or include the fee, and a trade may have
     been typed by hand, so day, side and shares decide, with a price that is close. Each entry
     stands for one trade only. A missing fee is filled in only where the file is surely the one the
-    entry came from: elsewhere the price may hold the fee already."""
+    entry came from: elsewhere the price may hold the fee already.
+
+    Brokers show trades from before a share split in the shares of that time ("then") or in today's
+    ("today"). A trade that is recorded already tells which; otherwise `shares_are` does, or `ask`
+    is set. New trades come back in the shares the record uses."""
     seen: Counter = Counter()
-    left = _entries(symbol)
+    left = [t for t in _entries(symbol) if t.kind != "split"]
+    splits = share_splits.known(AppRepository(), symbol) if trades and left else []
     unknown = []
     fees = {}
     for trade in trades:
@@ -165,17 +198,36 @@ def new_trades(symbol: str, trades: list[FileTrade]) -> NewTrades:
                 fees[same.tx_id] = trade.fee
         else:
             unknown.append((ref, trade))
-    fresh, look_alikes = [], []
+    ways = {trade.day: _ways(splits, trade.day) for _, trade in unknown}
+    shown = set()
+    rest = []
     for ref, trade in unknown:
-        near = sorted((_price_gap(t, trade), t.tx_id) for t in left if _same_deal(t, trade))
-        if near and near[0][0] <= _SAME_PRICE:
-            left = [t for t in left if t.tx_id != near[0][1]]
-            continue
+        for way, times in ways[trade.day].items():
+            near = _near(left, _times(trade, times))
+            if near and near[0][0] <= _SAME_PRICE:
+                left = [t for t in left if t.tx_id != near[0][1]]
+                if len(set(ways[trade.day].values())) > 1:
+                    shown.add(way)
+                break
+        else:
+            rest.append((ref, trade))
+    if len(shown) == 1:  # a file shows all its trades in the same way
+        shares_are = shown.pop()
+    fresh, look_alikes = [], []
+    ask, unanswered = None, False
+    for ref, trade in rest:
+        way = ways[trade.day]
+        if "unanswered" in way:
+            unanswered = True
+        elif len(set(way.values())) > 1 and shares_are is None:
+            ask = ask or SplitQuestion(trade, abs(trade.shares) * way["then"] / way["today"])
+        else:
+            trade = _times(trade, way[shares_are or "then"])
         fresh.append((ref, trade))
-        if near:
+        if _near(left, trade):
             look_alikes.append(trade.day)
     others = [t.tx_id for t in left if not (t.import_ref or "").startswith("file:")]
-    return NewTrades(fresh, others, look_alikes, fees)
+    return NewTrades(fresh, others, look_alikes, fees, ask, unanswered)
 
 
 def new_payments(symbol: str, payments: list[FilePayment]) -> tuple[list[tuple[str, FilePayment]], list[FilePayment]]:
@@ -215,6 +267,26 @@ def new_payments(symbol: str, payments: list[FilePayment]) -> tuple[list[tuple[s
         else:
             fresh.append((ref, p))
     return fresh, held_back
+
+
+def _ways(splits: list[share_splits.Known], day: str) -> dict[str, float]:
+    """What a file's shares of that day are multiplied by to be like the record's."""
+    since = [s for s in splits if day < s.day]
+    real = math.prod(s.ratio for s in since)
+    if any(s.counted is None for s in since):
+        return {"then": 1.0, "today": 1 / real, "unanswered": real}
+    counted = math.prod(s.counted for s in since)
+    return {"then": real / counted, "today": 1 / counted}
+
+
+def _times(trade: FileTrade, times: float) -> FileTrade:
+    return trade if times == 1 else replace(
+        trade, shares=round(trade.shares * times, 8), price=round(trade.price / times, 8))
+
+
+def _near(entries: list[Transaction], trade: FileTrade) -> list[tuple[float, int]]:
+    """(how far the price is off, id) of the entries with the same day, side and shares."""
+    return sorted((_price_gap(t, trade), t.tx_id) for t in entries if _same_deal(t, trade))
 
 
 def _same_deal(t: Transaction, trade: FileTrade) -> bool:
@@ -306,21 +378,30 @@ def correct(asset: AssetCandidate, before: dict, quantity: float | None = None, 
     the whole story: with several, no one can tell which of them is wrong."""
     if is_recorded(before, quantity, price, currency, day):
         return None
-    entries = _entries(asset.symbol)
+    record = _entries(asset.symbol)
+    entries = [t for t in record if t.kind != "split"]
     if len(entries) != 1:
         raise InvalidChange(
             f"{asset.symbol} has several recorded buys and sells, so I can't tell which one to correct. "
             "Open it on the Portfolio page and change the wrong one, or tell me what you bought or sold.")
     old = entries[0]
     values: dict[str, Any] = {}
-    if quantity is not None:
-        values["quantity"] = quantity
+    # "I own 100" and the average price are meant in today's shares.
+    values |= _in_todays_shares(asset.symbol, day or old.traded_at, quantity, price)
     if price is not None:
-        values |= {"price": price, "currency": currency or before["price_currency"], "fee": 0.0}
+        values |= {"currency": currency or before["price_currency"], "fee": 0.0}
     if day is not None:
         values["traded_at"] = day
     new = _again(old, **values)
-    return _change(asset, before, [_as_stored(new, old.tx_id)], Trade(correct={old.tx_id: new}))
+    splits = [t for t in record if t.kind == "split"]
+    return _change(asset, before, [*splits, _as_stored(new, old.tx_id)], Trade(correct={old.tx_id: new}))
+
+
+def add_position(asset: AssetCandidate, before: dict | None, quantity: float, price: float | None,
+                 currency: str | None, day: str | None) -> Change:
+    """A line of a list of positions: it counts every split, whenever the shares were bought."""
+    now = _in_todays_shares(asset.symbol, day or date.today().isoformat(), quantity, price)
+    return buy(asset, before, now["quantity"], now.get("price"), currency, day, source="import")
 
 
 def remove(asset: AssetCandidate, before: dict) -> Change:

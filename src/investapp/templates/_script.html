@@ -903,6 +903,7 @@
     sell: ['Shares sold', 'Sale date', 'Record sale', 'Sell'],
     dividend: ['Amount received', 'Payment date', 'Record dividend', 'Dividend from'],
     fee: ['Amount paid', 'Date', 'Record fee', 'Fee for'],
+    split: ['New shares for each old one', 'Day of the split', 'Record split', 'Split of'],
   };
   function openPortfolioModal(symbol, name, assetId, assetType, price, currency) {
     openTradeModal({ kind: 'buy', first: true, symbol, name, assetId, assetType, price, currency });
@@ -920,8 +921,8 @@
     el('pam-note').hidden = t.first || cash || !!tx;
     el('pam-qty-label').textContent = qty + (cash ? unit : '');
     el('pam-price-label').innerHTML = _esc('Price per share' + unit) + (t.first || tx ? optional : '');
-    el('pam-date-label').innerHTML = date + (t.first || tx ? optional : '');
-    document.querySelectorAll('.pam-trade').forEach(f => { f.hidden = cash; });
+    el('pam-date-label').innerHTML = date + ((t.first || tx) && t.kind !== 'split' ? optional : '');
+    document.querySelectorAll('.pam-trade').forEach(f => { f.hidden = cash || t.kind === 'split'; });
     el('pam-qty').value = tx ? (cash ? tx.amount : tx.quantity) : '';
     el('pam-price').value = tx ? (tx.price ?? '') : t.price > 0 ? Number(Number(t.price).toPrecision(6)) : '';
     el('pam-fee').value = tx && tx.fee ? tx.fee : '';
@@ -1030,7 +1031,7 @@
       r = await resp.json();
     } catch (e) { r = null; }
     if (gen !== _returnsGen) return;
-    const why = { no_date: 'a trade has no date', no_price: 'a trade has no price', no_value: 'no price today', no_rate: 'no exchange rate' };
+    const why = { no_date: 'a trade has no date', no_price: 'a trade has no price', no_value: 'no price today', no_rate: 'no exchange rate', split: 'a share split to check' };
     const out = r ? Object.entries(r.left_out) : [];
     if (!r || (!r.since && !out.length)) { box.innerHTML = ''; return; }
     const cur = _esc(r.base_currency);
@@ -1187,8 +1188,31 @@
       }).join('') + `</div><p class="text-sm text-muted" style="margin-top:12px;">Moves your portfolio towards the plan without selling anything. Ideas to look into, not advice. ${notes}</p>`;
   }
 
+  // ── Share splits: the broker's number of shares decides, nothing changes by itself ──
+  async function loadSplits() {
+    const el = document.getElementById('portfolio-splits');
+    try {
+      const r = await fetch('/api/transactions/splits');
+      const rows = r.ok ? await r.json() : [];
+      el.innerHTML = rows.map(p => `<div class="callout" data-symbol="${_esc(p.symbol)}"><div><b>${_esc(p.symbol)} had a share split</b>
+          <div class="text-sm text-muted">${p.splits.map(s => { const [ratio, day] = s.split(' on '); return `${_esc(ratio)} on ${_day(day)}`; }).join(', ')}. How many shares does your broker show now?</div></div>
+          <div class="btn-row">${p.choices.map(c => `<button class="btn btn-ghost btn-sm" onclick="settleSplit(this, ${c.count}, ${c.quantity})">${_units(c.quantity)}</button>`).join('')}</div></div>`).join('');
+      el.style.display = rows.length ? '' : 'none';
+    } catch (e) { el.style.display = 'none'; }
+  }
+  async function settleSplit(btn, count, quantity) {
+    const box = btn.closest('.callout'), symbol = box.dataset.symbol;
+    box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try {
+      await _sendTrade('POST', 'splits/' + encodeURIComponent(symbol), { count, quantity });
+      showBuildToast(`${symbol}: ${_units(quantity)} shares. To undo it, delete the split under Returns.`);
+      _portfolioChanged();
+    } catch (e) { showBuildToast(e.message, 'error'); }
+    loadPortfolio();
+  }
+
   let _trades = [];
-  const _TRADE_NAMES = { buy: 'Bought', sell: 'Sold', dividend: 'Dividend', fee: 'Fee' };
+  const _TRADE_NAMES = { buy: 'Bought', sell: 'Sold', dividend: 'Dividend', fee: 'Fee', split: 'Split' };
   const _TRADES_SHOWN = 8;
   async function loadTrades() {
     const box = document.getElementById('portfolio-trades');
@@ -1203,7 +1227,8 @@
       const cur = _esc(t.currency || '');
       const units = t.kind === 'buy' || t.kind === 'sell';
       const total = units ? (t.price != null ? t.price * t.quantity : null) : t.amount;
-      const what = units ? ` ${_units(t.quantity)}${t.price != null ? ' at ' + _fmt(t.price) : ''}` : '';
+      const what = units ? ` ${_units(t.quantity)}${t.price != null ? ' at ' + _fmt(t.price) : ''}`
+        : t.kind !== 'split' ? '' : t.quantity === 1 ? ', already in your numbers' : `, ${_units(t.quantity)} for each share`;
       return `<div class="arow"${i >= _TRADES_SHOWN ? ' hidden' : ''}><div class="arow-main is-trade" onclick="editTrade(${i})">
         <div class="arow-id"><span class="arow-sym">${_esc(t.symbol)}</span><span class="arow-name">${_TRADE_NAMES[t.kind]}${what}</span></div>
         <div class="arow-num">${total != null ? `${_fmt(total)} <span class="text-subtle">${cur}</span>` : ''}
@@ -1427,6 +1452,7 @@
 
     renderAllocation(allocation);
     renderCurrencyExposure(summary);
+    loadSplits();
     loadTrades();
     loadReturns();
     loadGoal();

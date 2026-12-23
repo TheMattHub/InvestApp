@@ -155,7 +155,7 @@ def update_holding_metadata(
     if not any(e.entry_id == entry_id for e in watchlist):
         raise HTTPException(status_code=404, detail=f"Watchlist entry {entry_id} not found.")
     symbol = next(e.symbol for e in watchlist if e.entry_id == entry_id)
-    trades = [t for t in TransactionService().list(profile_id, symbol) if t.kind in ("buy", "sell")]
+    trades = [t for t in TransactionService().list(profile_id, symbol) if t.kind in ("buy", "sell", "split")]
     if len(trades) != 1:
         raise HTTPException(status_code=409, detail="Correct the buys and sells of this asset instead.")
     old = trades[0]

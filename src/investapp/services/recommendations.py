@@ -16,6 +16,7 @@ from investapp.models import (
     TrendContext,
     UserProfile,
 )
+from investapp.services import exclusions
 from investapp.services.platforms import TradingPlatformService
 
 RISK_ORDER = {
@@ -190,11 +191,11 @@ class RecommendationService:
                     f"Matches secondary sector tag: {', '.join(sorted(sector_overlap))}."
                 )
 
-        excluded_overlap = set(profile.excluded_sectors) & set(candidate.sectors)
+        excluded_overlap = exclusions.matches(profile, candidate)
         if excluded_overlap:
             score -= 25
             reasons.append(
-                f"Conflicts with excluded sectors: {', '.join(sorted(excluded_overlap))}."
+                f"Conflicts with what you left out: {', '.join(excluded_overlap)}."
             )
 
         risk_distance = abs(RISK_ORDER[target_risk] - RISK_ORDER[candidate.risk_level])

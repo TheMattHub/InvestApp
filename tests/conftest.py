@@ -94,6 +94,12 @@ def _fast_test_defaults(request, monkeypatch):
     _prices._BACKFILL_COOLDOWN.clear()
     from investapp.services import portfolio as _portfolio_svc
     monkeypatch.setattr(_portfolio_svc, "backfill_entry_fx", lambda *a, **k: 0)
+    from investapp.services import share_splits as _splits
+    monkeypatch.setattr(_splits, "_fetch_splits", lambda symbol, start: {})
+    monkeypatch.setattr(_splits, "_fetch_prices", lambda symbol, start, end: [])
+    from investapp.services import exclusions as _exclusions
+    monkeypatch.setattr(_exclusions, "_fetch_industry", lambda symbol: "")
+    _exclusions._industries.cache_clear()
     # The weekly/monthly AI jobs must never fire from a test (it would build a real AiClient).
     from investapp.services.analysis import runner as _runner
     monkeypatch.setattr(_runner, "run_weekly_job", lambda *a, **k: None)

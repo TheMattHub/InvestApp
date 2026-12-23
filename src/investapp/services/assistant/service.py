@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from investapp.catalog import load_catalog
 from investapp.models import AssetCandidate
+from investapp.services import exclusions
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import checkup, commands, holding_changes, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
@@ -106,6 +107,7 @@ class AssistantService:
     def _is_about_an_unknown_tag(self, intent: commands.Intent) -> bool:
         """"Avoid losing money in a crash" reads like "avoid energy" to the rules."""
         return intent.kind in ("exclude", "allow", "prefer") and intent.args["tag"] not in self._tags() \
+            and (intent.kind == "prefer" or exclusions.topic(intent.args["tag"]) is None) \
             and intent.args["tag"] not in {r.lower() for r in REGION_OPTIONS}
 
     def run_setup(self, answers: SetupAnswers) -> Reply:
@@ -284,20 +286,25 @@ class AssistantService:
                        "mining": "materials", "oil": "energy", "pharma": "healthcare"}
 
     def _do_exclude(self, text: str, tag: str) -> Reply:
-        sector = self._tags().get(tag)
+        topic = exclusions.topic(tag)
+        sector = topic or self._tags().get(tag)
         if sector is None:
-            return Reply(text=f"InvestApp's asset lists have no label for {tag}, so it can't leave that "
-                              "out reliably. It can leave out sectors such as energy, financials or materials.")
+            return Reply(text=f"No data in InvestApp says which companies have to do with {tag}, so it can't leave "
+                              "that out. It can leave out sectors such as energy or financials, and tobacco, "
+                              "weapons, gambling, alcohol and fossil fuels.")
         p = self._saved_or_default()
         if sector in p.excluded_sectors:
             return Reply(text=f"{sector.capitalize()} is already left out.")
-        return self._do_profile(
+        reply = self._do_profile(
             text, excluded_sectors=[*p.excluded_sectors, sector],
             preferred_sectors=[s for s in p.preferred_sectors if s != sector])
+        if topic:
+            reply.text = f"{reply.text} {exclusions.HOW_TOPICS_WORK}"
+        return reply
 
     def _do_allow(self, text: str, tag: str) -> Reply:
         p = self._saved_or_default()
-        sector = self._tags().get(tag, tag)
+        sector = exclusions.topic(tag) or self._tags().get(tag, tag)
         if sector not in p.excluded_sectors:
             return Reply(text=f"{tag.capitalize()} is not left out at the moment.")
         return self._do_profile(text, excluded_sectors=[s for s in p.excluded_sectors if s != sector])

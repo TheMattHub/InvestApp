@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from investapp.models import DividendYear, Transaction, TrueReturns
+from investapp.services import share_splits
 from investapp.services.analysis.base import DEFAULT_BENCHMARK
 from investapp.services.fx import normalize_currency, normalize_money
 from investapp.services.portfolio import PortfolioService
@@ -91,6 +92,8 @@ def _flow(t: Transaction) -> float | None:
         return t.amount - t.fee
     if t.kind == "fee":
         return -t.amount
+    if t.kind == "split":
+        return 0.0
     if t.price is None:
         return None
     return t.price * t.quantity * (1 if t.kind == "sell" else -1) - t.fee
@@ -105,6 +108,7 @@ def true_returns(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> T
         by_symbol[t.symbol].append(t)
     result = TrueReturns(base_currency=base, benchmark_symbol=DEFAULT_BENCHMARK)
 
+    unsettled = {p.symbol for p in share_splits.pending(repo, profile_id)}
     # An asset with a gap in its record would distort the result, so it is left out whole.
     counted: dict[str, list[Transaction]] = {}
     for symbol, entries in sorted(by_symbol.items()):
@@ -112,6 +116,8 @@ def true_returns(repo: AppRepository, profile_id: str = DEFAULT_PROFILE_ID) -> T
             result.left_out[symbol] = "no_date"
         elif any(_flow(t) is None for t in entries):
             result.left_out[symbol] = "no_price"
+        elif symbol in unsettled:
+            result.left_out[symbol] = "split"
         elif symbol in held and held[symbol].current_value is None:
             result.left_out[symbol] = "no_value"
         else:
