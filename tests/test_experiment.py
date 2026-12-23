@@ -416,3 +416,26 @@ def test_endpoints(e):  # noqa: F811
     assert client.post(url, json={"every_days": 7}).json()["portfolios"][-1]["review_every"] == 7
     assert client.post(url, json={"every_days": 1}).status_code == 422
     assert client.post("/api/trading/practice", json={**body, "name": "Z", "companies": ["AAA.DE"]}).status_code == 422
+
+
+# ── The page ──────────────────────────────────────────────────────────
+
+def test_the_page_offers_experiments_and_shows_their_state(e):  # noqa: F811
+    with TestClient(create_app()) as client:
+        page = client.get("/").text
+    for part in ('name="practice-new-what" value="list"', 'id="practice-new-months"', 'id="practice-every"',
+                 'id="practice-rivals"', 'id="practice-list"'):
+        assert part in page
+    # The cost is shown before regular looks are turned on, and the button turns them on.
+    turn_on = page[page.index("async function practiceEvery("):page.index("function practiceEveryOn(")]
+    assert turn_on.index("_practiceAiPost('estimate')") < turn_on.index("practiceEveryOn(")
+    for kind in ("payout", "forecast", "forecast_result"):
+        assert f"case '{kind}'" in page
+    assert "receive no dividends" not in page
+
+
+def test_every_field_the_page_reads_is_sent(e):  # noqa: F811
+    p = _get(e, _experiment(e))
+    assert {"dividends", "experiment", "review_every", "reviews", "forecasts", "score"} <= p.keys()
+    assert {"ends_on", "ended", "companies", "rivals"} == p["experiment"].keys()
+    assert {"symbol", "name", "weight_pct", "move_pct"} == p["experiment"]["companies"][0].keys()

@@ -65,10 +65,34 @@ a copy of the real holdings, or both, and run by the user, the AI, or both toget
   "What each did" compares today's value with not having made those trades, so the parts add up to the result.
 - **Comparison:** percent since each portfolio's own first day, against an ETF on world stocks (`SWDA.L`) over the same
   days, in the portfolio's currency. Values are stored hourly, one per day kept.
-- **The AI's turn** (`services/practice_ai.py`): on request, with the cost shown first, one AI call sees percentages
+- **The AI's turn** (`services/practice_ai.py`): on request, or regularly if turned on, with the cost shown first, one AI call sees percentages
   only and proposes up to five trades, which go through `request_trade` like any other. A copy of the real holdings
   carries real weights, so a cloud AI sees it only when weight sharing is on.
-- **Not covered:** dividends, taxes and share splits. A split shows as a sudden loss, which could also pause trading.
+- **Dividends and share splits** (`payouts.py`) come from Yahoo and are logged as `payout` entries: a dividend as
+  pretend cash before tax on its ex-day, for the shares held then, and a split as the new number of shares. A price
+  jump above 20% looks for a split first, so a split does not read as a loss and pause trading.
+- **Not covered:** taxes, and a company that is taken over or leaves the exchange (it keeps its last price).
+
+### Experiments
+
+An experiment is a practice portfolio with a fixed list of 4 to 20 companies and a last day (3, 6 or 12 months). It
+answers "does the research pay?", for the AI, the user or both.
+
+- **The list and the last day never change.** The checkpoint refuses any other asset, and any trade after the last day.
+  The result is then frozen and the AI loses its access, so an ended experiment can't trip a loss cap.
+- **Rivals without research**, at the same costs: equal parts of the whole list, bought once; and a simple rule, the half
+  that rose most over six months, chosen again at the first session of each month. 1,000 random picks of half the list
+  show how far apart results get by luck alone.
+- **Forecasts:** every four weeks the AI gives the chance that each company beats the list's average, for all of them or
+  none. The odds enter the log before any of its trades, cannot be edited, and are settled from prices four weeks later.
+  They are scored against a coin (squared error) and by side against the simple rule. Few rounds prove little, and
+  the page says so.
+- **Regular looks:** off until the user turns them on, with the cost shown first: every week or every four weeks, only
+  while InvestApp runs, within the AI budget, and only when at least half of the companies have fresh prices. The level
+  still decides whether a trade waits; the user gets an alert when one does.
+- **Headlines are in the prompt**, although anyone can write one. A misleading headline can at most cause a poor trade
+  with pretend money in a company the user listed, so these requests don't ask first because of it. This must be
+  decided again before any real money: there, a request made after reading outside text has to wait for the user.
 
 The older `virtual_portfolios` tables (API only) are fixed lists without cash or trades, so they were not a base.
 

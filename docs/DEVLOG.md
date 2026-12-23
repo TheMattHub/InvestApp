@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1232 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1232 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log). Practice portfolios can be experiments on a list of companies.
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -380,3 +380,15 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Tests: a background thread that outlived its test could make the next one read the app's own database (seen on Windows,
   as a holding the test had not made). Each test now waits for its threads, and the default database is a temporary one.
 - Backups in `data/` were not ignored by git; now only the built-in lists are tracked.
+
+### 2026-12-23 (AI experiments in practice portfolios)
+- A practice portfolio can be an experiment: a fixed list of 4 to 20 companies, 3, 6 or 12 months, run by the user, the
+  AI or both. Built on the practice portfolios, not beside them: same log, checkpoint, levels and page.
+- Dividends and splits are booked in every practice portfolio, for older ones from their first day.
+- Ruling: the AI must give odds for every company or none are recorded, so it can't pick the easy ones. 50% takes no side.
+- Ruling: headlines are in the prompt without making trades wait. Only fit for pretend money (see the design document).
+- Ruling: an ended experiment is frozen, and the AI loses its access, so it can't pause trading elsewhere.
+- Fixed on the way: a split looked like a loss of half the money and paused trading.
+- Checked live with Yahoo's prices and a stand-in for the AI on a local address: create, look, forecasts, trades that
+  wait. Later stages were checked with invented results. Never run with a real AI provider.
+- Limits: takeovers and delistings are not cashed out, taxes are not counted, regular looks need InvestApp running.
