@@ -22,7 +22,7 @@ from investapp.models import (
 )
 from investapp.routers.transactions import save
 from investapp.routers.watchlist import first_buy
-from investapp.services import exclusions, yahoo_health
+from investapp.services import exclusions, listings, yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
@@ -349,6 +349,7 @@ def add_to_watchlist_from_ui(
             pass
 
     sym = symbol.strip().upper()
+    listings.adopt(_repository, sym)
     if not _repository.is_on_watchlist(DEFAULT_PROFILE_ID, sym):
         sym = canonical_symbol(sym)
     qty: float | None = None

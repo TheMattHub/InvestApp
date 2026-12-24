@@ -165,7 +165,8 @@ def _pack_app(target: Path, folder: Path, now: datetime, packages: Path | None) 
         for top, skip in ((ROOT / "src/investapp", "static"), (ROOT / "data/universes", None)):
             for file in sorted(top.rglob("*")):
                 inside = file.relative_to(ROOT)
-                if file.is_file() and "__pycache__" not in inside.parts and file.relative_to(top).parts[0] != skip:
+                # The invented market has no use for the wide list of real assets.
+                if file.is_file() and not file.name.startswith("_listings") and "__pycache__" not in inside.parts and file.relative_to(top).parts[0] != skip:
                     out.write(file, inside.as_posix())
         for file in sorted(packages.iterdir()) if packages else []:
             if file.suffix == ".whl":

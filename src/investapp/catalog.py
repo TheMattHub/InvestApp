@@ -109,7 +109,23 @@ def _load_symbol_index_cached() -> dict[str, AssetCandidate]:
     return by_symbol(_load_catalog_cached())
 
 
+def symbol_index() -> dict[str, AssetCandidate]:
+    """`by_symbol` of the whole catalog. Read only: it is shared."""
+    return _load_symbol_index_cached()
+
+
 def canonical_symbol(symbol: str) -> str:
     """The catalog's spelling of a typed ticker, or the ticker unchanged when it is not listed."""
     asset = _load_symbol_index_cached().get(symbol.strip().upper())
     return asset.symbol if asset else symbol.strip()
+
+
+def clear_caches() -> None:
+    """After any change to the catalog: everything that remembers its rows."""
+    import investapp.services.portfolio as portfolio
+
+    _load_catalog_cached.cache_clear()
+    _load_active_cached.cache_clear()
+    _load_symbol_index_cached.cache_clear()
+    portfolio._catalog_index.cache_clear()
+    portfolio._catalog_by_symbol.cache_clear()

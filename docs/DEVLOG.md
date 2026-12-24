@@ -63,6 +63,21 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-24 (a much wider list, ISINs and exchanges)
+
+- The owner could not find some companies, could search ETFs only by name, and got no deep dive for Tesla.
+- Tesla: the app asked Yahoo for the figures and news of `TSLA.US`, which Yahoo doesn't know. No US asset of the
+  built-in lists ever had company figures. Fixed, and tested against Yahoo.
+- Yahoo also refuses the token its key figures need, on and off. The published statements come without it, so the key
+  figures are worked out from them when nothing better is stored. Checked for Tesla, Credito Emiliano, Intesa, Toyota and BAT.
+- Source of the wide list: FinanceDatabase (MIT). Of 25 random listings per exchange, 22 to 25 had a Yahoo price in
+  Milan, Xetra, Paris, London, New York, Nasdaq and Tokyo. Funds of Madrid and Vienna had none, so they are left out;
+  of the Frankfurt funds about half had one.
+- Ruling: the wide list stays out of `asset_catalog`. That table is loaded whole in many places, and its unchecked rows
+  are priced one by one.
+- Its ISINs mix up share classes of a few funds (3 of the 14 that differed from ours were wrong), so ours win.
+- Not solved: single bonds. No free source of their prices whose terms allow this use has been found yet.
+
 ### 2026-12-24 (ETF fees)
 
 - Found in the home trial: the Assistant gave the fee of Vanguard's FTSE All-World ETF as 0.22%. It came from the built-in lists; Vanguard charges 0.14% since 28 July 2026.

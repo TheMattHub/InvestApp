@@ -9,7 +9,7 @@ from investapp.models import (
     TransactionInput,
 )
 from investapp.routers.prices import ensure_price
-from investapp.services import share_splits
+from investapp.services import listings, share_splits
 from investapp.services.portfolio import record_entry_fx
 from investapp.services.transactions import TransactionError, TransactionService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
@@ -21,6 +21,8 @@ _service = TransactionService()
 def save(profile_id: str = DEFAULT_PROFILE_ID, **changes) -> TransactionChange:
     """TransactionService.apply for request handlers: a refused change answers 422, and new
     holdings get their price and purchase-date exchange rate (a failure there never undoes it)."""
+    for entry in changes.get("add") or []:
+        listings.adopt(AppRepository(), entry.symbol)
     try:
         change = _service.apply(profile_id=profile_id, **changes)
     except TransactionError as exc:

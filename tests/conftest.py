@@ -29,27 +29,15 @@ def reset_catalog_caches():
     seen by subsequent tests that expect a fresh (empty) catalog.
     """
     import investapp.catalog as _catalog
-    import investapp.services.portfolio as _portfolio
-    import investapp.services.isin_lookup as _isin
     import investapp.services.universe_loader as _ul
 
-    _catalog._load_catalog_cached.cache_clear()
-    _catalog._load_active_cached.cache_clear()
-    _catalog._load_symbol_index_cached.cache_clear()
-    _portfolio._catalog_index.cache_clear()
-    _portfolio._catalog_by_symbol.cache_clear()
-    _isin._catalog_by_isin.cache_clear()
+    _catalog.clear_caches()
     _ul.UniverseLoader._cache = None
     _ul.UniverseLoader._cache_signature = None
 
     yield
 
-    _catalog._load_catalog_cached.cache_clear()
-    _catalog._load_active_cached.cache_clear()
-    _catalog._load_symbol_index_cached.cache_clear()
-    _portfolio._catalog_index.cache_clear()
-    _portfolio._catalog_by_symbol.cache_clear()
-    _isin._catalog_by_isin.cache_clear()
+    _catalog.clear_caches()
     _ul.UniverseLoader._cache = None
     _ul.UniverseLoader._cache_signature = None
 
@@ -108,6 +96,11 @@ def _fast_test_defaults(request, monkeypatch):
     from investapp.services import share_splits as _splits
     monkeypatch.setattr(_splits, "_fetch_splits", lambda symbol, start: {})
     monkeypatch.setattr(_splits, "_fetch_prices", lambda symbol, start, end: [])
+    # The wide list holds 126,000 assets; tests that need one bring their own (tests/test_listings.py).
+    from investapp.services import listings as _listings
+    monkeypatch.setattr(_listings, "FILE", _listings.FILE.with_name("none.csv.gz"))
+    monkeypatch.setattr(_listings, "search_online", lambda q, transport=None: [])
+    _listings._found_online.clear()
     from investapp.services import exclusions as _exclusions
     monkeypatch.setattr(_exclusions, "_fetch_industry", lambda symbol: "")
     _exclusions._industries.cache_clear()

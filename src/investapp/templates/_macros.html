@@ -16,6 +16,8 @@
 </div>{% endmacro %}
 
 {# One ranked asset: a line that opens to the full reasoning. `board` marks rows the Markets filters act on. #}
+{% macro isin_fact(c) %}{% if c.isin %}<div><dt>ISIN</dt><dd>{{ c.isin }} <button class="link-btn" onclick="showExchanges({{ c.isin|tojson|forceescape }})">Every exchange</button></dd></div>{% endif %}{% endmacro %}
+
 {% macro asset_row(entry, board=false) %}
 {% set rec = entry.recommendation %}{% set c = rec.candidate %}{% set score = rec.match_score %}
 {% set tier = 'high' if score >= 80 else ('medium' if score >= 60 else 'low') %}
@@ -50,7 +52,7 @@
       <div><dt>Role</dt><dd>{{ rec.portfolio_role }}</dd></div>
       <div><dt>Risk</dt><dd>{{ (rec.risk_classification or c.risk_level.value)|capitalize }}</dd></div>
       {% if c.ter_pct is not none %}<div><dt>Yearly cost (TER)</dt><dd>{{ "%.2f"|format(c.ter_pct) }}%</dd></div>{% endif %}
-      {% if c.isin %}<div><dt>ISIN</dt><dd>{{ c.isin }}</dd></div>{% endif %}
+      {{ isin_fact(c) }}
       {% if rec.platform_availability and rec.platform_availability.status != 'restricted' %}<div><dt>Where to buy</dt><dd>{{ rec.platform_availability.label|replace('Available on ', '') }}</dd></div>{% endif %}
     </dl>
     {% if rec.platform_availability and rec.platform_availability.status == 'restricted' %}<p>{{ rec.platform_availability.label }}</p>{% endif %}

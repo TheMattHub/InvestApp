@@ -368,7 +368,7 @@
     query: '',
     view: 'ranked', // 'ranked' | 'catalog' — user-controlled scroll target
     filters: { type: 'all', sector: 'all', score: 'all', risk: 'all',
-               index: 'all', region: 'all', dist: 'all' }
+               index: 'all', region: 'all', exchange: 'all', dist: 'all' }
   };
 
   // Accumulating vs. distributing share class — there's no dedicated data field for
@@ -530,26 +530,31 @@
   async function _applyExplorer() {
     const gen = ++_explorerGen;
     const { query, filters, view } = _explorerState;
-    const { type, sector, score, risk, index, region, dist } = filters;
+    const { type, sector, score, risk, index, region, exchange, dist } = filters;
     const isFiltered = !!query || type !== 'all' || sector !== 'all'
                     || score !== 'all' || risk !== 'all'
-                    || index !== 'all' || region !== 'all' || dist !== 'all';
+                    || index !== 'all' || region !== 'all' || exchange !== 'all' || dist !== 'all';
     // Full-Catalog view forces a catalog fetch even without other filters,
     // so the user always sees catalog content when that view is selected.
     const needsCatalog = view === 'catalog'
-                      || !!query || index !== 'all' || region !== 'all' || sector !== 'all';
-    const qLower = query.toLowerCase();
+                      || !!query || index !== 'all' || region !== 'all' || exchange !== 'all' || sector !== 'all';
+    // Every word counts, in any order; an ISIN may be pasted with spaces.
+    const isinTyped = query.replace(/[\s-]/g, '').toUpperCase();
+    const words = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isinTyped) ? [isinTyped.toLowerCase()] : query.toLowerCase().split(/\s+/);
 
     // 1. Fetch catalog FIRST when needed — its symbol set gates ranked entries.
     //    `apiSymbols === null` means no API gating (default mode or fetch failed).
     let apiSymbols = null;
-    let apiResults = [];
+    let apiResults = [], onlineFailed = false;
     const catalogDivider = document.getElementById('explorer-catalog-divider');
     const catalogEl = document.getElementById('explorer-catalog-results');
     const metaEl = document.getElementById('explorer-search-meta');
     if (needsCatalog) {
       try {
+        const online = _explorerOnline === query && query.length > 0;
         let url = '/api/universe/search?limit=500&verified_only=false&q=' + encodeURIComponent(query);
+        if (online) url += '&online=true';
+        if (exchange !== 'all') url += '&exchange=' + encodeURIComponent(exchange);
         if (index  !== 'all') url += '&index='      + encodeURIComponent(index);
         if (region !== 'all') url += '&region='     + encodeURIComponent(region);
         if (type   !== 'all') url += '&asset_type=' + encodeURIComponent(type);
@@ -560,6 +565,9 @@
           const data = await resp.json();
           if (gen !== _explorerGen) return;
           apiResults = data.results || [];
+          // Nothing here: ask Yahoo at once instead of making the person press the button.
+          if (!apiResults.length && query.length >= 3 && !online) { _explorerOnline = query; return _applyExplorer(); }
+          onlineFailed = !!data.online_failed;
           apiSymbols = new Set(apiResults.map(r => (r.symbol || '').toLowerCase()));
         }
       } catch (_) {
@@ -585,9 +593,7 @@
       const cardDist    = inferDistributionPolicy(card.dataset.name, card.dataset.assetType);
 
       const matchesQuery = !query
-          || cardSymbol.includes(qLower)
-          || cardName.includes(qLower)
-          || cardIsin.includes(qLower);
+          || words.every(w => cardSymbol.includes(w) || cardName.includes(w) || cardIsin.includes(w));
 
       // API symbol gate: when apiSymbols is set, the monitoring entry must
       // also appear in the catalog API result — this is how Index/Region
@@ -628,7 +634,9 @@
         : '';
       if (catalogDivider) catalogDivider.style.display = stubs.length ? '' : 'none';
       if (metaEl) metaEl.textContent = `${rankedVisible} ranked, ${stubs.length}${apiResults.length >= 500 ? ' or more' : ''} in the catalog`;
+      _renderOnlineSearch(query, onlineFailed);
     } else if (!needsCatalog && catalogEl) {
+      _renderOnlineSearch('', false);
       catalogEl.innerHTML = '';
       if (catalogDivider) catalogDivider.style.display = 'none';
       if (metaEl) metaEl.textContent = '';
@@ -675,6 +683,33 @@
     }
   }
 
+  // The query that Yahoo's own search is asked for too: by the button, or when nothing was found here.
+  let _explorerOnline = null;
+  function _renderOnlineSearch(query, failed) {
+    const el = document.getElementById('explorer-online');
+    if (!el) return;
+    el.style.display = query.length >= 2 ? '' : 'none';
+    const asked = _explorerOnline === query;
+    document.getElementById('explorer-online-btn').style.display = asked && !failed ? 'none' : '';
+    document.getElementById('explorer-online-text').textContent =
+      failed ? 'Yahoo did not answer. Try again in a moment.'
+      : asked ? 'Yahoo Finance was searched too. Single bonds are not covered.'
+      : 'Not what you are looking for?';
+  }
+  function searchOnline() {
+    _explorerOnline = _explorerState.query;
+    _applyExplorer();
+  }
+  // One product on every exchange it trades on, the person's own first.
+  function showExchanges(isin) {
+    showPage('markets');
+    const input = document.getElementById('explorer-search-input');
+    resetExplorerFilters();
+    input.value = isin;
+    _explorerState.query = isin;
+    _applyExplorer().then(() => _scrollToView());
+  }
+
   function _renderUniverseResult(r) {
     // JSON holds double quotes, which would end the onclick attribute unless escaped.
     const arg = v => _esc(JSON.stringify(v));
@@ -682,8 +717,9 @@
     const aid = arg((r.symbol || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
     const price = r.latest_price != null ? r.latest_price : null;
     const cur = arg(r.price_currency || '');
-    const facts = [['Type', r.asset_type], ['Region', (r.regions || []).join(', ')], ['Sector', (r.sectors || []).join(', ')],
-      ['Index', (r.index_memberships || []).map(c => c.replace(/_/g, ' ')).join(', ')], ['ISIN', r.isin]].filter(f => f[1]);
+    const facts = [['Exchange', r.exchange], ['Type', r.asset_type], ['Currency', r.price_currency], ['Region', (r.regions || []).join(', ')], ['Sector', (r.sectors || []).join(', ')],
+      ['Index', (r.index_memberships || []).map(c => c.replace(/_/g, ' ')).join(', ')], ].filter(f => f[1]);
+    const isin = r.isin ? `<div><dt>ISIN</dt><dd>${_esc(r.isin)} <button class="link-btn" onclick="showExchanges(${arg(r.isin)})">Every exchange</button></dd></div>` : '';
     const links = buildExternalLinks(r.symbol, r.isin, r.asset_type, r.name).map(l =>
       `<a class="trend-link" href="${_esc(l.url)}" target="_blank" rel="noopener noreferrer">${_esc(l.label)}</a>`).join('');
     // An asset outside the priced set is marked as viewed first, so the daily refresh picks it up.
@@ -692,14 +728,14 @@
       : `<button class="btn btn-ghost btn-sm" onclick="loadCatalogPrices(${sym}, ${name}, ${arg(r.isin || '')}, ${atype}, this)">${_ic('chart-line')}Load prices</button>`;
     return `<div class="arow" data-symbol="${_esc(r.symbol)}" data-name="${_esc(r.name)}" data-isin="${_esc(r.isin)}" data-asset-type="${_esc(r.asset_type)}">
       <div class="arow-main" onclick="toggleRow(this, event)">
-        <div class="arow-id"><span class="arow-sym">${_esc(r.symbol)}</span><span class="arow-name">${_esc(r.name)}</span></div>
-        <div class="arow-tags">${r.not_sold ? '<span class="pill pill-amber" title="Usually not sold to private investors in the EU and UK">Not sold in EU</span>' : ''}<span class="pill pill-default">${_esc(r.asset_type)}</span></div>
+        <div class="arow-id"><span class="arow-sym">${_esc(r.symbol)}</span><span class="arow-name"><span class="phone-only">${_esc(r.exchange || '')}: </span>${_esc(r.name)}</span></div>
+        <div class="arow-tags">${r.not_sold ? '<span class="pill pill-amber" title="Usually not sold to private investors in the EU and UK">Not sold in EU</span>' : ''}<span class="pill pill-default">${_esc(r.exchange || r.asset_type)}</span></div>
         <div class="arow-num">${price != null ? `${_fmt(price)} <span class="text-xs text-subtle" style="display:inline">${_esc(r.price_currency)}</span>` : '<span class="text-subtle">–</span>'}</div>
         <span class="hide-phone"></span>
         <div class="arow-actions"><button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for ${_esc(r.symbol)}">${_ic('chevron-down')}</button></div>
       </div>
       <div class="arow-more is-flush">
-        <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}</dl>
+        <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}${isin}</dl>
         ${r.not_sold ? `<p>{{ not_sold_label }}</p>` : ''}
         <div class="btn-row">${chart}
           <button class="btn btn-ghost btn-sm" onclick="quickAddToWatchlist(${sym},${name},${aid},${atype},this)">${_ic('star')}Watch</button>
@@ -751,11 +787,13 @@
       if (!indexEl || !regionEl) return;
       const activeIndex  = _explorerState.filters.index;
       const activeRegion = _explorerState.filters.region;
+      const exchangeEl = document.getElementById('explorer-exchange-chips');
 
       for (const group of (data.groups || [])) {
         let container = null, groupKey = null;
         if (group.label === 'Index')       { container = indexEl;  groupKey = 'index'; }
         else if (group.label === 'Region') { container = regionEl; groupKey = 'region'; }
+        else if (group.label === 'Exchange') { container = exchangeEl; groupKey = 'exchange'; }
         else continue; // Type group skipped: the static chips already cover it.
         if (!group.chips || !group.chips.length) continue;
 
@@ -769,7 +807,8 @@
           btn.dataset.filterValue = chip.value;
           btn.textContent = `${chip.label} (${chip.count.toLocaleString(_LOCALE)})`;
           const isActive = (groupKey === 'index'  && chip.value === activeIndex)
-                        || (groupKey === 'region' && chip.value === activeRegion);
+                        || (groupKey === 'region' && chip.value === activeRegion)
+                        || (groupKey === 'exchange' && chip.value === _explorerState.filters.exchange);
           btn.classList.toggle('active', isActive);
           btn.onclick = () => setExplorerFilter(groupKey, chip.value, btn);
           container.appendChild(btn);
@@ -1560,6 +1599,12 @@
   }
 
   // ── ISIN lookup ───────────────────────────────────────────────────────────
+  function pickExchange(select) {
+    const chosen = select.selectedOptions[0];
+    document.getElementById('ext-symbol').value = chosen.value;
+    if (chosen.dataset.currency) document.getElementById('ext-currency').value = chosen.dataset.currency;
+  }
+
   async function lookupIsin() {
     const isin = document.getElementById('isin-input').value.trim().toUpperCase();
     if (isin.length < 12) { showBuildToast('An ISIN has 12 characters, such as IE00B3RBWM25.', 'error'); return; }
@@ -1584,6 +1629,10 @@
         // Populate form fields.
         document.getElementById('ext-symbol').value       = data.symbol  || '';
         document.getElementById('ext-name').value         = data.name    || '';
+        const where = document.getElementById('ext-exchange');
+        const places = data.listings || [];
+        where.innerHTML = places.map(l => `<option value="${_esc(l.symbol)}" data-currency="${_esc(l.price_currency || '')}">${_esc(l.exchange)}, ${_esc(l.symbol)}${l.price_currency ? ' (' + _esc(l.price_currency) + ')' : ''}</option>`).join('');
+        where.closest('.form-group').style.display = places.length > 1 ? '' : 'none';
         document.getElementById('ext-currency').value     = data.price_currency || '';
         const typeSelect = document.getElementById('ext-asset-type');
         if (data.asset_type) {
@@ -1600,7 +1649,7 @@
 
         // Confidence badge colour.
         const colours = { high: 'pill-green', medium: 'pill-amber', low: 'pill-default' };
-        const labels  = { high: 'In catalog — high confidence', medium: 'OpenFIGI — medium confidence', low: 'Manual entry needed' };
+        const labels  = { high: 'Found', medium: 'Found online, please check', low: 'Please fill it in' };
         badge.className   = 'pill ' + (colours[data.confidence] || 'pill-default');
         badge.textContent = labels[data.confidence] || data.source;
         notesEl.textContent = data.notes || '';

@@ -1,7 +1,7 @@
-{% from "_macros.html" import ic, asset_row, asset_buttons, change, empty %}
+{% from "_macros.html" import ic, asset_row, isin_fact, asset_buttons, change, empty %}
 <section id="page-markets" class="page">
   <div class="page-header">
-    <div><h1>Markets</h1><p>Every asset, ranked for your profile. Search the full catalog or narrow it down.</p></div>
+    <div><h1>Markets</h1><p>Assets ranked for your profile. Search finds over 100,000 more on the world's exchanges.</p></div>
     <a class="btn btn-ghost only-tabbar" href="#watchlist">{{ ic('star') }}Watchlist</a>
   </div>
 
@@ -10,7 +10,7 @@
       <div class="card">
         <div class="search-row">
           <div class="search-box">{{ ic('search') }}
-            <input id="explorer-search-input" type="search" aria-label="Search assets" placeholder="Ticker, name or ISIN" autocomplete="off" oninput="explorerSearch(this.value)" />
+            <input id="explorer-search-input" type="search" aria-label="Search assets" placeholder="Name, ticker or ISIN (IE00…)" autocomplete="off" oninput="explorerSearch(this.value)" />
           </div>
           <!-- Always rendered, so the analysis works before a board exists -->
           <button id="segment-analyse-btn" class="btn btn-ghost" onclick="segmentAnalyse()" title="Ask the AI analysts about the assets that match your filters">{{ ic('sparkles') }}Analyse this segment</button>
@@ -98,6 +98,12 @@
         </div>
       </div>
       <div class="filter-section is-wide">
+        <div class="filter-section-header"><span class="filter-section-label">Exchange</span></div>
+        <div class="filter-chips-row" id="explorer-exchange-chips">
+          <button class="filter-chip active" data-filter-group="exchange" data-filter-value="all" onclick="setExplorerFilter('exchange','all',this)">All</button>
+        </div>
+      </div>
+      <div class="filter-section is-wide">
         <div class="filter-section-header"><span class="filter-section-label">Index</span></div>
         <div class="filter-chips-row" id="explorer-index-chips">
           <button class="filter-chip active" data-filter-group="index" data-filter-value="all" onclick="setExplorerFilter('index','all',this)">All</button>
@@ -114,12 +120,16 @@
         <button id="market-board-more" class="btn btn-ghost board-more" onclick="showMoreBoard()">Show more</button>
 
         <div id="market-board-empty" style="display:none;">
-          {{ empty('search', 'No matches', 'No ranked asset fits these filters. Clear them, or look in the full catalog.') }}
+          {{ empty('search', 'No matches', 'Nothing fits. Check the spelling, or clear the filters.') }}
         </div>
 
         <!-- Catalog matches (shown for a search, an index, region or sector, or the full catalog) -->
-        <div id="explorer-catalog-divider" class="section-title" style="margin-top:26px;display:none;">Also in the catalog, not ranked</div>
+        <div id="explorer-catalog-divider" class="section-title" style="margin-top:26px;display:none;">Also found, not ranked</div>
         <div id="explorer-catalog-results"></div>
+        <div id="explorer-online" class="row gap-8" style="display:none;margin-top:14px;align-items:center;flex-wrap:wrap;">
+          <span id="explorer-online-text" class="text-sm text-muted" role="status"></span>
+          <button id="explorer-online-btn" class="btn btn-ghost btn-sm" onclick="searchOnline()">{{ ic('search') }}Search Yahoo Finance too</button>
+        </div>
         {% if not ranked %}<!-- Before the first ranking, search and the full catalog already work -->
         <div id="market-no-ranking">
           {% if profile_updated_at %}{{ empty('chart-line', 'No ranking yet', 'Check the markets to rank every asset for your profile.', 'Go to the dashboard', "showPage('dashboard')") }}{% else %}{{ empty('chart-line', 'No ranking yet', 'Answer a few questions to rank assets for you. You can already search for any asset above.', 'Set up your profile', 'startAssistantSetup()') }}{% endif %}
@@ -143,7 +153,7 @@
                   <button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for {{ c.symbol }}">{{ ic('chevron-down') }}</button>
                 </div>
                 <div class="arow-more">
-                  <dl class="facts">{% if c.isin %}<div><dt>ISIN</dt><dd>{{ c.isin }}</dd></div>{% endif %}{% if c.ter_pct is not none %}<div><dt>Yearly cost (TER)</dt><dd>{{ "%.2f"|format(c.ter_pct) }}%</dd></div>{% endif %}</dl>
+                  <dl class="facts">{{ isin_fact(c) }}{% if c.ter_pct is not none %}<div><dt>Yearly cost (TER)</dt><dd>{{ "%.2f"|format(c.ter_pct) }}%</dd></div>{% endif %}</dl>
                   {{ asset_buttons(c) }}
                 </div>
               </div>

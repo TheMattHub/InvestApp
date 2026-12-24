@@ -10,6 +10,7 @@ from investapp.models import (
     WatchlistResponse,
 )
 from investapp.routers.transactions import save
+from investapp.services import listings
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
@@ -48,6 +49,7 @@ def add_to_watchlist(
     repo: AppRepository = Depends(get_repository),
 ) -> WatchlistEntry:
     # An entry saved under the plain ticker keeps it, so the same asset is not added twice.
+    listings.adopt(repo, request.symbol)
     if not repo.is_on_watchlist(profile_id, request.symbol):
         request = request.model_copy(update={"symbol": canonical_symbol(request.symbol)})
     buy = first_buy(request) if request.quantity is not None else None

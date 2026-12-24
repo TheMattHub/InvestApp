@@ -99,9 +99,9 @@
       <div class="form-group" style="margin-bottom:8px;">
         <label class="form-label">ISIN</label>
         <div class="row gap-6">
-          <input id="isin-input" type="text" placeholder="e.g. IE00B3RBWM25" maxlength="12"
+          <input id="isin-input" type="text" placeholder="e.g. IE00B3RBWM25" maxlength="20"
                  style="flex:1;text-transform:uppercase;"
-                 oninput="this.value=this.value.toUpperCase()" />
+                 oninput="this.value=this.value.toUpperCase().replace(/[\s-]/g, '')" />
           <button type="button" class="btn btn-ghost btn-sm" onclick="lookupIsin()">Look up</button>
         </div>
       </div>
@@ -117,6 +117,11 @@
         <input type="hidden" name="regions" id="ext-regions-hidden" value="" />
         <input type="hidden" name="sectors" id="ext-sectors-hidden" value="" />
         <input type="hidden" name="themes" id="ext-themes-hidden" value="" />
+        <div class="form-group" style="display:none;">
+          <label class="form-label" for="ext-exchange">Where did you buy it?</label>
+          <select id="ext-exchange" onchange="pickExchange(this)"></select>
+          <p class="text-xs text-muted" style="margin-top:4px;">The same product trades on several exchanges, at slightly different prices.</p>
+        </div>
         <div class="form-group">
           <label class="form-label">Symbol / Ticker <span class="text-muted text-xs">(editable)</span></label>
           <input type="text" name="symbol" id="ext-symbol" required />

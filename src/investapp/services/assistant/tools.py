@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from investapp.catalog import load_catalog
-from investapp.services import market_context
+from investapp.services import listings, market_context
 from investapp.services.ai_payload import profile_view, weights_view
 from investapp.services.assistant import checkup, commands, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
@@ -108,7 +108,8 @@ class ToolBox:
         return getattr(self, f"_{name}")(**args)
 
     def _find_asset(self, query: str) -> str:
-        found = find_assets(query, load_catalog())
+        found = find_assets(query, load_catalog()) or find_assets(
+            query, [listings.candidate(h) for h in listings.search(query, limit=200)])
         note = {}
         if not found:
             found, note = similar_assets(query, load_catalog()), {"note": "no exact match; ask which one is meant"}
@@ -118,6 +119,7 @@ class ToolBox:
             [a.symbol, a.name, a.asset_type, a.isin or ""] for a in found[:MAX_MATCHES]]})
 
     def _get_asset(self, symbol: str) -> str:
+        listings.adopt(self._repo, symbol)
         asset = next((a for a in load_catalog() if a.symbol.upper() == symbol.strip().upper()), None)
         if asset is None:
             return "unknown ticker; use find_asset"

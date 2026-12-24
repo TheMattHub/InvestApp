@@ -17,7 +17,7 @@ from investapp.models import (
 )
 from investapp.routers.prices import daily_history
 from investapp.routers.transactions import save
-from investapp.services import company_exposure, savings_goal
+from investapp.services import company_exposure, listings, savings_goal
 from investapp.services.isin_lookup import IsinLookupService
 from investapp.services.money_split import split_money
 from investapp.services.portfolio import PortfolioService
@@ -137,8 +137,9 @@ def refresh_look_through(repo: AppRepository = Depends(get_repository)) -> dict[
 
 
 @router.get("/isin/{isin}", response_model=IsinLookupResult)
-def lookup_isin(isin: str) -> IsinLookupResult:
-    return isin_service.lookup(isin)
+def lookup_isin(isin: str, repo: AppRepository = Depends(get_repository)) -> IsinLookupResult:
+    saved = repo.get_profile()
+    return isin_service.lookup(isin, listings.home_exchange(saved[0].country) if saved else None)
 
 
 @router.put("/holdings/{entry_id}/metadata", response_model=HoldingMetadata)

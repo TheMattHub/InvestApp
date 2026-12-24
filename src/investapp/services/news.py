@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from investapp.models import NewsItem
+from investapp.services.providers import _to_yahoo_symbol
 
 _POSITIVE_WORDS = frozenset({
     "rises", "surges", "gains", "beats", "record", "upgrade", "rallies",
@@ -173,7 +174,7 @@ class NewsService:
         try:
             response = client.get(
                 "https://finance.yahoo.com/rss/headline",
-                params={"s": symbol},
+                params={"s": _to_yahoo_symbol(symbol)},
             )
             response.raise_for_status()
             items = _parse_rss(response.text, symbol=key)
