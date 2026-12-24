@@ -61,6 +61,7 @@ class Market:
         self._common = [rng.gauss(0, 1) for _ in self.days]
         self._assets: dict[str, tuple[str, str, float]] = {}  # Yahoo symbol: type, currency, last price
         self._names: dict[str, str] = {}
+        self.banks: set[str] = set()  # finance companies, whose statements have other lines
 
     def unknown(self, symbol: str) -> None:
         """Asked for a symbol it doesn't have; engine.py may add it here."""
@@ -134,6 +135,8 @@ class Market:
             return httpx.Response(200, json={"quoteResponse": {"result": [q for q in found if q]}})
         if path.startswith("/v8/finance/chart/"):
             return self._chart(path.rsplit("/", 1)[1], query)
+        if "/fundamentals-timeseries/" in path:
+            return self._statements(path.rsplit("/", 1)[1])
         if path == "/v1/finance/search":
             symbol = query.get("q", "")
             if symbol not in self._assets:  # a name typed by a visitor: the app then says Yahoo didn't answer
@@ -182,6 +185,35 @@ class Market:
                 "timestamp": [int(at.timestamp()) for at, _ in rows],
                 "indicators": {"quote": [{"close": [c for _, c in rows]}]}}
         return httpx.Response(200, json={"chart": {"result": [body]}})
+
+    def _statements(self, symbol: str) -> httpx.Response:
+        """Four invented years, in proportion to the invented price."""
+        found = self.series(symbol)
+        if not found or self._assets[symbol][0] != "stock":
+            return httpx.Response(404)
+        currency, closes = found
+        rng = random.Random("statements" + symbol)
+        shares, issued = 1e9, rng.choice((-0.02, -0.01, 0.0, 0.0, 0.01, 0.03))
+        sales, growth = closes[-1] * shares / rng.uniform(1.2, 5), rng.uniform(-0.02, 0.14)
+        margin, turned = rng.uniform(0.06, 0.2), rng.uniform(0.85, 1.6)
+        lines: dict[str, list[dict]] = {}
+        for back in range(3, -1, -1):
+            revenue = sales / (1 + growth) ** back
+            profit = revenue * margin * rng.uniform(0.85, 1.15)
+            cash = profit * turned * rng.uniform(0.9, 1.1)
+            for name, value in {
+                "OperatingRevenue": revenue, "NetIncome": profit, "OperatingCashFlow": cash,
+                "FreeCashFlow": cash * 0.7, "CapitalExpenditure": cash * -0.3, "TotalAssets": revenue * 1.3,
+                "AccountsReceivable": revenue * 0.14 * rng.uniform(0.93, 1.07),
+                "Inventory": revenue * 0.11 * rng.uniform(0.9, 1.1),
+                "OrdinarySharesNumber": shares / (1 + issued) ** back,
+                **({} if symbol in self.banks else {"CurrentAssets": revenue * 0.5}),
+            }.items():
+                lines.setdefault(f"annual{name}", []).append({
+                    "asOfDate": f"{self.now.year - 1 - back}-12-31", "currencyCode": currency,
+                    "reportedValue": {"raw": round(value)}})
+        return httpx.Response(200, json={"timeseries": {"result": [
+            {"meta": {"type": [name]}, name: points} for name, points in lines.items()]}})
 
     def _rss(self, symbol: str | None) -> httpx.Response:
         if symbol is None:

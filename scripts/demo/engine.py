@@ -97,6 +97,8 @@ def open_market(now: datetime):
         yahoo[asset.symbol] = _to_yahoo_symbol(asset.symbol)
         market.add(yahoo[asset.symbol], asset.name, asset.asset_type.split("|")[0],
                    normalize_currency(asset.price_currency) or "USD", first_price(asset.symbol))
+        if asset.sectors[:1] == ["financials"]:
+            market.banks.add(yahoo[asset.symbol])
     market.unknown = lambda symbol: _listed(market, symbol)
     invented.install(market)
     return market, yahoo

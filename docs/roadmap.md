@@ -23,7 +23,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
 2. **Improvements from other open-source projects** (proposed order; details, sources and licences in the [open-source review](open-source-review.md)):
    - Full ETF holdings, for the true weight of each company and the overlap between ETFs.
    - A range around each hit rate on the scorecard, so a lucky streak is not read as skill.
-   - Checks on earnings quality, and on how much growth the price already assumes.
+   - Checks on earnings quality, and on how much growth the price already assumes (built, for companies other than banks, insurers and property).
    - Alerts when a condition that would change the deep dive's verdict is met.
    - Splitting new money towards the parts of the portfolio below target (built).
    - A record of buys, sells and dividends (built), for true returns over time. Tier 3 needs it too.

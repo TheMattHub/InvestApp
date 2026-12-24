@@ -52,6 +52,7 @@ out["key"] = ask("POST", "/api/config/", {"anthropic_api_key": "sk-of-a-visitor"
 out["connection"] = ask("POST", "/api/connection", {"accepted": True})
 out["chart"] = ask("GET", "/api/prices/RACE.MI?horizon=max")
 out["hours"] = ask("GET", "/api/prices/RACE.MI?horizon=1d")
+out["checks"] = [ask("GET", f"/api/companies/{s}/checks") for s in ("RACE.MI", "JPM.US", "VWCE.DE")]
 out["copy"] = ask("GET", "/api/data/full-copy")
 out["news"] = ask("GET", "/api/news/")
 engine.add_wide_list(open(sys.argv[2], "rb").read())
@@ -148,6 +149,12 @@ def test_charts_and_downloads_answer(visit):
     assert len(visit["chart"]["body"]["points"]) > 1000
     assert len(visit["hours"]["body"]["points"]) == 9
     assert visit["copy"]["status"] == 200 and visit["copy"]["body"] > 100_000
+
+
+def test_company_checks_run_on_invented_statements(visit):
+    company, bank, fund = [c["body"] for c in visit["checks"]]
+    assert company["status"] == "ok" and company["earnings"]["points"] and company["growth"]["assumed_pct"] is not None
+    assert (bank["status"], fund["status"]) == ("not_suited", "not_a_company")
 
 
 def test_the_wide_list_is_searched_and_gets_invented_prices(visit):

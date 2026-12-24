@@ -19,6 +19,7 @@ from investapp.services.assistant import checkup, commands, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
 from investapp.services.assistant.masking import Vault
 from investapp.services.assistant.service import AssistantService, Reply, outcome
+from investapp.services.company_checks import CompanyCheckService, ai_view
 from investapp.services.news import NewsService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.trading import agent
@@ -44,7 +45,8 @@ def _tool(name: str, description: str, **params: str) -> dict:
 TOOLS = [
     _tool("find_asset", "Look up a share, ETF, fund or bond by ticker, ISIN or name. Use it before you name a "
           "product, so the ticker is right.", query="Ticker, ISIN or name"),
-    _tool("get_asset", "Facts about one asset: what it is, cost, returns, key company figures, InvestApp's rating.",
+    _tool("get_asset", "Facts about one asset: what it is, cost, returns, key company figures, checks on its "
+          "profits and on the growth its price needs, InvestApp's rating.",
           symbol="Exact ticker from find_asset"),
     _tool("get_situation", "The person's profile, holdings, portfolio limits and reminders. Amounts come as labels."),
     _tool("get_markets", "Economic figures, regional market returns and recent headlines, with dates.",
@@ -137,6 +139,11 @@ class ToolBox:
         if facts:
             out["figures"] = {k: round(v, 3) for k in _KEY_FIGURES if (v := facts.metrics.get(k)) is not None}
             out["figures_as_of"] = facts.fetched_at[:10]
+        if asset.asset_type == "stock":
+            service = CompanyCheckService(self._repo)
+            checks = service.run(asset.symbol) if self._amounts else service.stored(asset.symbol)
+            if checks and checks.status in ("ok", "not_suited"):
+                out["company_checks"] = ai_view(checks)
         view = self._repo.latest_decisions([asset.symbol], "blend").get(asset.symbol)
         if view:
             out["investapp_rating"] = {"rating": view.get("rating"), "date": str(view.get("created_at"))[:10]}

@@ -195,7 +195,7 @@ pip install -e ".[ai]"
   GARP) and a holdings-based look-through for ETFs; a weekly run keeps views of your holdings
   and watchlist fresh, sent as one half-price Batch API request.
 - **Deep dive:** on any asset card, one AI argues for the asset, one against it, and a third
-  decides. It shows the highest possible cost and runs only when you confirm.
+  decides. For a company it also gets the two company checks described below. It shows the highest possible cost and runs only when you confirm.
 - **Scorecard:** once a view's horizon has passed, it is scored against its regional benchmark;
   the System page shows hit rate and excess return per source.
 - **Portfolio assessment:** a monthly review of the whole portfolio against your profile and
@@ -212,6 +212,28 @@ pip install -e ".[ai]"
   because nothing leaves your machine.
 
 AI views are opinions, not advice: every result shows its date, its missing data and its cost.
+
+### Company checks (no AI needed)
+
+Open the price chart or the deep dive of a company. Below it are two checks, worked out on your computer from the
+yearly statements that Yahoo publishes:
+
+- **Are the profits solid?** Whether profits arrive as cash, whether unpaid bills or unsold stock grow faster than
+  sales, and whether new shares or pay in shares water down each share.
+- **How much growth is in the price?** How fast the cash left after investments (and after pay in shares) has to grow
+  for ten years for a buyer at today's price to earn 8% a year, next to how fast sales have grown. The same is shown
+  for 7% and 9%, because the answer depends a lot on it.
+
+They are reasons to read further, not advice. Know their limits:
+
+- Banks, insurers, other finance companies and property companies are left out, and the app says so. For utilities,
+  only the first check is made.
+- The second check needs at least three years of cash figures and cash left over in a usual year. Companies that
+  invest everything they earn, such as Amazon in some years, get no figure.
+- It starts from a usual year. For a company that has changed a lot, or whose profits follow oil prices, for example,
+  that year may be a poor guide.
+- Outside the US, most rent is not part of the cash figure, so the growth needed is understated for shops, airlines
+  and others that rent a lot. The app points this out when rent commitments are large.
 Design and plans: [roadmap](roadmap.md).
 
 ## Use from a phone

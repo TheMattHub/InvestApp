@@ -45,6 +45,12 @@ def test_portfolio_tabs_have_panes_and_new_features_lead_to_each_other(monkeypat
     assert html.count('onclick="openImport()"') == 3
 
 
+def test_company_checks_are_in_the_chart_and_the_deep_dive(monkeypatch, tmp_path) -> None:
+    html = _page(monkeypatch, tmp_path)
+    for place in ("trend-modal-checks", "dd-checks"):
+        assert f'id="{place}"' in html and f"loadCompanyChecks('{place}', symbol" in html
+
+
 def test_figures_follow_the_language_of_the_app(monkeypatch, tmp_path) -> None:
     html = _page(monkeypatch, tmp_path)
     assert not re.findall(r"toLocale\w*String\((?!_LOCALE)", html)

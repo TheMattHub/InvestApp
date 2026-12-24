@@ -31,6 +31,8 @@ For each roadmap idea: how the project it came from has changed, whether somethi
 - **Better source:** [earnings-desk](https://github.com/MozartofCode/Earnings-Intelligence-Agent) (MIT). `scores.py` has the Piotroski, Beneish, Altman and accrual checks; `dcf.py` solves for the growth that today's price requires. Both use the standard library only. They read SEC filings, so they cover US companies.
 - **How to adapt:** keep the formulas and feed them from Yahoo, which means asking for more yearly figures: operating cash flow, total assets, receivables, debt and share count. Whether Yahoo has them for European companies is not tested. Skip banks and insurers, as the original does.
 - **Use:** as facts for the three analysts and the deep dive. Pure arithmetic, so no AI cost.
+- **Built (24 December 2026):** Yahoo does have these figures for European companies. Written from the general ideas, with no code from
+  the project. The Piotroski, Beneish and Altman scores were left out: one number hides its reasons, so each point is shown by itself.
 
 ### 4. Hold each investment to its own thesis
 

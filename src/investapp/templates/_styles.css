@@ -518,6 +518,18 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--border); vertical-alig
 .trend-horizon-btn { border: 0; background: none; color: var(--muted); padding: 5px 11px; border-radius: 7px; cursor: pointer; font-size: 0.84rem; font-weight: 500; }
 .trend-horizon-btn:hover { background: var(--surface2); color: var(--text); }
 .trend-horizon-btn.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+.company-checks { border-top: 1px solid var(--border); padding-top: 18px; margin-bottom: 22px; }
+.company-checks p { font-size: 0.9rem; color: var(--muted); max-width: 68ch; margin-top: 6px; }
+.company-checks h3 { font-size: 0.95rem; font-weight: 600; }
+.company-checks .disclose { margin-top: 6px; }
+.company-checks .check-caveat { color: var(--amber); }
+.check-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.check-head:not(:first-child) { margin-top: 20px; }
+.check-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; font-size: 0.9rem; color: var(--muted); }
+.check-list li { display: flex; gap: 10px; } .check-list b { color: var(--text); font-weight: 500; }
+.check-list .ic { width: 16px; height: 16px; flex: none; margin-top: 3px; }
+.check-list .is-good .ic { color: var(--green); } .check-list .is-watch .ic { color: var(--amber); } .check-list .is-weak .ic { color: var(--red); }
+#dd-checks { margin: 20px 0 0; }
 .trend-links-label { font-size: 0.84rem; color: var(--muted); margin-bottom: 6px; }
 .trend-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .trend-link { display: inline-flex; align-items: center; gap: 5px; font-size: 0.88rem; font-weight: 500; text-decoration: none; }
