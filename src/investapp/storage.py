@@ -1888,6 +1888,12 @@ class AppRepository:
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM assistant_reminders ORDER BY due, reminder_id").fetchall()]
 
+    def next_reminder_id(self) -> int:
+        """Never one that was used before, so that Undo can bring a removed reminder back under its own."""
+        with get_connection() as conn:
+            row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'assistant_reminders'").fetchone()
+        return (row["seq"] if row else 0) + 1
+
     def move_reminder(self, reminder_id: int, due: str) -> None:
         with get_connection() as conn:
             conn.execute("UPDATE assistant_reminders SET due = ? WHERE reminder_id = ?", (due, reminder_id))
@@ -1920,10 +1926,11 @@ class AppRepository:
     def write_assistant_state(
         self, profile_id: str, set_id: int, status: str, rows: dict[str, dict | None],
         profile: dict[str, dict | None], changes: list[dict], record: dict | None = None,
+        reminders: dict[int, dict | None] | None = None,
     ) -> None:
         """Bring watchlist entries to the given rows (as get_asset_row returns them; None removes the
-        entry) and the profile to profile["profile"] when that key is there (None removes it), and
-        save the change with its status. All of it or nothing. Holdings are not touched: they follow
+        entry), reminders to theirs, and the profile to profile["profile"] when that key is there (None
+        removes it), and save the change with its status. All of it or nothing. Holdings are not touched: they follow
         from the buys and sells (TransactionService), whose change is kept in `record`."""
         now = _utc_now()
         with get_connection() as conn:
@@ -1948,6 +1955,13 @@ class AppRepository:
                            price_currency = excluded.price_currency, notes = excluded.notes""",
                     (profile_id, symbol, row["asset_id"], row["name"], row["entry_price"],
                      row["price_currency"], row["notes"], row["added_at"] or now))
+            for reminder_id, row in (reminders or {}).items():
+                conn.execute("DELETE FROM assistant_reminders WHERE reminder_id = ?", (reminder_id,))
+                if row is not None:
+                    conn.execute(
+                        """INSERT INTO assistant_reminders (reminder_id, created_at, text, due, repeat, day)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                        (reminder_id, row["created_at"] or now, row["text"], row["due"], row["repeat"], row["day"]))
             if "profile" in profile:
                 if profile["profile"] is None:
                     conn.execute("DELETE FROM saved_profiles WHERE profile_id = ?", (profile_id,))

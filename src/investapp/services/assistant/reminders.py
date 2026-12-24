@@ -4,13 +4,14 @@
 app was off at the usual time."""
 import calendar
 import logging
+import re
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from investapp.config import get_settings
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import checkup
-from investapp.services.assistant.changes import day_text
+from investapp.services.assistant.changes import Change, Line, day_text
 from investapp.services.notifications import NotificationService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
@@ -39,6 +40,20 @@ def next_due(due: date, repeat: str, day: int, after: date) -> date:
 
 def describe(row: dict) -> str:
     return f"{day_text(row['due'])}{EVERY[row['repeat']]}"
+
+
+def change(before: dict | None, after: dict | None) -> Change:
+    """A reminder set (no `before`) or removed (no `after`), for the list of changes."""
+    row = after or before
+    return Change(kind="reminder", target=str(row.get("reminder_id") or ""), before=before, after=after,
+                  lines=[Line(label=row["text"], before=describe(before) if before else "",
+                              after=describe(after) if after else "Removed")])
+
+
+def matching(rows: list[dict], words: list[str]) -> list[dict]:
+    """Those that have every word in their text, date or repetition."""
+    return [r for r in rows
+            if set(words) <= set(re.findall(r"\w+", f"{r['text']} {describe(r)} {r['repeat']}".lower()))]
 
 
 def run_hourly(repo: AppRepository | None = None, now: datetime | None = None) -> None:

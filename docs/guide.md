@@ -139,7 +139,7 @@ of your broker's page or app. Your browser reads them on your own device, the pi
 and you check each line beside the picture first.
 
 It also **keeps your records in order**. "Worth a look" lists missing purchase prices, limits you are
-above and answers that contradict each other. Type "remind me every month to invest" for a reminder. Both can
+above and answers that contradict each other. Type "remind me every month to invest" for a reminder and "remove the reminder to invest" to end it. Both can
 reach you by email or Telegram; the check-up message names assets but no amounts.
 
 If you set up an AI under **Settings**, you can also ask it questions about strategies, products and

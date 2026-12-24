@@ -1,8 +1,9 @@
 import logging
 import threading
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from investapp.routers.prices import ensure_price
 from investapp.services import portfolio as portfolio_service
@@ -24,7 +25,13 @@ from investapp.services.assistant.holdings_import import (
     HoldingsImport,
     ImportReply,
 )
-from investapp.services.assistant.service import EXAMPLES, AssistantService, Reply
+from investapp.services.assistant.service import (
+    EXAMPLES,
+    AssistantService,
+    Reply,
+    outcome,
+    status_text,
+)
 from investapp.services.assistant.setup import SetupAnswers, steps
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.trading import agent
@@ -81,11 +88,14 @@ def _after(found: ChangeSet | None, tasks: BackgroundTasks) -> None:
             _ensure_prices(symbols)
 
 
+ConversationId = Annotated[str, StringConstraints(pattern=r"^[\w-]{1,64}$")]
+
+
 class Message(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     spoken: bool = False
     ask: bool = False  # review first at every level: it goes back to a connected assistant's request
-    conversation: str = Field(default="default", pattern=r"^[\w-]{1,64}$")
+    conversation: ConversationId = "default"
 
 
 class WeeklyRequest(BaseModel):
@@ -143,10 +153,17 @@ def set_weekly(request: WeeklyRequest, repo: AppRepository = Depends(get_reposit
 
 
 @router.delete("/reminders/{reminder_id}")
-def remove_reminder(reminder_id: int, repo: AppRepository = Depends(get_repository)) -> dict:
-    if not repo.delete_reminder(reminder_id):
+def remove_reminder(reminder_id: int, conversation: ConversationId = "default",
+                    repo: AppRepository = Depends(get_repository)) -> ChangeSet:
+    row = next((r for r in repo.list_reminders() if r["reminder_id"] == reminder_id), None)
+    if row is None:
         raise HTTPException(status_code=404, detail="This reminder is gone already.")
-    return {"ok": True}
+    service = AssistantService(repo)
+    found = service.remove_reminders([row]).change_set
+    if found.status == "proposed":  # the button is the yes
+        found = service.log.apply(found.set_id)
+    _chat(repo).note(conversation, f"The person pressed a button. {status_text(found)}")
+    return found
 
 
 @router.post("/requests/{request_id}/review")
@@ -172,8 +189,16 @@ def _take(repo: AppRepository, request_id: int) -> str:
 def message(request: Message, tasks: BackgroundTasks,
             repo: AppRepository = Depends(get_repository)) -> Reply:
     talker = _chat(repo)
-    talk = (lambda text: talker.say(text, request.conversation, request.spoken)) if talker.available() else None
-    reply = AssistantService(repo, talk, always_ask=request.ask, spoken=request.spoken).handle(request.text)
+    asked_ai = []
+
+    def talk(text: str) -> Reply:
+        asked_ai.append(text)
+        return talker.say(text, request.conversation, request.spoken)
+
+    reply = AssistantService(repo, talk if talker.available() else None, always_ask=request.ask,
+                             spoken=request.spoken).handle(request.text)
+    if not asked_ai and (happened := outcome(reply)):
+        talker.note(request.conversation, f"The person wrote “{request.text[:300]}”. {happened}")
     for part in (reply, *reply.also):
         _after(part.change_set, tasks)
     return reply
@@ -186,13 +211,15 @@ def forget(conversation: str) -> dict:
 
 
 @router.post("/setup")
-def setup(answers: SetupAnswers, tasks: BackgroundTasks,
+def setup(answers: SetupAnswers, tasks: BackgroundTasks, conversation: ConversationId = "default",
           repo: AppRepository = Depends(get_repository)) -> Reply:
     try:
         reply = AssistantService(repo).run_setup(answers)
     except InvalidChange as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _after(reply.change_set, tasks)
+    if reply.change_set:
+        _chat(repo).note(conversation, f"The person answered the setup questions. {status_text(reply.change_set)}")
     return reply
 
 
@@ -212,6 +239,7 @@ def import_holdings(request: ImportRequest, repo: AppRepository = Depends(get_re
 
 @router.post("/changes/{set_id}/{action}")
 def decide(set_id: int, action: str, tasks: BackgroundTasks, force: bool = False,
+           conversation: ConversationId = "default",
            repo: AppRepository = Depends(get_repository)) -> ChangeSet:
     log = AssistantService(repo).log
     try:
@@ -228,4 +256,5 @@ def decide(set_id: int, action: str, tasks: BackgroundTasks, force: bool = False
     except ChangeConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     _after(found, tasks)
+    _chat(repo).note(conversation, f"The person pressed a button. {status_text(found)}")
     return found

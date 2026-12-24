@@ -15,10 +15,10 @@ from typing import Any
 from investapp.catalog import load_catalog
 from investapp.services import listings, market_context
 from investapp.services.ai_payload import profile_view, weights_view
-from investapp.services.assistant import checkup, commands
+from investapp.services.assistant import checkup, commands, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
 from investapp.services.assistant.masking import Vault
-from investapp.services.assistant.service import AssistantService, Reply
+from investapp.services.assistant.service import AssistantService, Reply, outcome
 from investapp.services.news import NewsService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.trading import agent
@@ -46,7 +46,7 @@ TOOLS = [
           "product, so the ticker is right.", query="Ticker, ISIN or name"),
     _tool("get_asset", "Facts about one asset: what it is, cost, returns, key company figures, InvestApp's rating.",
           symbol="Exact ticker from find_asset"),
-    _tool("get_situation", "The person's profile, holdings and portfolio limits. Amounts come as labels."),
+    _tool("get_situation", "The person's profile, holdings, portfolio limits and reminders. Amounts come as labels."),
     _tool("get_markets", "Economic figures, regional market returns and recent headlines, with dates.",
           symbol="A ticker for its headlines, or an empty text for general ones"),
     _tool("calculate", "Work out + - * / on labels and numbers. The result is a new label.",
@@ -57,6 +57,7 @@ TOOLS = [
                   "'sold [N1] AAPL', 'sold half of my AAPL', 'remove AAPL', 'watch ENEL.MI', 'stop watching ENEL.MI', "
                   "'correct the price of AAPL to [N1]', 'less risk', 'risk to growth', 'monthly budget [N1]', "
                   "'no energy stocks', 'prefer technology', 'max 4% per stock', 'remind me every month to invest', 'remind me to rebalance on [D1]', "
+                  "'remove the reminder to invest', "
                   "'pause trading'"),
     _tool("get_practice", "The practice portfolios (pretend money) you may trade in: id, goal, holdings and result in "
           "percent, and whether trading is on."),
@@ -68,7 +69,7 @@ TOOLS = [
 ]
 
 CHANGES = {"profile", "risk_step", "exclude", "allow", "prefer", "cap", "watch", "unwatch", "correct",
-            "remove", "sell", "own", "buy", "remind", "pause_trading"}
+            "remove", "sell", "own", "buy", "remind", "unremind", "pause_trading"}
 MAX_TRADES = 5  # in one message
 
 
@@ -156,6 +157,9 @@ class ToolBox:
             p = stored[0]
             out["to_invest_now"] = self._amount(p.lump_sum_amount)
             out["to_invest_monthly"] = self._amount(p.monthly_budget)
+        if self._amounts:
+            out["reminders"] = [[self._vault.mask(r["text"]), self._vault.mask(reminders.describe(r))]
+                                for r in self._repo.list_reminders()] or "none"
         if summary.holdings:
             if self._amounts:
                 out["portfolio_value"] = self._amount(summary.total_current_value)
@@ -217,7 +221,7 @@ class ToolBox:
             return f"not done: {self._vault.mask(reply.text)}"
         self.replies.append(reply)
         if reply.change_set is None:
-            return "The person is being asked which one they mean. Don't list the options again."
+            return f"{self._vault.mask(outcome(reply))} You can't press it for them. Don't list the options again."
         if reply.change_set.status == "applied":
             return "Done and shown to the person, with Undo."
         return "Shown to the person for review. It is not done until they confirm."
