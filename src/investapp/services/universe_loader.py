@@ -17,6 +17,7 @@ Loader behavior:
 from __future__ import annotations
 
 import csv
+import hashlib
 import re
 from pathlib import Path
 from threading import Lock
@@ -146,6 +147,13 @@ class UniverseLoader:
             return ()
         files = sorted(self.directory.glob("*.csv"))
         return tuple((f.name, f.stat().st_mtime) for f in files)
+
+    def content_stamp(self) -> str:
+        """Changes when the content of a list does, but not when a file is only copied or touched."""
+        digest = hashlib.sha256()
+        for path in sorted(self.directory.glob("*.csv")):
+            digest.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        return digest.hexdigest()[:16]
 
     def _load_uncached(self) -> list[AssetCandidate]:
         if not self.directory.exists():

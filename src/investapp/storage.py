@@ -2640,6 +2640,18 @@ class AppRepository:
                     (now, symbol),
                 )
 
+    def retire_curated(self, keep: set[str]) -> int:
+        """Hide built-in entries that are no longer in the lists, such as a wrong ticker that was
+        replaced. One that is owned or watched stays as it is. Returns how many were hidden."""
+        with get_connection() as conn:
+            gone = [(_utc_now(), r["symbol"]) for r in conn.execute(
+                "SELECT symbol FROM asset_catalog WHERE source = 'curated'"
+                " AND symbol NOT IN (SELECT symbol FROM watchlist_entries)") if r["symbol"] not in keep]
+            conn.executemany(
+                "UPDATE asset_catalog SET source = 'retired', data_quality = 'dead', verified_at = NULL,"
+                " active = 0, tier = NULL, updated_at = ? WHERE symbol = ?", gone)
+        return len(gone)
+
     def load_full_catalog(self) -> list[AssetCandidate]:
         """Return all verified catalog entries as AssetCandidate objects."""
         with get_connection() as conn:
