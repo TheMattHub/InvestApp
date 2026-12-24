@@ -123,7 +123,7 @@ the API on every cycle.
 
 Beyond the catalog, about 126,000 more shares, ETFs and funds can be found by name, ticker or ISIN. They come with
 the app in one file (`data/universes/_listings.csv.gz`) and are priced only when you open, watch or buy one. To make
-the file again from its source, run `python scripts/build_listings.py`.
+the file again from its source, run `python scripts/build_listings.py`. `python scripts/check_listing_isins.py` then looks for ETFs with the ISIN of another share class (about 20 minutes).
 
 About 3,900 single bonds traded in Italy, such as BTPs, are found the same way (`scripts/build_bonds.py`, from ESMA's
 public register). Enter a bond as your broker does: the nominal value you own, and prices in percent. No free source of
