@@ -170,11 +170,28 @@ def test_lists_agree_about_a_fund_and_offer_a_euro_hedged_world_bond_fund() -> N
                 if not row["ter_pct"]:
                     continue
                 by_symbol.setdefault(row["symbol"], set()).add(row["ter_pct"])
-                # US ISINs in etfs_us.csv are partly another fund's, see docs/DEVLOG.md.
-                if row["isin"] and not row["isin"].startswith("US"):
+                if row["isin"]:
                     by_isin.setdefault(row["isin"], set()).add(row["ter_pct"])
-    assert {k: v for k, v in (by_isin | by_symbol).items() if len(v) > 1 and k != "IEAG.L"} == {}
+    assert {k: v for k, v in (by_isin | by_symbol).items() if len(v) > 1} == {}
 
     for phrase in ("global aggregate bond EUR hedged", "AGGH", "VAGF"):
         found = find_assets(phrase, UniverseLoader().load())
         assert found and all(a.price_currency == "EUR" and "EUR Hedged" in a.name for a in found), phrase
+
+
+def _isin_is_valid(isin: str) -> bool:
+    digits = "".join(str(int(c, 36)) for c in isin)
+    return len(isin) == 12 and sum(
+        sum(divmod(int(d) * (1 + i % 2), 10)) for i, d in enumerate(reversed(digits))) % 10 == 0
+
+
+def test_each_isin_in_the_lists_is_valid_and_belongs_to_one_fund() -> None:
+    funds: dict[str, set[str]] = {}
+    for path in (PROJECT_ROOT / "data" / "universes").glob("*.csv"):
+        with path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                if row["isin"]:
+                    # The same fund may be listed on several exchanges, "(EUR)" or "(Acc)" added.
+                    funds.setdefault(row["isin"], set()).add(row["name"].split(" (")[0])
+    assert [i for i in funds if not _isin_is_valid(i)] == []
+    assert {i: names for i, names in funds.items() if len(names) > 1} == {}

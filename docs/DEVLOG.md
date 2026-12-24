@@ -63,6 +63,14 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-24 (ISINs and old tickers)
+
+- Nine US funds in `etfs_us.csv` had another fund's ISIN or one that belongs to nobody: `EFA`, `AGG`, `LQD`, `IEI`, `TIP`, `ICLN`, `VEA`, `BND` and `XLI`. Corrected, and every US ISIN in the file looked up on Yahoo, where each now gives the right fund. A test refuses invalid ISINs and one ISIN on two funds. `TTE.PA` carried the ISIN of Eurofins; corrected too.
+- 19 tickers had no Yahoo prices. 11 were replaced by a listing of the same fund, or of its successor, that has a year of prices: `WAT.DE` to `IQQQ.DE`, `IUSI.L` to `SUAS.L`, `IUSQ.L` to `IUQA.L`, `IUSM.L` to `IUMO.L`, `EIMD.L` to `CEBL.DE`, `LCWD.L` to `MWRE.DE`, `LYFAS.PA` to `SP5C.PA`, `VHYD.AS` to `VHYL.AS`, `SADV.L` to `ZPRW.DE`, `IEGA.L` to `SEGA.L`, `IEAG.L` to `IEAG.AS`. `XBTP.MI` became `BTP10.MI`, the nearest fund, and `SPLG` is now `SPYM`.
+- Removed because the same fund or index is already there under another ticker: `SX5E.L`, `CS51.DE`, `SUNL.L`, `EMD.L`, `UEQT.DE`, `IBGZ.L`, and the second `IEAG.L`. An owned or watched asset stays, as before.
+- `XEMC.DE` is the Xtrackers Emerging Markets Equity Enhanced Active fund (`IE000DNSAS54`, 0.30%), not the swap fund. It used to follow the Climate Transition index.
+- Fees of the replacements come from iShares, Amundi, State Street and DWS; `BTP10.MI` was checked on justETF only.
+
 ### 2026-12-24 (a much wider list, ISINs and exchanges)
 
 - The owner could not find some companies, could search ETFs only by name, and got no deep dive for Tesla.
@@ -89,7 +97,6 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - `AGGH.L` had no prices because that fund, which is hedged to euros, is not listed in London. It is now `AGGH.MI`. Added `VAGF.DE` (Vanguard, hedged to euros, reinvesting, 0.08%) and `VWRL.AS` (the All-World ETF in euros).
 - 14 London listings had the fund's currency instead of the listing's. They trade in pounds.
 - An installed app only took over changed lists with the Saturday catalog build. Now it does at the next start, and hides entries that left the lists unless they are owned or watched.
-- Still open: several ISINs in `etfs_us.csv` belong to another fund (`EFA`, `AGG`, `LQD`, `IEI`, `TIP`, `ICLN`, `VEA`/`VXUS`, `BND`).
 
 ### 2026-12-24 (the Assistant knows what the app did)
 

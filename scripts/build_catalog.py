@@ -49,9 +49,7 @@ _CSV_TO_INDEX: dict[str, list[str]] = {
 # These supplement whatever the CSV-level mapping already assigns.
 _SYMBOL_EXTRA_INDICES: dict[str, list[str]] = {
     # STOXX 50 trackers
-    "SX5E.L":   ["STOXX_50"],
     "EXW1.DE":  ["STOXX_50"],
-    "CS51.DE":  ["STOXX_50"],
     "SXRT.DE":  ["STOXX_50"],
     "XESC.DE":  ["STOXX_50"],
     # STOXX 600 trackers

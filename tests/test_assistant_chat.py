@@ -109,7 +109,7 @@ def talk(repo, monkeypatch):
     ("I have ten thousand euros and a hundred shares", "I have [N1] euros and [N2] shares"),
     ("I invested 2000 euros in 2023", "I invested [N1] euros in 2023"),
     ("Is the S&P 500 up 12.5% over 10 years?", "Is the S&P 500 up 12.5% over 10 years?"),
-    ("0700.HK, SX5E.L or IE00BK5BQT80", "0700.HK, SX5E.L or IE00BK5BQT80"),
+    ("0700.HK, SP5C.PA or IE00BK5BQT80", "0700.HK, SP5C.PA or IE00BK5BQT80"),
     ("recent percent accent", "recent percent accent"),
     ("write to a@b.com about DE89370400440532013000", "write to [private] about [private]"),
 ])
