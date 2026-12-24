@@ -5,6 +5,8 @@ Every figure here is invented. Never replace them with real ones: the demo is pu
 import random
 from datetime import UTC, date, datetime, time, timedelta
 
+from engine import PASSWORD
+
 from investapp.models import (
     EtfHoldings,
     EtfLine,
@@ -26,6 +28,11 @@ PRICES = {
     "SAN.PA": 87.4, "ULVR.L": 46.8, "MC.PA": 604.0, "NVDA.US": 176.0, "AMZN.US": 231.0, "GOOGL.US": 268.0,
     "META.US": 655.0, "TSLA.US": 398.0,
 }
+
+
+def first_price(symbol: str) -> float:
+    return PRICES.get(symbol) or float(f"{random.Random('price' + symbol).lognormvariate(4.2, 0.7):.4g}")
+
 
 # symbol, days ago, shares, fee
 _BUYS = [
@@ -141,7 +148,7 @@ _PRACTICE = [
 
 def practice_portfolios(repo: AppRepository, market) -> None:
     """Replays four months of practice day by day, through the app's own trading rules."""
-    now, password = market.now, "a demo password"
+    now, password = market.now, PASSWORD
     modules = (agent, broker, controls, engine, ledger, practice, prices)
     before = {m: m.datetime for m in modules if hasattr(m, "datetime")}
     for m in before:

@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1288 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1293 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -154,7 +154,7 @@ First start: the start-up thread calls `MonitoringWorkflow.prepare_first_start()
 - `scrape_wikipedia_indices.py` — `fetch_all_indices()` collects all wikitables, selects via `_select_constituents_table` + `_col_idx`. Covers FTSE_MIB / FTSE_100 / DAX / CAC_40 / AEX / IBEX_35 / SMI / STOXX_50 / NIKKEI_225 / HANG_SENG / OMX_30 / BEL_20.
 - `scrape_sec_edgar.py` — `fetch_all()` from SEC company_tickers.json
 - `verify_catalog_batch.py` — `verify_batch(repo, batch_size, cooldown_days, _provider=None)` (provider injection for tests)
-- `build_demo.py` + `demo/` — the online demo as plain files, recorded from the real app on an invented person and market (`docs/demo.md`). A new address the page loads goes in `READS`; `demo/demo.js` repeats the rules of search, charts and practice trades (`search_catalog`, `routers/prices.py`, `SimulatedBroker`), so change both. `normal()` exists in both files. Runs only in a process of its own (`tests/test_demo.py`)
+- `build_demo.py` + `demo/` — the online demo: the real app in the visitor's browser (Pyodide) on an invented person and market, plus recorded first answers (`docs/demo.md`). `demo/engine.py` runs the app without server, threads or network; what needs the outside world goes in its `_REFUSED`; a new dependency goes in `demo/packages.txt`. The app's page lives in a frame there (`demo/inside.js` takes over fetch, forms, downloads and history), so use `location.reload()` only where it is now, or adapt `_page()`. Runs only in a process of its own (`tests/test_demo.py`)
 - `build_sp500_csv.py`, `cross_tag_healthcare.py`, `tag_semis_extras.py`, `retag_bond_csvs.py` (idempotent)
 
 ---

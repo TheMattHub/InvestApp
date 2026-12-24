@@ -63,6 +63,20 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-24 (the demo runs the real app)
+
+- The owner tried the online demo: nice to look at, but it doesn't convince when settings change nothing. And the
+  downloaded folder looked like something to install.
+- Overturned: the ruling of 23 December against running the app in the browser. Tried out, it starts in about 10 seconds
+  for about 12 MB, and the first page doesn't have to wait for it: recorded answers fill the gap. Background threads are no obstacle: their
+  work is done right after each answer.
+- This also removed the second copy of the app's rules (search, charts, practice trades) from `demo.js`, and the recorded
+  Assistant answers.
+- Ruling: Pyodide (MPL 2.0) is downloaded unchanged at build time with a fixed hash, not kept in the repository. Its licence
+  covers its own files only, so commercial licences for InvestApp stay possible.
+- Ruling: the app's page is written into a frame. A reload inside it, which the app does after some changes, then keeps the running app.
+- Limits: checked in Chromium only, at desktop and phone size. Not tried in Safari, in Firefox or on a real phone, where memory could be tight.
+
 ### 2026-12-23 (Windows installer)
 
 - `InvestApp-Setup.exe`: one download, no Python, Git or administrator password. Built and tried on Windows at each pull request (install, two quick double-clicks, a purchase, an update over the running app, uninstall, install again), and attached to a release when it is published.

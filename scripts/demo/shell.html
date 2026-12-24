@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InvestApp demo</title>
+  <meta name="description" content="Try InvestApp, an open-source investment tracker, with invented data. Nothing to install." />
+  <meta name="theme-color" content="#f1f4f2" />
+  <link rel="icon" href="static/icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="shell.css" />
+</head>
+<body>
+  <header class="strip">
+    <p><strong>Demo, invented data.</strong> <span id="state" role="status">Starting…</span></p>
+    <button type="button" data-again hidden>Start again</button>
+    <button type="button" id="try" aria-haspopup="dialog" hidden>Things to try</button>
+    <a class="main" href="@SOURCE@#install" target="_blank" rel="noopener noreferrer">Get InvestApp</a>
+  </header>
+  <main id="stage">
+    <div class="about" id="about">
+      <h1>These are website files, not the app</h1>
+      <p>This folder is the online demo of InvestApp. It only works on a website, so opening this file from your computer shows nothing more than this note.</p>
+      <p><strong>To use InvestApp yourself,</strong> follow <a href="@SOURCE@#install">Install InvestApp</a>.</p>
+      <p>To put the demo on a website, copy the whole folder there. <a href="@SOURCE@/blob/main/docs/demo.md">How that works</a></p>
+    </div>
+    <noscript><div class="about shown"><h1>The demo needs JavaScript</h1><p>Turn it on for this page, or read about <a href="@SOURCE@">InvestApp</a>.</p></div></noscript>
+  </main>
+  <dialog id="ideas" aria-labelledby="ideas-title">
+    <h2 id="ideas-title">Things to try</h2>
+    <p>This is the real app, running in your browser with an invented person, Alex. Change anything: it lasts until you close or reload this page, and nothing leaves it.</p>
+    <ul>
+      <li><button type="button" data-idea="profile"><strong>Make Alex careful</strong><span>Lower the risk in the profile, save, and see the ranking change.</span></button></li>
+      <li><button type="button" data-idea="assistant"><strong>Tell the Assistant about a purchase</strong><span>It works out the change, and the portfolio follows.</span></button></li>
+      <li><button type="button" data-idea="practice"><strong>Trade with pretend money</strong><span>Buy or sell in a practice portfolio, or open your own.</span></button></li>
+      <li><button type="button" data-idea="trading"><strong>Decide on an AI's trade</strong><span>One is waiting for a yes or no. The limits are yours too.</span></button></li>
+      <li><button type="button" data-idea="plan"><strong>Divide this month's money</strong><span>Type any amount and see where it would go.</span></button></li>
+    </ul>
+    <form method="dialog"><button type="button" data-again hidden>Start again</button> <button>Close</button></form>
+  </dialog>
+  <script src="demo.js"></script>
+</body>
+</html>
