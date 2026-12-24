@@ -115,6 +115,8 @@ def _fast_test_defaults(request, monkeypatch):
     from investapp.services.analysis import runner as _runner
     monkeypatch.setattr(_runner, "run_weekly_job", lambda *a, **k: None)
     monkeypatch.setattr(_runner, "collect_ai_batches", lambda *a, **k: 0)
+    from investapp.services import ai_prices as _ai_prices
+    monkeypatch.setattr(_ai_prices, "PRICES_URL", "http://127.0.0.1:9/prices")  # a missed stub fails at once
     from investapp.services import portfolio_assessment as _assessment
     monkeypatch.setattr(_assessment, "run_monthly_job", lambda *a, **k: None)
     from investapp.services.analysis import scorecard as _scorecard

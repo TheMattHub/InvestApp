@@ -235,6 +235,16 @@ def test_the_ai_cannot_loosen_limits_undo_or_reach_anything_else(repo) -> None:
                      "get_practice", "request_trade"}
 
 
+def test_a_reply_that_breaks_the_format_is_asked_for_once_more(talk, repo) -> None:
+    broken = says(call("request_change", command="watch VOW3.DE"), stop="schema_enforcement_failed")
+    reply, fake = talk("tell me about dividends", broken, says("They are payouts."))
+    assert reply["text"] == "They are payouts." and reply["also"] == []
+    assert fake.sent[0]["messages"] == fake.sent[1]["messages"]
+    assert reply["cost_usd"] == pytest.approx(0.006)  # both replies are billed
+    reply, fake = talk("tell me about bonds", broken, broken, says("too late"), conversation="c")
+    assert "did not answer" in reply["text"] and len(fake.sent) == 2
+
+
 def test_failures_are_said_plainly_and_leave_a_usable_history(talk, repo) -> None:
     fake = FakeAnthropic((RuntimeError("boom"), "", {}), says("Hello."), says("x", stop="refusal"))
     reply, _ = talk("talk to me about dividends", fake=fake)

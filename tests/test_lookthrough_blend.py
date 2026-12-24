@@ -245,7 +245,7 @@ def test_r2_lookthrough_rewrites_a_stale_row(repo, cat):
 
 class _FakeClient:
     def __init__(self, text="AI thesis.", exc=None):
-        self.text, self.exc, self.reqs = text, exc, []
+        self.text, self.exc, self.reqs, self.stop_reason = text, exc, [], "end_turn"
 
     def complete(self, req, input_tokens_estimate=0):
         self.reqs.append(req)
@@ -253,7 +253,7 @@ class _FakeClient:
             raise self.exc
         from investapp.models import AiResult
         return AiResult(text=self.text, provider="x", model="m", input_tokens=1,
-                        output_tokens=1, cost_usd=0.0, stop_reason="end_turn")
+                        output_tokens=1, cost_usd=0.0, stop_reason=self.stop_reason)
 
 
 def _thesis_setup(repo):
@@ -275,7 +275,7 @@ def test_ai_thesis_used_conviction_unchanged(repo, cat):
     row = repo.latest_decisions(["ETF1.L"], source="etf_lookthrough")["ETF1.L"]
     assert row["thesis"] == v.thesis
     req = client.reqs[0]
-    assert (req.tier, req.job_type, req.max_output_tokens, req.effort) == (2, "etf_thesis", 300, "low")
+    assert (req.tier, req.job_type, req.max_output_tokens, req.effort) == (2, "etf_thesis", 1400, "low")
 
 
 @pytest.mark.parametrize("exc", ["budget", "notconf", "error", "refusal"])
@@ -288,6 +288,12 @@ def test_template_kept_on_failure(repo, cat, exc):
     assert v.thesis.startswith("Holdings coverage") and not v.abstained
     assert v.conviction == pytest.approx(0.3)
     assert repo.latest_decisions(["ETF1.L"], source="etf_lookthrough")["ETF1.L"]["thesis"] == v.thesis
+
+
+def test_template_kept_when_the_reply_was_cut_off(repo, cat):
+    client = _FakeClient("Concentrated in semi")
+    client.stop_reason = "max_tokens"
+    assert _run(repo, client).thesis.startswith("Holdings coverage")
 
 
 def test_template_without_client(repo, cat):

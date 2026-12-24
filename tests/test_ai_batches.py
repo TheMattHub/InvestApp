@@ -21,7 +21,7 @@ from investapp.storage import DEFAULT_PROFILE_ID, AppRepository, get_connection,
 REAL_WEEKLY_JOB = runner.run_weekly_job
 REAL_COLLECT = runner.collect_ai_batches
 
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-sonnet-5-6"
 GOOD = json.dumps({"signal": "bullish", "confidence": 80, "reasoning": "Strong margins."})
 
 

@@ -18,7 +18,13 @@ import httpx
 
 from investapp.models import AiRequest
 from investapp.services.ai_budget import BudgetExceeded
-from investapp.services.ai_client import AiClient, AiNotConfigured, AiRefusal, ChatCall
+from investapp.services.ai_client import (
+    AiClient,
+    AiNotConfigured,
+    AiRefusal,
+    ChatCall,
+    SchemaMismatch,
+)
 from investapp.services.ai_privacy import PrivacyViolation
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant.masking import Vault
@@ -175,9 +181,17 @@ class Chat:
         parts: list[str] = []
         sources: dict[str, Source] = {}
         cost = 0.0
+        asked_again = False
         for _ in range(MAX_ROUNDS):
-            turn = self._client.converse(self._request(new_text), SYSTEM, talk.messages, tools,
-                                         context_tokens=talk.tokens, max_searches=MAX_SEARCHES if searches else 0)
+            try:
+                turn = self._client.converse(self._request(new_text), SYSTEM, talk.messages, tools,
+                                             context_tokens=talk.tokens, max_searches=MAX_SEARCHES if searches else 0)
+            except SchemaMismatch as exc:  # rare, and nothing in that reply may be used
+                if asked_again:
+                    raise
+                asked_again = True
+                cost += exc.cost_usd
+                continue
             cost += turn.cost_usd
             talk.tokens = turn.context_tokens
             talk.messages.append(turn.message)

@@ -18,8 +18,8 @@ Design for tiers 2 and 3: [AI analysis tier design](superpowers/specs/2026-10-29
 Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback and the parts of phone-only use that need no host.
 
 1. **Upkeep.** Small checks before building more on top:
-   - Run the weekly AI batch and one deep dive against the real API. Check the actual cost, and how many replies are cut off or unreadable. Persona replies are limited to 600 tokens, which also has to cover the model's thinking.
-   - Add Claude Opus 5.6 and Sonnet 5.6 to the price table in `services/ai_budget.py`, then compare them with the 5.5 defaults. Prices are the same. Until they are listed, their usage is booked at the highest known price.
+   - Run the weekly AI batch and one deep dive against the real API. Check the actual cost, and how many replies are cut off or unreadable. Persona replies are limited to 1,600 tokens, which also has to cover the model's thinking.
+   - Compare Claude Opus 5.6 and Sonnet 5.6 with the 5.5 models on the same assets: cost per job and quality. Both are supported, and prices are now looked up (built).
 2. **Improvements from other open-source projects** (proposed order; details, sources and licences in the [open-source review](open-source-review.md)):
    - Full ETF holdings, for the true weight of each company and the overlap between ETFs.
    - A range around each hit rate on the scorecard, so a lucky streak is not read as skill.
@@ -125,7 +125,7 @@ The original outline, for what is still to come:
 | [SEC EDGAR](https://www.sec.gov/os/accessing-edgar-data) | No change found: 10 requests per second, and a declared user agent. [edgartools](https://pypi.org/project/edgartools/) (MIT, 6.7.0) is an option if direct calls become awkward | **Keep** as US fallback |
 | FRED | An [API version 2](https://news.research.stlouisfed.org/2025/11/fred-launches-new-version-of-api/) needs a key. No notice found that the keyless CSV download used here is ending | **Keep** the CSV |
 | UCITS KID documents | On 12 November the European Parliament [approved a new KID format](https://www.arthurcox.com/insights/eu-retail-investment-strategy-parliament-rejects-directive-but-approves-priips-reforms/) with a summary page and machine-readable data. It still needs Council adoption; most changes apply 30 months after it enters into force. Submission to the EU's central database starts 10 January 2028 | **Move back.** A parser for today's PDF would need rework |
-| Claude models | Opus 5.6 and Sonnet 5.6 are out at the same prices as 5.5. The 5.5 models are still active | **Keep** 5.5 for now; add prices, then compare |
+| Claude models | Opus 5.6 and Sonnet 5.6 are out at the same prices as 5.5. The 5.5 models are still active | **Both supported, and now the defaults**; prices are read from Anthropic's page. Compare on real jobs |
 
 ### New candidates
 

@@ -54,6 +54,8 @@ _GARP = (
     "growth is slowing while the valuation stays high. "
 )
 
+_MAX_TOKENS = 1600  # the reply takes about 300; current models always think, and that counts too
+
 
 class PersonaAnalyst(Analyst):
     prompt_version = "v1"
@@ -73,7 +75,7 @@ class PersonaAnalyst(Analyst):
     def build_request(self, snapshot: FundamentalsSnapshot) -> AiRequest:
         return AiRequest(
             tier=2, job_type=f"persona:{self.name}", system=self.system,
-            prompt=snapshot_prompt(snapshot), max_output_tokens=600, effort="low")
+            prompt=snapshot_prompt(snapshot), max_output_tokens=_MAX_TOKENS, effort="low")
 
     def key_for(self, client, symbol: str, snapshot: FundamentalsSnapshot, req: AiRequest) -> str:
         # The model is part of the key so switching model re-asks.

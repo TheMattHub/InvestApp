@@ -192,7 +192,9 @@ pip install -e ".[ai]"
 - **Guardrails:** amounts are computed locally within caps (single stock, sector/theme fund,
   sector, region, and per-region/per-sector overrides). An AI may tighten a cap at once; a
   looser cap waits for your approval, and outer bounds are set by you only.
-- **Budget:** a hard monthly cap (default $90), with an estimate before every on-demand run.
+- **Budget:** a hard monthly cap (default $90), with an estimate before every on-demand run. The price of the
+  Claude models you choose is read from Anthropic's price page every day and shown in Settings. A model whose price
+  can't be found counts at the highest known price, so the cap still holds.
 - **Privacy:** cloud providers never receive amounts, quantities or cost basis. Prompts are
   built from allow-listed fields only, and portfolio weights (percentages) are shared only if
   you opt in. A local OpenAI-compatible model (e.g. Ollama, LM Studio) skips these limits

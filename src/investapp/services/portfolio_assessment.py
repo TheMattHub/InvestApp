@@ -134,7 +134,7 @@ class PortfolioAssessmentService:
         }
         return AiRequest(
             tier=2, job_type="portfolio_assessment", system=_SYSTEM, prompt=render(payload),
-            uses_portfolio_weights=True, model_role="default", max_output_tokens=1500,
+            uses_portfolio_weights=True, model_role="default", max_output_tokens=5000,  # thinking counts towards it
             effort="low",
         )
 

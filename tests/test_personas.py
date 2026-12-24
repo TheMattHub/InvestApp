@@ -69,7 +69,7 @@ def test_bullish_writes_one_row(repo):
     assert row["benchmark"] == "SWDA.L"
     req = client.requests[0]
     assert (req.tier, req.job_type, req.max_output_tokens, req.effort) == (
-        2, "persona:quality_compounder", 600, "low")
+        2, "persona:quality_compounder", 1600, "low")
 
 
 def test_bearish_and_neutral_mapping(repo):
