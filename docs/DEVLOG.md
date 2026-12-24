@@ -135,6 +135,11 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Ruling: the app's page is written into a frame. A reload inside it, which the app does after some changes, then keeps the running app.
 - Limits: checked in Chromium only, at desktop and phone size. Not tried in Safari, in Firefox or on a real phone, where memory could be tight.
 
+### 2026-12-24 (the wide list in the demo)
+
+- The Markets page says that search finds over 100,000 assets, so the demo's search has to. The list (2.3 MB) is loaded after
+  the app has started and takes a few seconds; until then the search knows the built-in lists. Whatever is opened gets an invented price.
+
 ### 2026-12-23 (Windows installer)
 
 - `InvestApp-Setup.exe`: one download, no Python, Git or administrator password. Built and tried on Windows at each pull request (install, two quick double-clicks, a purchase, an update over the running app, uninstall, install again), and attached to a release when it is published.

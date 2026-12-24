@@ -25,6 +25,9 @@ async function start(built) {
   engine = python.pyimport('engine');
   engine.start('/demo', part);
   self.postMessage({ ready: true });
+  // The wide list of assets comes later, so that the start doesn't wait for it. Until then the search knows the built-in lists.
+  fetch(new URL('listings.bin', import.meta.url)).then(r => { if (!r.ok) throw new Error('listings.bin'); return r.arrayBuffer(); })
+    .then(list => { turn = turn.then(() => engine.add_wide_list(new Uint8Array(list))).catch(console.error); }).catch(console.error);
 }
 
 async function answer({ id, method, url, body, kind }) {

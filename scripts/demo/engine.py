@@ -97,8 +97,28 @@ def open_market(now: datetime):
         yahoo[asset.symbol] = _to_yahoo_symbol(asset.symbol)
         market.add(yahoo[asset.symbol], asset.name, asset.asset_type.split("|")[0],
                    normalize_currency(asset.price_currency) or "USD", first_price(asset.symbol))
+    market.unknown = lambda symbol: _listed(market, symbol)
     invented.install(market)
     return market, yahoo
+
+
+def _listed(market, symbol: str) -> None:
+    """Something from the wide list gets an invented price once it is opened."""
+    from example import first_price
+
+    from investapp.services import listings
+    from investapp.services.fx import normalize_currency
+
+    if found := listings.get(symbol):
+        market.add(symbol, found["name"], found["type"].split("|")[0],
+                   normalize_currency(found["currency"]) or "USD", first_price(symbol))
+
+
+def add_wide_list(packed) -> None:
+    from investapp.services import listings
+
+    listings.FILE.write_bytes(packed.to_bytes() if hasattr(packed, "to_bytes") else packed)
+    listings.prepare()
 
 
 def pack_prices(rows: Iterable[tuple[str, str, float, str]]) -> str:

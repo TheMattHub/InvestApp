@@ -62,6 +62,9 @@ class Market:
         self._assets: dict[str, tuple[str, str, float]] = {}  # Yahoo symbol: type, currency, last price
         self._names: dict[str, str] = {}
 
+    def unknown(self, symbol: str) -> None:
+        """Asked for a symbol it doesn't have; engine.py may add it here."""
+
     def add(self, symbol: str, name: str, asset_type: str, currency: str, price: float) -> None:
         self._assets[symbol] = (asset_type, currency, price)
         self._names[symbol] = name
@@ -99,6 +102,8 @@ class Market:
 
     def series(self, symbol: str) -> tuple[str, list[float]] | None:
         """(currency, closes up to `now`)."""
+        if not symbol.endswith("=X") and symbol not in self._assets:
+            self.unknown(symbol)
         if symbol.endswith("=X"):
             closes, currency = self.rates(symbol), symbol[-5:-2]
         elif symbol in self._assets:
@@ -131,6 +136,8 @@ class Market:
             return self._chart(path.rsplit("/", 1)[1], query)
         if path == "/v1/finance/search":
             symbol = query.get("q", "")
+            if symbol not in self._assets:  # a name typed by a visitor: the app then says Yahoo didn't answer
+                return httpx.Response(503)
             return httpx.Response(200, json={"quotes": [
                 {"symbol": symbol, "industry": self.industry(symbol)}]})
         if path == "/rss/headline":

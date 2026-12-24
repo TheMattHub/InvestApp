@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent / "demo"
 CACHE = ROOT / "dist/.demo-engine"
+WIDE_LIST = ROOT / "data/universes/_listings.csv.gz"  # loaded after the app has started
 
 PYODIDE = "314.0.8"
 PYODIDE_SHA256 = "9a52704e0ae5b07aaacb8e4fed9f1658e8024694a078695ea45ac79dee4cefcb"
@@ -165,8 +166,9 @@ def _pack_app(target: Path, folder: Path, now: datetime, packages: Path | None) 
         for top, skip in ((ROOT / "src/investapp", "static"), (ROOT / "data/universes", None)):
             for file in sorted(top.rglob("*")):
                 inside = file.relative_to(ROOT)
-                # The invented market has no use for the wide list of real assets.
-                if file.is_file() and not file.name.startswith("_listings") and "__pycache__" not in inside.parts and file.relative_to(top).parts[0] != skip:
+                big_list = top.name == "universes" and file.name.startswith("_")
+                if (file.is_file() and not big_list and "__pycache__" not in inside.parts
+                        and file.relative_to(top).parts[0] != skip):
                     out.write(file, inside.as_posix())
         for file in sorted(packages.iterdir()) if packages else []:
             if file.suffix == ".whl":
@@ -213,6 +215,7 @@ def build_demo(out: Path, now: datetime | None = None, with_python: bool = True)
         if pyodide:
             shutil.copytree(pyodide, out / "engine/pyodide")
         _pack_app(out / "engine/app.zip", folder, now, packages)
+        shutil.copyfile(WIDE_LIST, out / "engine/listings.bin")  # not .gz: some websites unpack that on the way
 
 
 def main() -> None:
