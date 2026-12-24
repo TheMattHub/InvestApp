@@ -74,6 +74,8 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Reply limits raised, because thinking counts towards them: analysts 600 to 1,600, ETF thesis 300 to 1,400, portfolio
   review 1,500 to 5,000. Estimates shown before a run rise with them; the real cost does not have to. A cut-off thesis is dropped.
 - Claude 5.6 can end a function call with `schema_enforcement_failed`: the Assistant asks once more, and never runs it.
+- Ruling (owner): Sonnet 5.6 and Opus 5.6 are the default models, at the same prices as 5.5. Models already saved in Settings
+  or named in `.env` stay as they are. Opus 5.6 needs an Anthropic account that allows 30-day data retention, as standard ones do.
 - Checked against the live price page. The owner's connection test on Sonnet 5.6 worked; no other paid call has been made.
 
 ### 2026-12-24 (the demo runs the real app)

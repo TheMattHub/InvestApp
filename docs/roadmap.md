@@ -125,7 +125,7 @@ The original outline, for what is still to come:
 | [SEC EDGAR](https://www.sec.gov/os/accessing-edgar-data) | No change found: 10 requests per second, and a declared user agent. [edgartools](https://pypi.org/project/edgartools/) (MIT, 6.7.0) is an option if direct calls become awkward | **Keep** as US fallback |
 | FRED | An [API version 2](https://news.research.stlouisfed.org/2025/11/fred-launches-new-version-of-api/) needs a key. No notice found that the keyless CSV download used here is ending | **Keep** the CSV |
 | UCITS KID documents | On 12 November the European Parliament [approved a new KID format](https://www.arthurcox.com/insights/eu-retail-investment-strategy-parliament-rejects-directive-but-approves-priips-reforms/) with a summary page and machine-readable data. It still needs Council adoption; most changes apply 30 months after it enters into force. Submission to the EU's central database starts 10 January 2028 | **Move back.** A parser for today's PDF would need rework |
-| Claude models | Opus 5.6 and Sonnet 5.6 are out at the same prices as 5.5. The 5.5 models are still active | **Both supported**; prices are read from Anthropic's page. Compare on real jobs |
+| Claude models | Opus 5.6 and Sonnet 5.6 are out at the same prices as 5.5. The 5.5 models are still active | **Both supported, and now the defaults**; prices are read from Anthropic's page. Compare on real jobs |
 
 ### New candidates
 

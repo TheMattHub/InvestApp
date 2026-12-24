@@ -153,9 +153,9 @@ def test_exception_releases_reservation(repo):
 
 
 def test_thorough_role_uses_thorough_model(repo):
-    fake = FakeAnthropic(model="claude-opus-5-5")
+    fake = FakeAnthropic(model="claude-opus-5-6")
     _client(repo, fake).complete(_req(model_role="thorough"), 100)
-    assert fake.calls[0]["model"] == "claude-opus-5-5"
+    assert fake.calls[0]["model"] == "claude-opus-5-6"
 
 
 def test_parse_failure_settles_estimate_and_reraises(repo):
