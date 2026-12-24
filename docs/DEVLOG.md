@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1314 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1422 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,24 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-24 (company checks)
+
+- Two checks on a company, without AI: whether its profits are solid, and how much growth its price assumes. Shown under
+  the price chart and in the deep dive window; the deep dive and the Assistant get them as percentages.
+- The figures come from Yahoo's statements without the login token it sometimes refuses. They are fetched when someone looks at a
+  company, kept for a week in a table of their own, and not added to the fundamentals snapshot: that would have
+  changed every analyst's prompt and made each cached view be paid for again. The three analysts don't get the checks yet.
+- Market value is price times shares. Yahoo's own ratios at the last quarter's end are the cross-check: far apart means that one listed
+  unit is not one share (TSMC in New York is five), and then those ratios are used. With nothing to compare, there is no figure.
+- Ruling: 8% a year wanted, ten years, then 2.5%. The same for every company, with 7% and 9% shown beside it. A rate per
+  company would look more exact than it is.
+- Ruling: one odd year is not enough for "Profits look weak" (Coca-Cola's tax deposit), and share pay or new shares alone
+  never are, since they say nothing about the profits.
+- Ruling: Enel came out at 20% growth a year, because networks swallow its cash. Utilities therefore get no growth figure.
+- Tried on about 50 real companies, Tesla, Ferrari, Leonardo, Enel, Stellantis and several banks included. ASML showed that Yahoo leaves the operating
+  cash empty for some; it is now worked out from the lines around it. No paid AI run was made.
+- The demo invents statements in proportion to its invented prices.
 
 ### 2026-12-24 (ISINs and old tickers)
 

@@ -10,6 +10,7 @@ from investapp.models import (
     AiUsage,
     AssetCandidate,
     AssetPriceSnapshot,
+    CompanyStatements,
     EtfHoldings,
     FundamentalsSnapshot,
     HoldingMetadata,
@@ -328,6 +329,10 @@ _SCHEMA_STATEMENTS: list[str] = [
         snapshot_json TEXT NOT NULL,
         content_hash TEXT NOT NULL,
         fetched_at TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS company_statements (
+        symbol TEXT PRIMARY KEY,
+        statements_json TEXT NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS ai_usage (
         usage_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3118,6 +3123,17 @@ class AppRepository:
         return {r["isin"]: EtfHoldings(
             isin=r["isin"], issuer=r["issuer"], as_of=r["as_of"], fetched_at=r["fetched_at"],
             error=r["error"], lines=json.loads(r["lines_json"])) for r in rows}
+
+    def save_company_statements(self, statements: list[CompanyStatements]) -> None:
+        with get_connection() as conn:
+            conn.executemany("INSERT OR REPLACE INTO company_statements (symbol, statements_json) VALUES (?, ?)",
+                             [(s.symbol, s.model_dump_json(exclude_none=True)) for s in statements])
+
+    def get_company_statements(self, symbol: str) -> CompanyStatements | None:
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT statements_json FROM company_statements WHERE symbol = ?", (symbol,)).fetchone()
+        return CompanyStatements.model_validate_json(row["statements_json"]) if row else None
 
     def has_fundamentals(self) -> bool:
         with get_connection() as conn:

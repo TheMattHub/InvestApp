@@ -2543,6 +2543,50 @@
     } catch (e) { _capsMsg(e.message, true); }
   }
 
+  // ── Company checks (chart and deep dive dialogs) ──────────────
+  const _CHECK_STATUS = { good: ['check', 'Fine'], watch: ['triangle-alert', 'Worth a look'], weak: ['triangle-alert', 'Weak'] };
+  const _VERDICT_PILL = { solid: 'pill-green', mixed: 'pill-amber', weak: 'pill-red', losses: 'pill-amber', high: 'pill-amber', extreme: 'pill-red' };
+
+  async function loadCompanyChecks(id, symbol, assetType) {
+    const el = document.getElementById(id);
+    el.dataset.symbol = symbol;  // a later asset overtakes an earlier answer
+    el.innerHTML = '';
+    el.style.display = 'none';
+    if (assetType && !assetType.split('|').includes('stock')) return;
+    const show = html => {
+      if (el.dataset.symbol !== symbol) return;
+      el.innerHTML = html;
+      el.style.display = html ? '' : 'none';
+    };
+    show('<p class="text-sm text-muted">Checking the company’s figures…</p>');
+    try {
+      const r = await fetch(`/api/companies/${encodeURIComponent(symbol)}/checks`);
+      if (!r.ok) throw new Error();
+      show(_companyChecks(await r.json()));
+    } catch (e) { show('<p class="text-sm text-muted">The company checks could not be loaded.</p>'); }
+  }
+
+  function _companyChecks(c) {
+    if (c.status === 'not_a_company') return '';
+    if (c.status !== 'ok') return `<h3>Company checks</h3><p>${_esc(c.reason)}</p>`;
+    const head = (title, label, kind) => `<div class="check-head"><h3>${title}</h3><span class="pill ${_VERDICT_PILL[kind] || 'pill-default'}">${_esc(label)}</span></div>`;
+    const row = p => `<li class="is-${p.status}">${_ic(_CHECK_STATUS[p.status][0])}<div><b>${_esc(p.title)}</b><span class="sr-only">: ${_CHECK_STATUS[p.status][1]}.</span><br>${_esc(p.text)}</div></li>`;
+    const e = c.earnings, g = c.growth;
+    const odd = e.points.filter(p => p.status !== 'good'), fine = e.points.filter(p => p.status === 'good');
+    const fineLabel = odd.length ? `${fine.length} other point${fine.length === 1 ? ' is' : 's are'} fine` : `All ${fine.length} points are fine`;
+    return `${head('Are the profits solid?', e.label, e.verdict)}
+      ${e.text ? `<p>${_esc(e.text)}</p>` : ''}
+      ${odd.length ? `<ul class="check-list">${odd.map(row).join('')}</ul>` : ''}
+      ${fine.length ? `<details class="disclose"><summary>${fineLabel}</summary><ul class="check-list">${fine.map(row).join('')}</ul></details>` : ''}
+      ${head('How much growth is in the price?', g.label, g.level)}
+      <p>${_esc(g.text)}</p>
+      ${g.caveats.map(t => `<p class="check-caveat">${_esc(t)}</p>`).join('')}
+      <details class="disclose"><summary>How this is worked out</summary>
+        <p>Spare cash is what the business brings in after its investments and after pay in shares. The sum starts from the share of sales that is left in a usual year, and looks for the yearly growth over ten years, then 2.5% a year, that makes today’s price worth it. It is not a forecast, and it shifts a lot with small changes.</p>
+        <p>The points on profits compare the yearly statements with each other. A warning is a reason to read further, not proof that something is wrong.</p></details>
+      <p class="text-xs text-muted">Figures up to ${_day(c.figures_to)}, from Yahoo. No AI is used.</p>`;
+  }
+
   // ── Deep dive (one asset, on demand) ──────────────
   let _ddAsset = null;     // {symbol, name} shown in the modal; null when it is closed
   let _ddRunning = null;   // symbol of the run being polled
@@ -2570,6 +2614,7 @@
     _ddSetRun('');
     document.getElementById('dd-backdrop').classList.add('open');
     loadDeepDiveLatest(symbol);
+    loadCompanyChecks('dd-checks', symbol);
     // A run started before a page reload is still going on the server: pick it up again.
     try {
       const j = await (await fetch('/api/ai/jobs/current')).json();
@@ -3442,6 +3487,7 @@
     backdrop.classList.add('open');
     _renderTrendHorizonButtons();
     _loadTrendChart();
+    loadCompanyChecks('trend-modal-checks', symbol, _trendCurrent.assetType);
   }
 
   function closeTrendModal() {

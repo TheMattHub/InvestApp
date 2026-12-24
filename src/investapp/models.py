@@ -1043,6 +1043,71 @@ class PeriodFigures(BaseModel):
     free_cash_flow: float | None = None
 
 
+class StatementYear(BaseModel):
+    """Lines of a company's statements for twelve months, as reported; share_pay is pay in shares."""
+    period_end: str
+    revenue: float | None = None
+    net_income: float | None = None
+    operating_cash: float | None = None
+    free_cash: float | None = None
+    investments: float | None = None  # negative, as Yahoo gives it
+    share_pay: float | None = None
+    total_assets: float | None = None
+    receivables: float | None = None
+    inventory: float | None = None
+    shares: float | None = None
+    minorities: float | None = None
+    leases: float | None = None
+
+
+class CompanyStatements(BaseModel):
+    """What the company checks need (services/company_checks.py)."""
+    symbol: str
+    fetched_at: str
+    currency: str | None = None
+    sector: str | None = None
+    industry: str | None = None
+    has_current_assets: bool = False  # banks and insurers don't report them
+    annual: list[StatementYear] = Field(default_factory=list)
+    latest: StatementYear | None = None  # the last twelve months, when newer than the last full year
+    shares: float | None = None
+    value_then: float | None = None  # market value on value_day, by Yahoo's own ratios
+    value_day: str | None = None
+
+
+class CheckPoint(BaseModel):
+    key: str
+    status: Literal["good", "watch", "weak"]
+    title: str
+    text: str
+    value: str  # a percentage, for the AI
+
+
+class EarningsCheck(BaseModel):
+    verdict: Literal["solid", "mixed", "weak", "losses", "unknown"]
+    label: str
+    text: str = ""
+    points: list[CheckPoint] = Field(default_factory=list)
+
+
+class GrowthCheck(BaseModel):
+    level: Literal["low", "medium", "high", "extreme", "unknown"]
+    label: str
+    text: str = ""
+    caveats: list[str] = Field(default_factory=list)
+    assumed_pct: float | None = None  # a year, for ten years; held between the ends of the search
+    sales_growth_pct: float | None = None
+
+
+class CompanyChecks(BaseModel):
+    symbol: str
+    status: Literal["ok", "not_a_company", "not_suited", "no_figures"]
+    reason: str = ""
+    figures_to: str | None = None
+    earnings: EarningsCheck | None = None
+    growth: GrowthCheck | None = None
+
+
 class FundProfile(BaseModel):
     expense_ratio: float | None = None
     total_assets: float | None = None

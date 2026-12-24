@@ -399,3 +399,27 @@ def test_page_confirms_the_cost_before_it_runs(web) -> None:
     opening = html[html.index("async function openDeepDive"):html.index("async function deepDiveRun")]
     assert "/deep-dive/estimate" in opening and "/deep-dive/run" not in opening
     assert "Costs at most" in opening
+
+
+def test_the_company_checks_go_to_all_three_as_percentages(repo) -> None:
+    from test_company_checks import _check
+
+    class Checks:
+        def stored(self, symbol):
+            return _check()
+
+        run = stored
+
+    api = FakeAnthropic()
+    report = _service(repo, api, checks=Checks()).run()
+    for i in range(3):
+        view = json.loads(api.prompt(i))["company_checks"]
+        assert view["earnings_quality"]["verdict"] == "Profits look solid"
+        assert view["growth_in_the_price"]["for_a_buyer_who_wants_a_year"] == "8%"
+    assert "no_company_checks" not in report.data_gaps
+
+
+def test_missing_company_checks_are_a_data_gap(repo) -> None:
+    api = FakeAnthropic()
+    assert "no_company_checks" in _service(repo, api).run().data_gaps
+    assert "not_done" in json.loads(api.prompt(0))["company_checks"]
