@@ -80,7 +80,7 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Tried on about 50 real companies, Tesla, Ferrari, Leonardo, Enel, Stellantis and several banks included. ASML showed that Yahoo leaves the operating
   cash empty for some; it is now worked out from the lines around it. No paid AI run was made.
 - Fixed: a deep dive on a single bond was announced as one on a fund and would have been paid for. It is now refused, with the reason.
-- The demo invents statements in proportion to its invented prices.
+- The demo invents statements in proportion to its invented prices. Banks get a bank's, also those opened from the wide list.
 
 ### 2026-12-24 (funds ranked on the exchange at home)
 
