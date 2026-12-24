@@ -180,9 +180,10 @@ def test_the_shipped_file():
     assert {t for r in rows.values() for t in r["type"].split("|")} == {"stock", "etf", "bond", "fund"}
 
 
-def test_known_mistakes_of_the_source_are_corrected():
+def test_known_mistakes_of_the_source_are_corrected(monkeypatch):
     """Rebuilding the list keeps the corrections, and drops one once the source has changed."""
-    from scripts.build_listings import _FIXES, corrected
+    monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
+    from build_listings import _FIXES, corrected
 
     rbot = {"symbol": "RBOT.MI", "name": "iShares Automation & Robotics UCITS ETF USD (Acc)", "isin": "IE00BYWZ0333"}
     assert corrected([rbot]) == [rbot | {"isin": "IE00BYZK4552"}]
@@ -199,8 +200,9 @@ def test_known_mistakes_of_the_source_are_corrected():
                 and shipped[f["symbol"]]["isin"] != f["right"]]
 
 
-def test_a_ticker_under_another_isin_is_noticed():
-    from scripts.check_listing_isins import mismatches
+def test_a_ticker_under_another_isin_is_noticed(monkeypatch):
+    monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
+    from check_listing_isins import mismatches
 
     acc, dist = "IE00BYZK4552", "IE00BYWZ0333"
     rows = [{"symbol": "RBOT.MI", "isin": dist}, {"symbol": "RBOT.L", "isin": acc}, {"symbol": "RBOD.L", "isin": dist},
