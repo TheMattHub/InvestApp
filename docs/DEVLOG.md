@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1422 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1423 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -79,6 +79,7 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Ruling: Enel came out at 20% growth a year, because networks swallow its cash. Utilities therefore get no growth figure.
 - Tried on about 50 real companies, Tesla, Ferrari, Leonardo, Enel, Stellantis and several banks included. ASML showed that Yahoo leaves the operating
   cash empty for some; it is now worked out from the lines around it. No paid AI run was made.
+- Fixed: a deep dive on a single bond was announced as one on a fund and would have been paid for. It is now refused, with the reason.
 - The demo invents statements in proportion to its invented prices.
 
 ### 2026-12-24 (ISINs and old tickers)

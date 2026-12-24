@@ -28,7 +28,7 @@ from investapp.models import (
     FundamentalsSnapshot,
     NewsItem,
 )
-from investapp.services import listings, market_context
+from investapp.services import bonds, listings, market_context
 from investapp.services.ai_budget import BudgetExceeded
 from investapp.services.ai_client import AiNotConfigured, AiRefusal
 from investapp.services.ai_payload import render, snapshot_view, weights_view
@@ -178,11 +178,15 @@ class DeepDiveService:
             "name": entry.get("name"), "asset_type": entry.get("asset_type"),
             "regions": json.loads(entry.get("regions_json") or "[]"),
             "sectors": json.loads(entry.get("sectors_json") or "[]")}
+        self._single_bond = bonds.in_percent(symbol, self._asset["asset_type"] or "")
         self._benchmark = benchmark_for(self._asset["regions"])
 
     # --- before the run --------------------------------------------------------------------
 
     def refusal(self) -> str | None:
+        if self._single_bond:
+            return ("A deep dive doesn't suit a single bond: there are no company figures or price history to debate. "
+                    "What counts is its price, its coupon, its maturity and who issued it.")
         if not self._client.is_configured():
             return "AI is not configured: choose a provider and fill in its settings"
         return None
@@ -197,6 +201,8 @@ class DeepDiveService:
 
     def warning(self) -> str | None:
         """What the user should know about the data before paying."""
+        if self._single_bond:
+            return None
         snapshot = self._snapshot()
         if self._is_fund(snapshot):
             return ("This is a fund, so there are no company figures. The debate rests on its "

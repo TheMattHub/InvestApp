@@ -423,3 +423,14 @@ def test_missing_company_checks_are_a_data_gap(repo) -> None:
     api = FakeAnthropic()
     assert "no_company_checks" in _service(repo, api).run().data_gaps
     assert "not_done" in json.loads(api.prompt(0))["company_checks"]
+
+
+def test_a_single_bond_is_refused_before_anything_is_paid(repo, monkeypatch) -> None:
+    monkeypatch.setattr(dd.bonds, "in_percent", lambda symbol, asset_type="": symbol == "IT0005508590")
+    api = FakeAnthropic()
+    service = _service(repo, api, symbol="IT0005508590")
+    assert "single bond" in service.refusal() and service.warning() is None
+    with pytest.raises(dd.AiNotConfigured):
+        service.run()
+    assert api.calls == []
+    assert _service(repo, api).refusal() is None
