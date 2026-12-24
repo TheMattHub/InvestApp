@@ -2743,8 +2743,8 @@
     _loadUpkeep();
   }
   async function _removeReminder(id) {
-    try { await _asFetch('/reminders/' + id, null, 'DELETE'); } catch (e) { /* gone already */ }
-    _loadUpkeep();
+    try { await _asFetch(`/reminders/${id}?conversation=${_asTalk}`, null, 'DELETE'); } catch (e) { /* gone already */ }
+    _refreshAssistantSide();
   }
   async function setWeeklyCheckup(box) {
     try { await _asFetch('/weekly', { on: box.checked }, 'PUT'); }
@@ -2876,7 +2876,7 @@
 
   async function decideChange(id, action, force) {
     try {
-      const set = await _asFetch(`/changes/${id}/${action}${force ? '?force=true' : ''}`, null, 'POST');
+      const set = await _asFetch(`/changes/${id}/${action}?conversation=${_asTalk}${force ? '&force=true' : ''}`, null, 'POST');
       _syncChange(set);
       _drawAssistantLog();
       if (action !== 'dismiss') await _refreshAssistantSide();
@@ -3041,7 +3041,7 @@
     }
     if (_asStep + by < _asState.setup.length) { _asStep += by; _drawSetup(); return; }
     try {
-      const reply = await _asFetch('/setup', _asAnswers);
+      const reply = await _asFetch('/setup?conversation=' + _asTalk, _asAnswers);
       _closeSetup();
       await _afterReply(reply);
     } catch (e) { document.getElementById('as-setup-error').textContent = e.message; }

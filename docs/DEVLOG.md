@@ -63,6 +63,21 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 
 ## Log
 
+### 2026-12-24 (the Assistant knows what the app did)
+
+- Found in the owner's first real AI conversation: a reminder set by typing was denied by the AI, which also described the
+  app's question wrongly and could not remove the reminder. The AI never saw anything that typed rules or buttons did.
+- What the app does without the AI now goes in front of the person's next message to it (`Chat.note`): requests handled by
+  rules, and changes confirmed, cancelled or undone. No extra AI call, and the history still only grows. Typed amounts and
+  dates become labels as in any message; of a list of changes only the title goes, and of the check-up only that it was shown.
+- The AI reads the question the app is really asking, and sees the reminders in `get_situation`.
+- "Remove the reminder to invest", "stop reminding me to invest" and "remove all my reminders" work, with or without an AI.
+  With several that fit, the app asks which one.
+- Ruling: reminders are changes like others, in the list with Undo. Setting one still happens at once at every level;
+  removing one asks at levels 1 and 2. "Undo" right after setting a reminder used to take back an older change instead.
+- Fixed on the way: a local model's answers could show labels such as [N1] instead of the figure.
+- Tested with a scripted AI only.
+
 ### 2026-12-24 (Claude 5.6 and automatic prices)
 - The price of each Claude model is read daily from Anthropic's price page and after saving Settings. The API that lists
   models has no prices. Settings shows the price of the chosen models and suggests current model names.

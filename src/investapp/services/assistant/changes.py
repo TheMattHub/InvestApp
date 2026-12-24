@@ -97,8 +97,8 @@ class Trade(BaseModel):
 
 
 class Change(BaseModel):
-    kind: Literal["new_profile", "profile", "asset", "cap"]
-    target: str  # profile field, symbol or cap key
+    kind: Literal["new_profile", "profile", "asset", "cap", "reminder"]
+    target: str  # profile field, symbol, cap key or reminder id (empty until a new one is set)
     before: Any = None
     after: Any = None
     trade: Trade | None = None  # asset only; without it the change is about the watchlist
@@ -321,11 +321,18 @@ class ChangeLog:
             return _same(self._repo.get_asset_row(change.target), state)
         if change.kind == "cap":
             return _same(caps.current_caps(self._repo, self._settings)[change.target], state)
+        if change.kind == "reminder":  # its date moves by itself each time it is sent
+            now = self._reminder(change.target)
+            return now is state if now is None or state is None else \
+                all(now[k] == state[k] for k in ("text", "repeat", "day"))
         stored = self._repo.get_profile()
         current = stored[0].model_dump(mode="json") if stored else None
         if change.kind == "new_profile":
             return _same(current, state)
         return current is not None and _same(_get(current, change.target), state)
+
+    def _reminder(self, target: str) -> dict | None:
+        return next((r for r in self._repo.list_reminders() if str(r["reminder_id"]) == target), None)
 
     def _write(self, found: ChangeSet, status: Literal["applied", "undone"]) -> None:
         """Move every change to its other side and set the status. Caps have their own append-only log
@@ -333,6 +340,7 @@ class ChangeLog:
         which works out the holdings; if the rest then fails, they are taken back."""
         undoing = status == "undone"
         rows: dict[str, dict | None] = {}
+        reminders: dict[int, dict | None] = {}
         fields: dict[str, Any] = {}
         profile: dict | None = None
         touches_profile = False
@@ -346,6 +354,12 @@ class ChangeLog:
                     rows[change.target] = state
             elif change.kind == "cap":
                 caps.set_by_user(self._repo, self._settings, change.target, state, found.title)
+            elif change.kind == "reminder":
+                if not change.target:
+                    change.target = str(self._repo.next_reminder_id())
+                elif not undoing:
+                    change.before = self._reminder(change.target)  # with the date it has now, for Undo
+                reminders[int(change.target)] = state
             elif change.kind == "new_profile":
                 profile, touches_profile = state, True
             else:
@@ -372,7 +386,7 @@ class ChangeLog:
                 DEFAULT_PROFILE_ID, found.set_id, status, rows,
                 {"profile": profile} if touches_profile else {},
                 changes=[c.model_dump(mode="json") for c in found.changes],
-                record=record.model_dump(mode="json") if record else None)
+                record=record.model_dump(mode="json") if record else None, reminders=reminders)
         except Exception:
             if record:
                 service.undo(record)

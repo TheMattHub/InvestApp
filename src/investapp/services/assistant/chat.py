@@ -7,6 +7,9 @@ at most MAX_ROUNDS times per message. For a cloud AI, figures are replaced by la
 History is append-only: the API ties the AI's thinking to the exact messages before it, and an
 unchanged beginning is what makes the prompt cache work. A long conversation therefore starts afresh
 with a short written summary of its last turns, rather than being trimmed.
+
+The app also acts without the AI: typed rules, buttons, the list of reminders. `Chat.note` keeps what
+happened there, and the person's next message to the AI starts with it.
 """
 import logging
 import threading
@@ -28,7 +31,7 @@ from investapp.services.ai_client import (
 from investapp.services.ai_privacy import PrivacyViolation
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant.masking import Vault
-from investapp.services.assistant.service import Reply, Source
+from investapp.services.assistant.service import Reply, Source, outcome
 from investapp.services.assistant.tools import PERSONAL, TOOLS, ToolBox
 from investapp.storage import AppRepository
 
@@ -41,6 +44,8 @@ _FRESH_AFTER_TOKENS = 40_000
 _KEEP_TURNS = 4
 _IDLE_S = 2 * 3600
 _MAX_CONVERSATIONS = 20
+_MAX_NOTES = 20
+_NOTES = "Done by the app since your last answer, without you:\n"
 
 SYSTEM = """You are the assistant inside InvestApp, a private app in which one person follows their own investments. \
 You talk with them about strategies, products and markets, and keep their records straight.
@@ -67,6 +72,9 @@ Changes
 - request_change is the only way to change records, one call per change, and only for what the person asked. Look the asset \
 up first. If a name could mean several products, or looks misheard or misspelled, ask before you request anything.
 - Never say a change is done unless the function said so.
+- The app handles short requests and all buttons itself, without you. What it did stands before the person's next message, \
+under "Done by the app". That is what happened, also where you said otherwise earlier. When you are not sure whether a \
+reminder or record exists, look with get_situation.
 - You cannot trade with real money, move money, or change limits upwards, settings or keys. Say so if asked.
 
 Practice portfolios
@@ -79,10 +87,11 @@ _WEB_SEARCH = {"type": "web_search_20260318", "name": "web_search", "max_uses": 
 
 @dataclass
 class _Conversation:
-    setup: tuple  # provider, model, web search: a change of any needs a new history
+    setup: tuple | None  # provider, model, web search: a change of any needs a new history. None before the first question
     vault: Vault = field(default_factory=Vault)
     messages: list = field(default_factory=list)
     said: list[tuple[str, str]] = field(default_factory=list)  # (who, text with labels)
+    notes: list[str] = field(default_factory=list)  # what the app did and the AI doesn't know yet, with figures
     outside_text: bool = False
     tokens: int = 0
     used_at: float = field(default_factory=time.monotonic)
@@ -98,14 +107,15 @@ def forget(conversation_id: str) -> None:
         _conversations.pop(conversation_id, None)
 
 
-def _get(conversation_id: str, setup: tuple) -> _Conversation:
+def _get(conversation_id: str, setup: tuple | None) -> _Conversation:
     now = time.monotonic()
     with _registry_lock:
         for key in [k for k, c in _conversations.items() if now - c.used_at > _IDLE_S]:
             del _conversations[key]
         found = _conversations.get(conversation_id)
-        if found is None or found.setup != setup:
-            found = _conversations[conversation_id] = _Conversation(setup)
+        if found is None or (setup and found.setup and found.setup != setup):
+            found = _conversations[conversation_id] = _Conversation(setup, notes=found.notes if found else [])
+        found.setup = setup or found.setup
         while len(_conversations) > _MAX_CONVERSATIONS:
             del _conversations[min(_conversations, key=lambda k: _conversations[k].used_at)]
         found.used_at = now
@@ -120,6 +130,12 @@ class Chat:
 
     def available(self) -> bool:
         return self._client.is_configured()
+
+    def note(self, conversation_id: str, happened: str) -> None:
+        """Remember what the app did outside the AI. Costs nothing: it goes along with the next message."""
+        if self.available():
+            talk = _get(conversation_id, None)
+            talk.notes = [*talk.notes, happened][-_MAX_NOTES:]
 
     def say(self, text: str, conversation_id: str, spoken: bool = False) -> Reply:
         cloud = self._settings.get("ai_provider") != "local"
@@ -142,12 +158,9 @@ class Chat:
                 spoken: bool) -> Reply:
         if talk.tokens > _FRESH_AFTER_TOKENS:
             talk.messages, talk.tokens = [], 0
-        sent = talk.vault.mask(text) if cloud else text
-        if cloud:
-            try:
-                self._client.check_privacy(self._request(sent))
-            except PrivacyViolation:
-                sent = talk.vault.mask(sent, strict=True)
+        notes, talk.notes = talk.notes, []
+        known = _NOTES + "\n".join(f"- {self._hide(talk, n) if cloud else n}" for n in notes) + "\n\n" if notes else ""
+        sent = self._hide(talk, text) if cloud else text
         opening = "(Spoken, so names may be misheard.) " if spoken else ""
         if not talk.messages:
             opening = f"Today is {date.today():%A %d %B %Y}.\n{opening}"
@@ -155,21 +168,31 @@ class Chat:
                 opening = "Earlier in this conversation:\n" + "\n".join(
                     f"{who}: {said}" for who, said in talk.said[-2 * _KEEP_TURNS:]) + "\n\n" + opening
         start = len(talk.messages)
-        talk.messages.append({"role": "user", "content": opening + sent})
+        talk.messages.append({"role": "user", "content": opening + known + sent})
         box = ToolBox(self._repo, talk.vault, not cloud or self._settings.get_bool("ai_share_portfolio_weights"),
                       talk.outside_text, spoken)
         try:
-            said, sources, cost = self._loop(talk, sent, box, searches)
+            said, sources, cost = self._loop(talk, known + sent, box, searches)
         except BaseException:
             del talk.messages[start:]  # an unfinished turn would make the next request invalid
+            talk.notes = [*notes, *(outcome(r) for r in box.replies), *talk.notes]
             if box.replies:  # what was already done or asked must still reach the person
                 logger.warning("The AI stopped after requesting a change", exc_info=True)
                 return Reply(text="The AI stopped before finishing its answer.", also=box.replies)
             raise
         finally:
             talk.outside_text = box.outside_text
-        talk.said += [("Person", sent), ("You", said)]
-        return Reply(text=talk.vault.fill(said) if cloud else said, sources=sources, cost_usd=cost, also=box.replies)
+        talk.said += [("Person", known + sent), ("You", said)]
+        # A local model sees what is typed, but the functions give it labels too.
+        return Reply(text=talk.vault.fill(said), sources=sources, cost_usd=cost, also=box.replies)
+
+    def _hide(self, talk: _Conversation, text: str) -> str:
+        sent = talk.vault.mask(text)
+        try:
+            self._client.check_privacy(self._request(sent))
+        except PrivacyViolation:
+            sent = talk.vault.mask(sent, strict=True)
+        return sent
 
     def _request(self, new_text: str) -> AiRequest:
         return AiRequest(tier=2, job_type="assistant_chat", system=Vault.without_labels(SYSTEM),
@@ -207,15 +230,17 @@ class Chat:
                 if turn.stop == "cut_off":
                     parts.append("(The answer was cut off here.)")
                 return "\n\n".join(parts) or "I have nothing to add.", list(sources.values()), cost
-            results = [(call, self._run(box, call)) for call in turn.calls]
+            results = [(call, self._run(talk, box, call)) for call in turn.calls]
             new_text = "\n".join(r for call, r in results if call.name in PERSONAL)
             parts.clear()  # remarks made on the way are not the answer
             talk.messages.extend(self._client.tool_results(results))
         raise RuntimeError(f"no answer after {MAX_ROUNDS} rounds")
 
-    def _run(self, box: ToolBox, call: ChatCall) -> str:
+    def _run(self, talk: _Conversation, box: ToolBox, call: ChatCall) -> str:
         try:
             result = box.run(call.name, call.args)
+            if call.name == "request_change":  # it has happened, so the AI must hear of it
+                return self._hide(talk, result)
         except Exception:
             logger.warning("Assistant function %s failed", call.name, exc_info=True)
             return "error: this is not available right now"
