@@ -76,6 +76,7 @@ def get_news(profile_id: str = DEFAULT_PROFILE_ID) -> CategorizedNewsResponse:
 
     return CategorizedNewsResponse(
         categories=categories,
+        unavailable=_news_service.unavailable(),
         generated_at=datetime.now(UTC).isoformat(),
         total_count=sum(len(c.items) for c in categories),
     )

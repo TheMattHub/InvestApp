@@ -168,6 +168,13 @@
       if (pane) pane.classList.add('active');
     });
   });
+  // A browser can't point at a wrong answer on a tab that is not showing: it just does not save.
+  document.addEventListener('invalid', e => {
+    const pane = e.target.closest('[data-form-tabs] .form-tab-pane:not(.active)');
+    // The first wrong answer decides: the tab it is on shows before the browser looks at the others.
+    if (pane && !pane.closest('form').querySelector('.form-tab-pane.active :invalid'))
+      document.querySelector(`[data-form-tab="${pane.id.replace('ftab-', '')}"]`).click();
+  }, true);
 
   // ── Trading style description ─────────────
   const ss = document.getElementById('ts-select');
@@ -960,7 +967,7 @@
       if (t.kind === 'dividend') [submit, title] = ['Record coupon', 'Coupon from'];
     }
     const typed = p => Number(Number(t.percent ? p * 100 : p).toPrecision(t.percent ? 8 : 6));
-    const unit = t.currency ? ` in ${t.currency}` : '';
+    const unit = !t.currency ? '' : t.currency === 'GBp' ? ' in pence' : t.currency === 'GBP' ? ' in pounds, not pence' : ` in ${t.currency}`;
     const optional = ' <span class="text-muted" style="font-weight:400;">(optional)</span>';
     el('pam-backdrop').querySelectorAll('.number-hint').forEach(h => h.remove());
     el('pam-title').textContent = `${tx ? 'Correct' : title} ${t.symbol}`;
@@ -1624,7 +1631,9 @@
       const data = new FormData(form);
       if (_bondForm(form) && data.get('entry_price')) data.set('entry_price', _fromPercent(data.get('entry_price')));
       const resp = await fetch('/dashboard/watchlist/add', { method: 'POST', body: data });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      if (!resp.ok) throw new Error(resp.status === 422 ? 'check the numbers and the date.' : 'HTTP ' + resp.status);
+      const said = new URL(resp.url).searchParams.get('message');
+      if (said) showBuildToast(said, 'success');
       form.reset();
       document.getElementById('isin-status').style.display = 'none';
       document.getElementById('external-holding-form').style.display = 'none';
@@ -2216,6 +2225,11 @@
            onclick="showNewsTab('${c.id}')">${c.label}
            <span class="text-muted text-xs">(${c.items.length})</span></button>`
       ).join('') + '</div>';
+    if (data.unavailable) {
+      document.getElementById('news-content').innerHTML = '<div class="news-loading">Yahoo\'s news did not answer. Try again in a few minutes. ' +
+        '<button class="btn btn-ghost btn-sm" onclick="loadNews()">Retry</button></div>';
+      return;
+    }
     document.getElementById('news-content').innerHTML = data.categories.map((c, i) =>
       `<div id="npane-${c.id}" class="news-pane${i === 0 ? '' : ' hidden'}">` +
       (c.items.length === 0
@@ -3531,7 +3545,7 @@
       if (!resp.ok) {
         loading.style.display = 'none';
         errorEl.style.display = 'flex';
-        errorEl.textContent = resp.status === 404 ? 'No price history available.' : 'Unable to load price data.';
+        errorEl.textContent = resp.status === 404 ? (['1d', '5d'].includes(horizon) ? 'No prices during the day for this one. Choose a longer period.' : 'No price history available.') : 'Unable to load price data.';
         return;
       }
       const data = await resp.json();

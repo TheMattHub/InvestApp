@@ -2,8 +2,9 @@
 
 Titles name assets but hold no amounts and no percentages: they are also what is sent by email or
 Telegram and what the AI may read. Details stay in the app."""
+import math
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 
 from pydantic import BaseModel
 
@@ -11,8 +12,11 @@ from investapp.catalog import load_catalog
 from investapp.models import EnrichedHolding, InvestmentHorizon, RiskTolerance
 from investapp.services import bonds, caps, exclusions, share_splits
 from investapp.services.app_settings import AppSettingsService
+from investapp.services.assistant.changes import day_text, number_text
+from investapp.services.fx import normalize_money
 from investapp.services.portfolio import PortfolioService
 from investapp.services.profile import ProfileService
+from investapp.services.transactions import TransactionService
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 _RISKS = list(RiskTolerance)  # from careful to bold
@@ -69,6 +73,7 @@ def _records(holdings: list[EnrichedHolding]) -> list[Finding]:
                 key=f"no-{kind}:{','.join(sorted(missing))}",
                 title=f"The purchase {kind} is missing for {_names(missing)}", detail=why,
                 fill=f"correct the {word} of {missing[0]} to ", action=f"Add it for {missing[0]}"))
+    out += _odd_prices(holdings)
     typed = [h for h in holdings if h.in_percent]
     today = date.today()
     ended = [h.symbol for h in typed if (due := bonds.maturity(h.symbol)) and due < today]
@@ -92,7 +97,8 @@ def _records(holdings: list[EnrichedHolding]) -> list[Finding]:
         out.append(Finding(
             key=f"no-quote:{','.join(sorted(unpriced))}",
             title=f"There is no market price for {_names(unpriced)}",
-            detail=f"{_are(unpriced, 'It is', 'They are')} left out of your totals. Check the ticker.", page="portfolio",
+            detail=f"{_are(unpriced, 'It counts', 'They count')} at what you paid, or not at all when that is missing. "
+                   "Check the ticker.", page="portfolio",
             action="Open the portfolio"))
     isins = {a.symbol: a.isin for a in load_catalog() if a.isin}
     same: dict[str, list[str]] = {}
@@ -106,6 +112,61 @@ def _records(holdings: list[EnrichedHolding]) -> list[Finding]:
                 detail="They are two listings of one fund or share. If you own it once, remove one.",
                 fill=f"remove {symbols[1]}", action=f"Remove {symbols[1]}"))
     return out
+
+
+def _odd_prices(holdings: list[EnrichedHolding]) -> list[Finding]:
+    """Purchase prices far from the market's: pence taken for pounds, a slipped decimal sign, a bond's
+    percentage taken as money. One of these turns every total into nonsense."""
+    repo, out = AppRepository(), []
+    for h in holdings:
+        if h.in_percent:
+            if h.entry_price is not None and h.entry_price >= 10:
+                out.append(_odd(h, "It was recorded as money, but a bond is priced in percent of its nominal value. "
+                                   "Correct the purchase under Trades and dividends, on the Portfolio page."))
+            continue
+        for t in TransactionService().list(h.profile_id, h.symbol):
+            if t.kind != "buy" or not t.price:
+                continue
+            paid, currency = normalize_money(t.price, t.currency)
+            market = _market_price(repo, h.symbol, t.traded_at, currency)
+            if market is None and h.current_price and currency == h.price_currency and paid > _FAR * h.current_price:
+                market = h.current_price  # paying twenty times today's price is rare enough to ask
+            if market is None or any(market / _NEAR <= p <= market * _NEAR for p in (
+                    paid, paid / _split_since(repo, h.symbol, t.traded_at))):  # today's shares, or those of that day
+                continue
+            pence = " London prices are often shown in pence, and 100 pence are 1 pound." \
+                if currency == "GBP" and 50 < paid / market < 200 else ""
+            when = f" around {day_text(t.traded_at)}" if t.traded_at else ""
+            out.append(_odd(h, f"You recorded {number_text(paid)} {currency or ''}, but it traded at about "
+                               f"{number_text(round(market, 2))}{when}.{pence}"))
+            break
+    return out
+
+
+_NEAR = 3  # a purchase price this many times off the market's of those days is taken for a mistake
+_FAR = 20  # the same without a day to compare with
+
+
+def _odd(h: EnrichedHolding, detail: str) -> Finding:
+    return Finding(key=f"odd-price:{h.symbol}", title=f"The purchase price of {h.symbol} looks wrong", detail=detail,
+                   page="portfolio", tab="trades", action="See your trades")
+
+
+def _market_price(repo: AppRepository, symbol: str, day: str | None, currency: str | None) -> float | None:
+    """The stored close nearest to a day, within a week. Closes count every split since, as brokers do."""
+    if not day:
+        return None
+    then = date.fromisoformat(day[:10])
+    closes = repo.get_price_history(symbol, (then - timedelta(days=7)).isoformat(), (then + timedelta(days=7)).isoformat())
+    if not closes:
+        return None
+    nearest = min(closes, key=lambda c: abs((date.fromisoformat(c.recorded_at[:10]) - then).days))
+    price, traded_in = normalize_money(nearest.price, nearest.price_currency)
+    return price if traded_in == currency else None
+
+
+def _split_since(repo: AppRepository, symbol: str, day: str | None) -> float:
+    return math.prod(s["new_units"] / s["old_units"] for s in repo.get_splits(symbol) if s["split_on"] > (day or "")[:10])
 
 
 def _limits(repo: AppRepository, holdings: list[EnrichedHolding]) -> list[Finding]:

@@ -294,7 +294,8 @@ Use the **Data** page to:
 
 GitHub backup credentials are set on the Settings page.
 
-These files hold your profile, watchlist, holdings and alerts, never API keys. Files exported before
+These files hold your profile, watchlist, holdings, trades, bond prices you typed and alerts, never API keys. After an
+import, current prices are fetched in the background. Files exported before
 2026-12-22 lack the link between watchlist and holdings, so importing one restores the watchlist
 without quantities: export again.
 

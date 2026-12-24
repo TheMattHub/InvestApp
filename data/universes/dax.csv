@@ -1,5 +1,4 @@
 symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_currency,supported_platforms,notes
-AIR.PA.DE,Airbus,stock,Germany|Europe,diversified,growth,,,,EUR,,
 BEI.DE,Beiersdorf,stock,Germany|Europe,diversified,growth,,,,EUR,,
 BNR.DE,Brenntag,stock,Germany|Europe,diversified,growth,,,,EUR,,
 CBK.DE,Commerzbank,stock,Germany|Europe,diversified,growth,,,,EUR,,

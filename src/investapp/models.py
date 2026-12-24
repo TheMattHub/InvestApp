@@ -79,6 +79,10 @@ class NotificationPreferences(BaseModel):
     instant_alerts_enabled: bool = True
 
 
+_CURRENCY_WORDS = {"EURO": "EUR", "EUROS": "EUR", "€": "EUR", "$": "USD", "DOLLAR": "USD", "DOLLARS": "USD",
+                   "£": "GBP", "POUND": "GBP", "POUNDS": "GBP"}
+
+
 class UserProfile(BaseModel):
     display_name: str = Field(..., min_length=1)
     age_range: str = Field(..., min_length=2)
@@ -104,6 +108,13 @@ class UserProfile(BaseModel):
     notification_preferences: NotificationPreferences = Field(
         default_factory=NotificationPreferences
     )
+
+    @field_validator("base_currency")
+    @classmethod
+    def _as_code(cls, value: str) -> str:
+        """"euro" or "eur " would find no exchange rate, and every holding would drop out of the totals."""
+        code = value.strip().upper()
+        return _CURRENCY_WORDS.get(code, code)
 
 
 class AllocationSlice(BaseModel):
@@ -147,6 +158,7 @@ class NewsCategory(BaseModel):
 
 class CategorizedNewsResponse(BaseModel):
     categories: list[NewsCategory]
+    unavailable: bool = False  # the source did not answer, so an empty list says nothing
     generated_at: str
     total_count: int
 

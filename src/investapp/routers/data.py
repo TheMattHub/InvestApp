@@ -4,11 +4,13 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Body, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Body, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
-from investapp.services import db_backup
+from investapp.models import TransactionChange
+from investapp.routers.transactions import after_save
+from investapp.services import db_backup, listings
 from investapp.services.git_backup import get_git_backup_service
 from investapp.storage import AppRepository
 
@@ -51,8 +53,8 @@ def download_full_copy() -> FileResponse:
 
 
 @router.post("/import")
-async def import_data(file: UploadFile = File(...)) -> JSONResponse:
-    if not file.filename or not file.filename.endswith(".json"):
+async def import_data(tasks: BackgroundTasks, file: UploadFile = File(...)) -> JSONResponse:
+    if not file.filename or not file.filename.lower().endswith(".json"):
         raise HTTPException(status_code=400, detail="Upload a .json backup file.")
 
     raw = await file.read()
@@ -72,7 +74,17 @@ async def import_data(file: UploadFile = File(...)) -> JSONResponse:
         )
 
     counts = _repository.import_data(data)
+    tasks.add_task(_complete, data)
     return JSONResponse({"ok": True, "imported": counts, "warning": _lost_holdings(data)})
+
+
+def _complete(data: dict) -> None:
+    """What a backup leaves out because it can be found again: where each asset is listed and what it
+    costs now. Without this, everything would stand at its purchase price until the next market check."""
+    symbols = list(dict.fromkeys(row["symbol"] for row in data.get("watchlist_entries", [])))
+    for symbol in symbols:
+        listings.adopt(_repository, symbol)
+    after_save(TransactionChange(symbols=symbols))
 
 
 def _lost_holdings(data: dict) -> str | None:
@@ -126,6 +138,7 @@ def git_list_backups(username: str | None = None) -> JSONResponse:
 
 @router.post("/git-import")
 def git_import(
+    tasks: BackgroundTasks,
     username: Annotated[str, Body()],
     filename: Annotated[str, Body()],
 ) -> JSONResponse:
@@ -145,4 +158,5 @@ def git_import(
         )
 
     counts = _repository.import_data(data)
+    tasks.add_task(_complete, data)
     return JSONResponse({"ok": True, "imported": counts, "warning": _lost_holdings(data)})

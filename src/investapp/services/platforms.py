@@ -1,3 +1,5 @@
+import re
+
 from investapp.models import AssetCandidate, PlatformAvailability, UserProfile
 
 TRADING_PLATFORM_OPTIONS = [
@@ -56,13 +58,16 @@ NOT_SOLD_LABEL = (
 )
 
 
-def is_us_etf(symbol: str, isin: str | None, categories: list[str]) -> bool:
-    """A US-listed ETF. European ETFs in the lists carry an exchange suffix or a European ISIN."""
-    if "etf" not in categories:
+def is_us_fund(symbol: str, isin: str | None, categories: list[str]) -> bool:
+    """A US ETF or mutual fund. European ones in the lists carry an exchange suffix, a European ISIN or
+    a Morningstar number (0P...)."""
+    if "etf" not in categories and "fund" not in categories:
         return False
     if isin:
         return isin.upper().startswith("US")
-    return "." not in symbol or symbol.upper().endswith(".US")
+    if "etf" in categories:
+        return "." not in symbol or symbol.upper().endswith(".US")
+    return re.fullmatch(r"[A-Z]{4}X(\.US)?", symbol.upper()) is not None  # how the US names mutual funds
 
 
 def not_sold_to(
@@ -73,7 +78,7 @@ def not_sold_to(
     platforms = set(profile.trading_platforms)
     covered = profile.country.strip().casefold() in _PRIIPS_COUNTRIES or (
         bool(platforms) and platforms <= _EU_UK_ONLY_PLATFORMS)
-    return covered and is_us_etf(symbol, isin, categories)
+    return covered and is_us_fund(symbol, isin, categories)
 
 
 def candidate_not_sold(profile: UserProfile, c: AssetCandidate) -> bool:

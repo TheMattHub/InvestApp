@@ -10,7 +10,7 @@
     </form>{% else %}<button type="button" class="btn btn-primary" onclick="startAssistantSetup()">Set up {{ app_name }}</button>{% endif %}
   </div>
 
-  {% if status_message %}<div class="notice is-ok" role="status">{{ ic('check') }}<span>{{ status_message }}</span></div>{% endif %}
+  {% if status_message %}<div class="notice{{ '' if status_failed else ' is-ok' }}" role="status">{{ ic('triangle-alert' if status_failed else 'check') }}<span>{{ status_message }}</span></div>{% endif %}
   {% for warning in data_warnings %}<div class="notice" role="status">{{ ic('triangle-alert') }}<span>{{ warning }}</span></div>{% endfor %}
 
   <!-- Portfolio value (JS rendered from /api/portfolio/summary and /history) -->

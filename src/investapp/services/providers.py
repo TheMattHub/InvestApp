@@ -445,7 +445,8 @@ class YahooQuoteProvider:
             return None
 
     def fetch_intraday_prices(self, symbol: str, range_key: str) -> list[dict]:
-        """Fetch hourly bars for the last 1d or 5d from Yahoo's chart API.
+        """Fetch hourly bars for the last 1d or 5d from Yahoo's chart API. When the exchange was closed for the
+        last 24 hours (a weekend, a holiday), "1d" is its last session.
 
         Uses period1/period2 timestamps (same auth path as fetch_historical_prices).
         Returns [{date: 'YYYY-MM-DD HH:MM', price: float, currency: str}, ...].
@@ -453,7 +454,7 @@ class YahooQuoteProvider:
         """
         import datetime as _dt
 
-        days = 1 if range_key == "1d" else 5
+        days = 7 if range_key == "1d" else 5
         now_dt = _dt.datetime.now(tz=_dt.UTC)
         period1 = int((now_dt - _dt.timedelta(days=days)).timestamp())
         period2 = int(now_dt.timestamp())
@@ -491,6 +492,12 @@ class YahooQuoteProvider:
             except (OSError, ValueError):
                 continue
             points.append({"date": dt_str, "price": float(close), "currency": currency})
+        if range_key == "1d" and points:
+            day_ago = (now_dt - _dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:00Z")
+            last = _dt.datetime.fromisoformat(points[-1]["date"])
+            session = (last - _dt.timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:00Z")
+            since = min(day_ago, session)
+            points = [p for p in points if p["date"] >= since]
         return points
 
 

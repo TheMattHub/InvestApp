@@ -56,6 +56,9 @@ _SYMBOL_EXTRA_INDICES: dict[str, list[str]] = {
     "EXSA.DE":  ["STOXX_600"],
     "LYP6.DE":  ["STOXX_600"],
     "MEUD.PA":  ["STOXX_600"],
+    # Members of a second index, listed once
+    "AIR.PA":   ["DAX"],
+    "MT.AS":    ["CAC_40"],
 }
 
 

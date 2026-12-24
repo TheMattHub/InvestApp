@@ -2033,6 +2033,10 @@ class AppRepository:
             ]
             transactions = connection.execute("SELECT * FROM transactions ORDER BY tx_id").fetchall()
             goals = connection.execute("SELECT * FROM savings_goals").fetchall()
+            # Prices of single bonds exist nowhere else: they can't be fetched again.
+            typed_prices = connection.execute(
+                "SELECT symbol, recorded_at, price, price_currency FROM asset_price_snapshots "
+                "WHERE data_source = 'typed' ORDER BY symbol, recorded_at").fetchall()
             alerts = [
                 dict(row)
                 for row in connection.execute(
@@ -2082,6 +2086,7 @@ class AppRepository:
             "holding_metadata": holding_metadata,
             "transactions": transactions,
             "savings_goals": goals,
+            "typed_prices": typed_prices,
             "alert_events": alerts,
             "recommendation_snapshots": snapshots,
             "virtual_portfolios": virtual_portfolios,
@@ -2095,6 +2100,7 @@ class AppRepository:
             "holding_metadata": 0,
             "transactions": 0,
             "savings_goals": 0,
+            "typed_prices": 0,
             "alert_events": 0,
             "recommendation_snapshots": 0,
             "virtual_portfolios": 0,
@@ -2122,6 +2128,12 @@ class AppRepository:
                     (row["profile_id"], row["name"], row["amount"], row["target_date"]),
                 )
                 counts["savings_goals"] += 1
+
+            for row in data.get("typed_prices", []):
+                counts["typed_prices"] += connection.execute(
+                    "INSERT OR IGNORE INTO asset_price_snapshots "
+                    "(symbol, recorded_at, price, price_currency, data_source) VALUES (?, ?, ?, ?, 'typed')",
+                    (row["symbol"], row["recorded_at"], row["price"], row["price_currency"])).rowcount
 
             # An asset with a history here keeps it: merging two histories would count trades twice.
             known = {(r["profile_id"], r["symbol"]) for r in connection.execute(
