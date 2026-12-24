@@ -114,3 +114,69 @@ def test_caches_cleared_after_recompute(repo, workflow):
 
     fresh = _catalog._load_active_cached()
     assert isinstance(fresh, list)
+
+
+# --- Funds on the exchange at home ------------------------------------------------------------
+
+_WORLD = "IE00B4L5Y983"
+
+
+def _fund(symbol, currency="EUR", isin=_WORLD, ter=0.2):
+    return _make_candidate(symbol, "World fund", regions=["Global"], sectors=["diversified"]).model_copy(
+        update={"isin": isin, "price_currency": currency, "ter_pct": ter, "asset_categories": ["etf"]})
+
+
+@pytest.fixture()
+def in_italy(repo, workflow, monkeypatch):
+    """A fund our lists have in London and Germany; the wide list knows it in Milan too."""
+    from investapp.services import listings
+    from investapp.services.profile import ProfileService
+    repo.save_profile(ProfileService().default_profile().model_copy(update={"country": "Italia"}))
+    repo.bulk_upsert_catalog([(_fund("SWDA.L", "USD", ter=None), "curated", ["ETF_UCITS"]), (_fund("EUNL.DE"), "curated", [])])
+    monkeypatch.setattr(listings, "by_isin", lambda isin, home: [
+        {"symbol": "SWDA.MI", "currency": "EUR", "suffix": "MI"}] if isin == _WORLD else [])
+    prices = {"SWDA.MI": 131.0}
+    monkeypatch.setattr(workflow, "_fetch_prices", lambda symbols: repo.bulk_save_price_snapshots([
+        {"symbol": s, "recorded_at": "2026-12-24", "price": prices[s], "price_currency": "EUR"}
+        for s in symbols if s in prices]))
+    return prices
+
+
+def _active(repo):
+    return {a.symbol for a in repo.load_active_catalog()}
+
+
+def test_a_fund_is_ranked_once_on_the_exchange_at_home(repo, workflow, in_italy):
+    repo.bulk_upsert_catalog([(_make_candidate("SHARE.DE", asset_type="stock"), "curated", [])])
+    workflow.recompute_active_universe()
+    assert _active(repo) == {"SWDA.MI", "SHARE.DE"}
+    found = repo.search_catalog(_WORLD)[0]
+    assert (found["symbol"], found["name"], found["ter_pct"]) == ("SWDA.MI", "World fund", 0.2)
+    assert found["index_memberships"] == ["ETF_UCITS"]
+
+
+def test_without_a_price_at_home_nothing_moves_and_it_is_tried_again(repo, workflow, in_italy):
+    from investapp.services import runtime
+    price = in_italy.pop("SWDA.MI")
+    workflow.recompute_active_universe()
+    assert _active(repo) == {"SWDA.L", "EUNL.DE"} and repo.get_setting(runtime._HOME) is None
+    in_italy["SWDA.MI"] = price
+    workflow.run_monitoring_cycle()
+    assert _active(repo) == {"SWDA.MI"} and repo.get_setting(runtime._HOME) == "MI"
+
+
+def test_a_fund_followed_elsewhere_stays_there(repo, workflow, in_italy):
+    repo.add_to_watchlist(DEFAULT_PROFILE_ID, "EUNL.DE", "World fund", asset_id="eunl-de")
+    workflow.recompute_active_universe()
+    assert _active(repo) == {"EUNL.DE"}
+
+
+def test_moving_to_another_country_moves_the_funds(repo, workflow, in_italy):
+    workflow.run_monitoring_cycle()
+    repo.save_profile(repo.get_profile()[0].model_copy(update={"country": "Germany"}))
+    in_italy["EUNL.DE"] = 131.0
+    workflow.run_monitoring_cycle()
+    assert _active(repo) == {"EUNL.DE"}
+    repo.save_profile(repo.get_profile()[0].model_copy(update={"country": "Atlantis"}))
+    workflow.run_monitoring_cycle()
+    assert {"EUNL.DE", "SWDA.L"} <= _active(repo)

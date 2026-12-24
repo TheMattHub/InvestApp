@@ -142,8 +142,8 @@ class NewsService:
                 response = client.get("https://finance.yahoo.com/rss/topfinancenews")
                 response.raise_for_status()
                 items = _parse_rss(response.text)
-        except Exception:
-            logger.warning("Yahoo's news did not answer", exc_info=True)
+        except Exception as exc:
+            logger.warning("Yahoo's news did not answer: %s", exc)
             failed = True
 
         self._cache[cache_key] = _CacheEntry(items=items, failed=failed)
@@ -191,8 +191,8 @@ class NewsService:
             )
             response.raise_for_status()
             items = _parse_rss(response.text, symbol=key)
-        except Exception:
-            logger.warning("Yahoo's news did not answer", exc_info=True)
+        except Exception as exc:
+            logger.warning("Yahoo's news did not answer: %s", exc)
             failed = True
 
         self._cache[key] = _CacheEntry(items=items, failed=failed)

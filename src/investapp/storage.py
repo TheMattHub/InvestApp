@@ -3279,6 +3279,13 @@ class AppRepository:
                         (now, symbol),
                     )
 
+    def share_index_memberships(self, symbol: str, others: set[str]) -> None:
+        """Put a listing in the indices of the other listings of the same product."""
+        with get_connection() as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO asset_index_memberships (symbol, index_code)"
+                " SELECT ?, index_code FROM asset_index_memberships WHERE symbol = ?", [(symbol, o) for o in others])
+
     def reset_catalog_all_tiers(self) -> None:
         """Set active=0 and tier=NULL for every row in asset_catalog."""
         now = _utc_now()
