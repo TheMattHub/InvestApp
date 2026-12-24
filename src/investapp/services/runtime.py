@@ -26,9 +26,13 @@ from investapp.services.profile import ProfileService
 from investapp.services.quant_signals import compute_quant_signals
 from investapp.services.recommendations import RecommendationService
 from investapp.services.trend import TrendAnalyzer
+from investapp.services.universe_loader import UniverseLoader
 from investapp.storage import DEFAULT_PROFILE_ID, AppRepository
 
 logger = logging.getLogger(__name__)
+
+# Setting that holds which version of the built-in asset lists is in the database.
+_LISTS_STAMP = "built_in_lists_stamp"
 
 
 class MonitoringWorkflow:
@@ -343,7 +347,6 @@ class MonitoringWorkflow:
         import investapp.services.isin_lookup as _isin
         import investapp.services.portfolio as _portfolio
         from investapp.services.app_settings import AppSettingsService
-        from investapp.services.universe_loader import UniverseLoader
 
         settings_svc = AppSettingsService(self.repository)
         budget = int(settings_svc.get("active_universe_budget"))
@@ -484,12 +487,15 @@ class MonitoringWorkflow:
         self._refresh_tier("cold", profile_id)
 
     def prepare_first_start(self) -> None:
-        """Make a new installation usable: load the built-in asset lists when the catalog is empty,
-        and fetch a price for active assets that never had one. Runs at every start, but costs
-        next to nothing once both are there. Never raises."""
+        """Make a new or updated installation usable: load the built-in asset lists when the catalog
+        is empty or the lists have changed (corrected fees and names), and fetch a price for active
+        assets that never had one. Runs at every start, but costs next to nothing once both are
+        there. Never raises."""
         try:
-            if self.repository.catalog_size()[0] == 0:
+            stamp = UniverseLoader().content_stamp()
+            if self.repository.catalog_size()[0] == 0 or self.repository.get_setting(_LISTS_STAMP) != stamp:
                 self._seed_built_in_lists()
+                self.repository.save_settings({_LISTS_STAMP: stamp})
         except Exception:
             logger.warning("Built-in asset lists not loaded", exc_info=True)
         try:
@@ -505,6 +511,7 @@ class MonitoringWorkflow:
             sys.path.insert(0, scripts_dir)
         from build_catalog import build
         build(self.repository, include_web=False)
+        self.repository.retire_curated(keep={a.symbol for a in UniverseLoader().load()})
         self.recompute_active_universe()
 
     def _fetch_missing_prices(self) -> None:
