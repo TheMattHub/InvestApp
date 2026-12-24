@@ -19,6 +19,7 @@ from investapp.models import (
     PortfolioValuePoint,
     RiskTolerance,
 )
+from investapp.services import bonds
 from investapp.services.fx import FxService, cooling_down, normalize_currency
 from investapp.services.fx import normalize_money as _normalize_money
 from investapp.services.providers import is_bad_close
@@ -65,6 +66,12 @@ def _base_currency(profile_id: str, repo: AppRepository) -> str:
     """The profile's base currency; EUR when no profile is saved."""
     saved = repo.get_profile(profile_id)
     return (normalize_currency(saved[0].base_currency) if saved else None) or "EUR"
+
+
+def _typed_price(repo: AppRepository, symbol: str) -> dict[str, object]:
+    stored = repo.get_latest_price_snapshot(symbol)
+    day = stored.recorded_at[:10] if stored else None
+    return {"price_day": day, "price_is_old": bonds.is_old(day)}
 
 
 def _fx_pair(currency: str, base: str) -> str:
@@ -158,6 +165,7 @@ class PortfolioService:
                     sectors=sectors,
                     themes=themes,
                     risk_level=risk_level,
+                    in_percent=bonds.in_percent(entry.symbol, asset_type or "other"),
                 )
             )
         return enriched
@@ -316,6 +324,7 @@ class PortfolioService:
                         unrealized_pnl=unrealized_pnl,
                         unrealized_pnl_pct=unrealized_pnl_pct,
                         fx_rate=c.rate,
+                        **(_typed_price(repo, c.holding.symbol) if c.holding.in_percent else {}),
                     )
                 )
             )

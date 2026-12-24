@@ -15,6 +15,7 @@ from typing import Any
 
 from investapp.catalog import canonical_symbol
 from investapp.models import Transaction, TransactionChange, TransactionInput
+from investapp.services import bonds
 from investapp.services.fx import normalize_currency, normalize_money
 from investapp.storage import DEFAULT_PROFILE_ID, OPENING_BUYS_SQL, get_connection
 
@@ -231,6 +232,11 @@ class TransactionService:
 
         Raises TransactionError when an entry is missing or the result makes no sense. No network:
         call ``routers.transactions.after_save`` for prices and exchange rates."""
+        add, correct = list(add), dict(correct or {})
+        for t in [*add, *correct.values()]:
+            if t.kind in ("buy", "sell") and bonds.is_wrong(t.symbol, t.price, t.asset_type):
+                raise TransactionError(
+                    f"{t.symbol} is a bond: its price is stored per 1 of nominal value, such as 1.0108 for 101.08%.")
         change = TransactionChange()
         now = datetime.now(UTC).replace(microsecond=0).isoformat()
         touched: dict[str, None] = {}
@@ -259,7 +265,7 @@ class TransactionService:
                     raise TransactionError("That entry belongs to another profile.")
                 _insert(conn, t, t.tx_id)
                 touched[t.symbol] = after[t.tx_id] = None
-            for tx_id, new in (correct or {}).items():
+            for tx_id, new in correct.items():
                 old = remember(conn, tx_id)
                 data = new.model_dump()
                 data["symbol"] = old.symbol  # another asset is a delete and an add

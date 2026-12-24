@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from investapp.catalog import by_symbol, load_catalog
 from investapp.models import AssetCandidate
-from investapp.services import listings, share_splits
+from investapp.services import bonds, listings, share_splits
 from investapp.services.assistant import commands, holding_changes
 from investapp.services.assistant.assets import find_assets, similar_assets
 from investapp.services.assistant.changes import (
@@ -880,6 +880,9 @@ class HoldingsImport:
                 continue
             seen.add(asset.symbol)
             before = self._repo.get_asset_row(asset.symbol)
+            p.price = bonds.unit_price(asset.symbol, p.price, asset.asset_type)
+            if p.trades:
+                p.trades = [replace(t, price=bonds.unit_price(asset.symbol, t.price, asset.asset_type)) for t in p.trades]
             listed = (p.quantity, p.price, p.currency or None, p.bought or None)
             held = before and before["holding"]
             new = holding_changes.new_trades(asset.symbol, p.trades or [], answers.shares_are)

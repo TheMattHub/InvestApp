@@ -19,7 +19,8 @@ from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 
-from investapp.models import AssetPriceSnapshot
+from investapp.models import AssetPriceSnapshot, TypedPrice
+from investapp.services import bonds, listings
 from investapp.services.providers import YahooQuoteProvider
 from investapp.storage import AppRepository
 
@@ -146,6 +147,22 @@ def ensure_price(symbol: str) -> None:
         logger.warning("No first price for %s; the next refresh will retry", symbol, exc_info=True)
 
 
+@router.put("/{symbol}", status_code=204)
+def type_price(symbol: str, typed: TypedPrice) -> None:
+    """Store the price of a single bond as the person read it, in percent."""
+    symbol = symbol.upper()
+    held = next((e for e in _repository.get_watchlist() if e.symbol.upper() == symbol), None)
+    meta = _repository.get_holding_metadata(held.entry_id) if held else None
+    if not bonds.in_percent(symbol, meta.asset_type if meta else ""):
+        raise HTTPException(status_code=422, detail="Only the price of a single bond is typed in by hand.")
+    day = typed.day or _today()
+    if day > _today() + timedelta(days=1):  # the person's evening can be tomorrow in UTC terms
+        raise HTTPException(status_code=422, detail="The date is in the future.")
+    known = listings.get(symbol) or {}
+    bonds.save_price(_repository, symbol, typed.price, day,
+                     (held.price_currency if held else None) or known.get("currency") or "EUR")
+
+
 @router.get("/{symbol}")
 def get_prices(
     symbol: str,
@@ -165,6 +182,9 @@ def get_prices(
         )
 
     # Intraday horizons (1d, 5d) — hourly bars fetched live from Yahoo, not stored.
+    percent = bonds.in_percent(symbol)
+    if percent and horizon_key in _INTRADAY_HORIZONS:
+        raise HTTPException(status_code=404, detail="A bond has only the prices you type in.")
     if horizon_key in _INTRADAY_HORIZONS:
         try:
             intraday = _yahoo.fetch_intraday_prices(symbol, horizon_key)
@@ -192,7 +212,7 @@ def get_prices(
         raise HTTPException(status_code=404, detail=f"No price history for symbol '{symbol}'")
 
     points = [
-        {"date": snap.recorded_at[:10], "price": float(snap.price)}
+        {"date": snap.recorded_at[:10], "price": round(float(snap.price) * 100, 6) if percent else float(snap.price)}
         for snap in stored
         if snap.price is not None
     ]
@@ -202,7 +222,7 @@ def get_prices(
     first_price = points[0]["price"]
     last_price = points[-1]["price"]
     change_percent = ((last_price - first_price) / first_price * 100) if first_price else 0.0
-    currency = stored[-1].price_currency or "USD"
+    currency = "%" if percent else stored[-1].price_currency or "USD"
 
     return {
         "symbol": symbol,

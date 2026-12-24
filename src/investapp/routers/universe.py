@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from investapp.catalog import canonical_symbol
-from investapp.services import listings
+from investapp.services import bonds, listings
 from investapp.services.platforms import not_sold_to
 from investapp.storage import AppRepository
 
@@ -101,6 +101,10 @@ def search_universe(
     if q:
         results.sort(key=lambda r: _rank(r, q, home))
     for r in results:
+        r["in_percent"] = bonds.in_percent(r["symbol"], r["asset_type"] or "other")
+        if r["in_percent"]:
+            bond = listings.get(r["symbol"]) or {}
+            r["coupon"], r["maturity"] = bond.get("coupon"), bond.get("maturity")
         r["exchange"] = listings.exchange_name(r["symbol"])
         r["not_sold"] = saved is not None and not_sold_to(
             saved[0], r["symbol"], r["isin"], r["asset_categories"] or [r["asset_type"]])

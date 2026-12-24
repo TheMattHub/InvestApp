@@ -3,12 +3,13 @@
 Titles name assets but hold no amounts and no percentages: they are also what is sent by email or
 Telegram and what the AI may read. Details stay in the app."""
 from collections.abc import Iterable
+from datetime import date
 
 from pydantic import BaseModel
 
 from investapp.catalog import load_catalog
 from investapp.models import EnrichedHolding, InvestmentHorizon, RiskTolerance
-from investapp.services import caps, exclusions, share_splits
+from investapp.services import bonds, caps, exclusions, share_splits
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import PortfolioService
 from investapp.services.profile import ProfileService
@@ -68,7 +69,25 @@ def _records(holdings: list[EnrichedHolding]) -> list[Finding]:
                 key=f"no-{kind}:{','.join(sorted(missing))}",
                 title=f"The purchase {kind} is missing for {_names(missing)}", detail=why,
                 fill=f"correct the {word} of {missing[0]} to ", action=f"Add it for {missing[0]}"))
-    unpriced = [h.symbol for h in holdings if h.current_price is None]
+    typed = [h for h in holdings if h.in_percent]
+    today = date.today()
+    ended = [h.symbol for h in typed if (due := bonds.maturity(h.symbol)) and due < today]
+    if ended:
+        out.append(Finding(
+            key=f"matured:{','.join(sorted(ended))}", title=f"{_names(ended)} {_are(ended, 'has', 'have')} matured",
+            detail="Record the repayment as a sale, at 100% unless your broker shows another price.",
+            page="portfolio", action="Open the portfolio"))
+    for kind, some, title, why in (
+        ("bond-price", [h.symbol for h in typed if h.current_price is None], "still needs a price",
+         "No free source has bond prices, so you type the one your broker shows. Until then the purchase price counts."),
+        ("old-price", [h.symbol for h in typed if h.price_is_old], "has an old price",
+         f"It was typed more than {bonds.OLD_AFTER_DAYS} days ago. Copy today's from your broker."),
+    ):
+        some = [s for s in some if s not in ended]
+        if some:
+            out.append(Finding(key=f"{kind}:{','.join(sorted(some))}", title=f"{_names(some)} {title}", detail=why,
+                               page="portfolio", tab="holdings", action="Type the price"))
+    unpriced = [h.symbol for h in holdings if h.current_price is None and not h.in_percent]
     if unpriced:
         out.append(Finding(
             key=f"no-quote:{','.join(sorted(unpriced))}",

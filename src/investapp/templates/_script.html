@@ -717,30 +717,31 @@
     const aid = arg((r.symbol || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
     const price = r.latest_price != null ? r.latest_price : null;
     const cur = arg(r.price_currency || '');
-    const facts = [['Exchange', r.exchange], ['Type', r.asset_type], ['Currency', r.price_currency], ['Region', (r.regions || []).join(', ')], ['Sector', (r.sectors || []).join(', ')],
+    const facts = [['Exchange', r.exchange], ['Type', r.asset_type], ['Currency', r.price_currency], ['Coupon', r.coupon > 0 ? `${Number(r.coupon).toLocaleString(_LOCALE)}%` : ''], ['Maturity', _day(r.maturity)], ['Region', (r.regions || []).join(', ')], ['Sector', (r.sectors || []).join(', ')],
       ['Index', (r.index_memberships || []).map(c => c.replace(/_/g, ' ')).join(', ')], ].filter(f => f[1]);
-    const isin = r.isin ? `<div><dt>ISIN</dt><dd>${_esc(r.isin)} <button class="link-btn" onclick="showExchanges(${arg(r.isin)})">Every exchange</button></dd></div>` : '';
+    const isin = r.isin ? `<div><dt>ISIN</dt><dd>${_esc(r.isin)}${r.in_percent ? '' : ` <button class="link-btn" onclick="showExchanges(${arg(r.isin)})">Every exchange</button>`}</dd></div>` : '';
     const links = buildExternalLinks(r.symbol, r.isin, r.asset_type, r.name).map(l =>
       `<a class="trend-link" href="${_esc(l.url)}" target="_blank" rel="noopener noreferrer">${_esc(l.label)}</a>`).join('');
     // An asset outside the priced set is marked as viewed first, so the daily refresh picks it up.
-    const chart = r.active
+    const chart = r.in_percent ? '' : r.active
       ? `<button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}Price chart</button>`
       : `<button class="btn btn-ghost btn-sm" onclick="loadCatalogPrices(${sym}, ${name}, ${arg(r.isin || '')}, ${atype}, this)">${_ic('chart-line')}Load prices</button>`;
     return `<div class="arow" data-symbol="${_esc(r.symbol)}" data-name="${_esc(r.name)}" data-isin="${_esc(r.isin)}" data-asset-type="${_esc(r.asset_type)}">
       <div class="arow-main" onclick="toggleRow(this, event)">
         <div class="arow-id"><span class="arow-sym">${_esc(r.symbol)}</span><span class="arow-name"><span class="phone-only">${_esc(r.exchange || '')}: </span>${_esc(r.name)}</span></div>
         <div class="arow-tags">${r.not_sold ? '<span class="pill pill-amber" title="Usually not sold to private investors in the EU and UK">Not sold in EU</span>' : ''}<span class="pill pill-default">${_esc(r.exchange || r.asset_type)}</span></div>
-        <div class="arow-num">${price != null ? `${_fmt(price)} <span class="text-xs text-subtle" style="display:inline">${_esc(r.price_currency)}</span>` : '<span class="text-subtle">–</span>'}</div>
+        <div class="arow-num">${price != null && r.in_percent ? _percent(price) : price != null ? `${_fmt(price)} <span class="text-xs text-subtle" style="display:inline">${_esc(r.price_currency)}</span>` : '<span class="text-subtle">–</span>'}</div>
         <span class="hide-phone"></span>
         <div class="arow-actions"><button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for ${_esc(r.symbol)}">${_ic('chevron-down')}</button></div>
       </div>
       <div class="arow-more is-flush">
         <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}${isin}</dl>
         ${r.not_sold ? `<p>{{ not_sold_label }}</p>` : ''}
+        ${r.in_percent ? '<p>No free source has bond prices. Add it with the price you paid, then type the current one from your broker.</p>' : ''}
         <div class="btn-row">${chart}
           <button class="btn btn-ghost btn-sm" onclick="quickAddToWatchlist(${sym},${name},${aid},${atype},this)">${_ic('star')}Watch</button>
           <button class="btn btn-ghost btn-sm" onclick="openPortfolioModal(${sym},${name},${aid},${atype},${price},${cur})">${_ic('plus')}Add to portfolio</button>
-          ${_deepDiveBtn(r.symbol, r.name)}</div>
+          ${r.in_percent ? '' : _deepDiveBtn(r.symbol, r.name)}</div>
         <div class="trend-links" style="margin-top:12px;">${links}</div>
       </div>
     </div>`;
@@ -942,6 +943,7 @@
     sell: ['Shares sold', 'Sale date', 'Record sale', 'Sell'],
     dividend: ['Amount received', 'Payment date', 'Record dividend', 'Dividend from'],
     fee: ['Amount paid', 'Date', 'Record fee', 'Fee for'],
+    price: ['Price now, % of nominal', 'Day of the price', 'Save price', 'Price of'],
     split: ['New shares for each old one', 'Day of the split', 'Record split', 'Split of'],
   };
   function openPortfolioModal(symbol, name, assetId, assetType, price, currency) {
@@ -951,19 +953,26 @@
     _pamCurrent = t;
     const el = id => document.getElementById(id);
     const tx = t.tx, cash = t.kind === 'dividend' || t.kind === 'fee';
-    const [qty, date, submit, title] = _TRADE_WORDS[t.first ? 'first' : t.kind];
+    t.percent = t.percent || _inPercent(t.symbol, t.assetType);
+    let [qty, date, submit, title] = _TRADE_WORDS[t.first ? 'first' : t.kind];
+    if (t.percent) {
+      qty = { first: 'Nominal value owned', buy: 'Nominal value bought', sell: 'Nominal value sold' }[t.first ? 'first' : t.kind] || qty;
+      if (t.kind === 'dividend') [submit, title] = ['Record coupon', 'Coupon from'];
+    }
+    const typed = p => Number(Number(t.percent ? p * 100 : p).toPrecision(t.percent ? 8 : 6));
     const unit = t.currency ? ` in ${t.currency}` : '';
     const optional = ' <span class="text-muted" style="font-weight:400;">(optional)</span>';
     el('pam-backdrop').querySelectorAll('.number-hint').forEach(h => h.remove());
     el('pam-title').textContent = `${tx ? 'Correct' : title} ${t.symbol}`;
     el('pam-name').textContent = [t.name, t.owned && `you own ${_units(t.owned)}`].filter(Boolean).join(', ');
-    el('pam-note').hidden = t.first || cash || !!tx;
-    el('pam-qty-label').textContent = qty + (cash ? unit : '');
-    el('pam-price-label').innerHTML = _esc('Price per share' + unit) + (t.first || tx ? optional : '');
+    el('pam-note').hidden = t.first || cash || !!tx || t.kind === 'price';
+    el('pam-bond').hidden = t.kind !== 'price' && !(t.percent && t.kind !== 'dividend' && t.kind !== 'fee');
+    el('pam-qty-label').textContent = qty + (cash || (t.percent && t.kind !== 'price') ? unit : '');
+    el('pam-price-label').innerHTML = _esc(t.percent ? 'Price, % of nominal' : 'Price per share' + unit) + (t.first || tx ? optional : '');
     el('pam-date-label').innerHTML = date + ((t.first || tx) && t.kind !== 'split' ? optional : '');
-    document.querySelectorAll('.pam-trade').forEach(f => { f.hidden = cash || t.kind === 'split'; });
+    document.querySelectorAll('.pam-trade').forEach(f => { f.hidden = cash || t.kind === 'split' || t.kind === 'price'; });
     el('pam-qty').value = tx ? (cash ? tx.amount : tx.quantity) : '';
-    el('pam-price').value = tx ? (tx.price ?? '') : t.price > 0 ? Number(Number(t.price).toPrecision(6)) : '';
+    el('pam-price').value = tx ? (tx.price == null ? '' : t.percent ? typed(tx.price) : tx.price) : t.price > 0 ? typed(t.price) : '';
     el('pam-fee').value = tx && tx.fee ? tx.fee : '';
     const now = new Date();
     const today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -1010,11 +1019,12 @@
     event.preventDefault();
     const t = _pamCurrent, tx = t.tx, cash = t.kind === 'dividend' || t.kind === 'fee';
     const num = id => parseFloat(document.getElementById(id).value);
-    const qty = num('pam-qty'), price = num('pam-price');
+    const qty = num('pam-qty'), price = t.percent ? _fromPercent(num('pam-price')) : num('pam-price');
     let date = document.getElementById('pam-date').value;
-    if (!(qty > 0)) { _tradeError(cash ? 'Enter the amount.' : 'Enter how many shares.'); return; }
-    if (!cash && !t.first && !tx && isNaN(price)) { _tradeError('Enter the price per share.'); return; }
+    if (!(qty > 0)) { _tradeError(t.kind === 'price' ? 'Enter the price.' : cash ? 'Enter the amount.' : t.percent ? 'Enter the nominal value.' : 'Enter how many shares.'); return; }
+    if (!cash && !t.first && !tx && t.kind !== 'price' && isNaN(price)) { _tradeError(t.percent ? 'Enter the price in percent.' : 'Enter the price per share.'); return; }
     if (!t.first && !tx && !date) { _tradeError('Enter the date.'); return; }
+    if (t.kind === 'price') { await _savePrice(t.symbol, qty, date); return; }
     // An exact time stays when only something else was corrected.
     if (tx && tx.traded_at && tx.traded_at.slice(0, 10) === date) date = tx.traded_at;
     const body = { symbol: t.symbol, kind: t.kind, traded_at: date || null, currency: t.currency || null };
@@ -1039,6 +1049,20 @@
       _tradeError(e.message);
       submitBtn.disabled = false;
     }
+  }
+
+  async function _savePrice(symbol, percent, day) {
+    try {
+      const resp = await fetch('/api/prices/' + encodeURIComponent(symbol), {
+        method: 'PUT', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ price: percent, day }),
+      });
+      if (!resp.ok) {
+        const detail = (await resp.json().catch(() => ({}))).detail;
+        throw new Error(typeof detail === 'string' ? detail : 'Enter a price between 0 and 1000 percent.');
+      }
+      _tradeSaved(`Price of ${symbol} saved`);
+    } catch (e) { _tradeError(e.message); }
   }
 
   // First press asks, second does it; it forgets by itself after 4 seconds.
@@ -1266,10 +1290,10 @@
       const cur = _esc(t.currency || '');
       const units = t.kind === 'buy' || t.kind === 'sell';
       const total = units ? (t.price != null ? t.price * t.quantity : null) : t.amount;
-      const what = units ? ` ${_units(t.quantity)}${t.price != null ? ' at ' + _fmt(t.price) : ''}`
+      const what = units ? ` ${_units(t.quantity)}${t.price != null ? ' at ' + (_tradeInPercent(t) ? _percent(t.price) : _fmt(t.price)) : ''}`
         : t.kind !== 'split' ? '' : t.quantity === 1 ? ', already in your numbers' : `, ${_units(t.quantity)} for each share`;
       return `<div class="arow"${i >= _TRADES_SHOWN ? ' hidden' : ''}><div class="arow-main is-trade" onclick="editTrade(${i})">
-        <div class="arow-id"><span class="arow-sym">${_esc(t.symbol)}</span><span class="arow-name">${_TRADE_NAMES[t.kind]}${what}</span></div>
+        <div class="arow-id"><span class="arow-sym">${_esc(t.symbol)}</span><span class="arow-name">${t.kind === 'dividend' && _tradeInPercent(t) ? 'Coupon' : _TRADE_NAMES[t.kind]}${what}</span></div>
         <div class="arow-num">${total != null ? `${_fmt(total)} <span class="text-subtle">${cur}</span>` : ''}
           <span class="text-xs text-muted">${_day(t.traded_at) || 'No date'}</span></div>
         <button class="icon-btn" aria-label="Correct this ${_esc(t.symbol)} entry" title="Correct">${_ic('pencil')}</button>
@@ -1277,13 +1301,15 @@
     }).join('') + '</div>' + (_trades.length > _TRADES_SHOWN
       ? `<button class="btn btn-ghost btn-sm" style="margin-top:12px;" onclick="showAllTrades(this)">Show all ${_trades.length}</button>` : '');
   }
+  // Only a buy says what the asset is.
+  function _tradeInPercent(t) { return _trades.some(b => b.symbol === t.symbol && _inPercent(b.symbol, b.asset_type)); }
   function showAllTrades(btn) {
     document.querySelectorAll('#portfolio-trades .arow').forEach(r => { r.hidden = false; });
     btn.remove();
   }
   function editTrade(i) {
     const tx = _trades[i];
-    openTradeModal({ kind: tx.kind, tx, symbol: tx.symbol, name: tx.name, currency: tx.currency });
+    openTradeModal({ kind: tx.kind, tx, symbol: tx.symbol, name: tx.name, currency: tx.currency, percent: _tradeInPercent(tx) });
   }
 
   let _portfolioInitialized = false;
@@ -1508,14 +1534,14 @@
     const weight = h.current_value != null && total > 0 ? 100 * h.current_value / total : null;
     const dist = { acc: 'Reinvested', dist: 'Paid out' }[inferDistributionPolicy(h.name, h.asset_type)];
     const facts = [
-      ['Units', h.quantity],
-      ['Average price', h.entry_price != null ? `${_fmt(h.entry_price)} ${h.price_currency || ''}` : ''],
-      ['Price now', h.current_price != null ? _fmt(h.current_price) : ''],
+      [h.in_percent ? 'Nominal' : 'Units', h.in_percent ? `${_units(h.quantity)} ${h.price_currency || ''}` : h.quantity],
+      ['Average price', h.entry_price == null ? '' : h.in_percent ? _percent(h.entry_price) : `${_fmt(h.entry_price)} ${h.price_currency || ''}`],
+      ['Price now', h.current_price == null ? '' : h.in_percent ? _percent(h.current_price) : _fmt(h.current_price)], ['Price of', _day(h.price_day)],
       ['Bought', _day(h.purchase_date)], ['Type', _cap(h.asset_type)], ['Risk', _cap(h.risk_level)], ['Dividends', dist], ['ISIN', h.isin],
     ].filter(f => f[1]);
     return `<div class="arow" data-symbol="${_esc(h.symbol)}" data-name="${_esc(h.name)}" data-isin="${_esc(h.isin)}" data-asset-type="${_esc(h.asset_type)}">
       <div class="arow-main is-holding" onclick="toggleRow(this, event)">
-        <div class="arow-id"><span class="arow-sym">${_esc(h.symbol)}</span><span class="arow-name">${_esc(h.name)}</span></div>
+        <div class="arow-id"><span class="arow-sym">${_esc(h.symbol)}</span><span class="arow-name">${h.price_day ? `<span class="${h.price_is_old ? 'text-amber' : ''}">Price of ${_day(h.price_day)}</span>, ` : ''}${_esc(h.name)}</span></div>
         <div class="arow-weight">${weight != null ? `<span>${weight.toFixed(1)}%</span><i style="--v:${weight.toFixed(1)}%"></i>` : ''}</div>
         <div class="arow-num">${h.current_value != null ? `${_fmt(h.current_value)} <span class="text-xs text-subtle" style="display:inline">${cur}</span>` : '<span class="text-subtle">No price yet</span>'}
           ${pnl != null ? `<span class="${pnl >= 0 ? 'up' : 'down'}">${_signed(pnl)}${pct != null ? ` (${_signed(pct, 1)}%)` : ''}</span>` : ''}</div>
@@ -1527,10 +1553,11 @@
         <dl class="facts">${facts.map(f => `<div><dt>${f[0]}</dt><dd>${_esc(f[1])}</dd></div>`).join('')}</dl>
         ${h.cost_at_today_fx ? '<p>No exchange rate is stored for the purchase date, so the cost uses today\'s rate.</p>' : ''}
         <div class="btn-row">
+          ${h.in_percent ? `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify({ kind: 'price', symbol: h.symbol, name: h.name, percent: true }))})">${_ic('pencil')}Type the price</button>` : ''}
           <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">${_ic('chart-line')}Price chart</button>
-          ${[['buy', 'Buy more', 'plus'], ['sell', 'Sell', 'minus'], ['dividend', 'Dividend', 'coins']].map(([kind, label, icon]) =>
-            `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify({ kind, symbol: h.symbol, name: h.name, currency: h.price_currency || '', owned: h.quantity }))})">${_ic(icon)}${label}</button>`).join('')}
-          ${_deepDiveBtn(h.symbol, h.name)}
+          ${[['buy', 'Buy more', 'plus'], ['sell', 'Sell', 'minus'], ['dividend', h.in_percent ? 'Coupon' : 'Dividend', 'coins']].map(([kind, label, icon]) =>
+            `<button class="btn btn-ghost btn-sm" onclick="openTradeModal(${_esc(JSON.stringify({ kind, symbol: h.symbol, name: h.name, currency: h.price_currency || '', owned: h.quantity, percent: h.in_percent }))})">${_ic(icon)}${label}</button>`).join('')}
+          ${h.in_percent ? '' : _deepDiveBtn(h.symbol, h.name)}
           <button class="btn btn-danger btn-sm" onclick="removeHolding(this)">${_ic('trash-2')}Remove</button></div>
       </div>
     </div>`;
@@ -1567,6 +1594,12 @@
     return Number(n).toLocaleString(_LOCALE, {minimumFractionDigits:2, maximumFractionDigits:2});
   }
 
+  // A single bond: its symbol is its ISIN and its price is a percentage of the nominal value. The
+  // server keeps prices per 1 of nominal, so percent is only for what a person types and reads.
+  function _inPercent(symbol, type) { return type === 'bond' && /^[A-Z]{2}[A-Z0-9]{9}\d$/i.test(String(symbol).trim()); }
+  function _percent(price) { return Number(price * 100).toLocaleString(_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + '%'; }
+  function _fromPercent(price) { return Number((price / 100).toFixed(8)); }
+
   function switchPortfolioTab(tab) {
     const isIsin = tab === 'isin';
     document.getElementById('portfolio-tab-isin').style.display   = isIsin ? '' : 'none';
@@ -1575,13 +1608,22 @@
     document.getElementById('ptab-manual').classList.toggle('active', !isIsin);
   }
 
+  // The labels follow what is being added: a bond is counted in nominal value and priced in percent.
+  function _bondForm(form) {
+    const percent = _inPercent(form.elements.symbol.value, form.elements.asset_type.value);
+    form.querySelector('[data-qty-label]').textContent = percent ? 'Nominal value' : 'Quantity';
+    form.querySelector('[data-price-label]').textContent = percent ? 'Purchase price, %' : 'Purchase price';
+    return percent;
+  }
   async function submitHoldingForm(event, form) {
     event.preventDefault();
     const btn = form.querySelector('button[type="submit"]');
     const origText = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
     try {
-      const resp = await fetch('/dashboard/watchlist/add', { method: 'POST', body: new FormData(form) });
+      const data = new FormData(form);
+      if (_bondForm(form) && data.get('entry_price')) data.set('entry_price', _fromPercent(data.get('entry_price')));
+      const resp = await fetch('/dashboard/watchlist/add', { method: 'POST', body: data });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       form.reset();
       document.getElementById('isin-status').style.display = 'none';
@@ -1638,6 +1680,7 @@
         if (data.asset_type) {
           for (let opt of typeSelect.options) opt.selected = (opt.value === data.asset_type);
         }
+        _bondForm(form);
         const regionsStr = (data.regions  || []).join(', ');
         const sectorsStr = (data.sectors  || []).join(', ');
         const themesStr  = (data.themes   || []).join(', ');
@@ -3357,6 +3400,9 @@
     // Generic search sites work best with the bare ticker — no exchange suffix.
     const _EXCHANGE_SUFFIX = /\.(US|L|DE|MI|PA|AS|SW|MC|F|ST|OL|CO|SG|MU|WA|SI|SZ|TO|HK|AX|T|BR|VI|HE|LS|AT)$/i;
     const bareTicker = symbol.replace(_EXCHANGE_SUFFIX, '');
+    if (_inPercent(symbol, assetType)) {
+      return [{ label: 'Borsa Italiana', url: `https://www.borsaitaliana.it/borsa/searchengine/search.html?lang=it&q=${enc(symbol)}` }];
+    }
     const links = [
       { label: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${enc(yahooTicker)}` },
       { label: 'Morningstar', url: `https://www.morningstar.com/search?query=${enc(isin || bareTicker)}` },
