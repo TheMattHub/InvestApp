@@ -233,3 +233,79 @@ def test_api(repo) -> None:
     assert client.get("/api/assistant/upkeep").json()["weekly"] is False
     assert "order" in client.post("/api/assistant/message", json={"text": "check my records"}).json()["text"] \
         or client.post("/api/assistant/message", json={"text": "check my records"}).json()["choices"]
+
+
+@pytest.mark.parametrize("text, words, every, number", [
+    ("remove the reminder", [], False, None),
+    ("ok now remove the reminedr, it was just a test", [], False, None),  # typed in a hurry
+    ("delete my reminder to invest", ["invest"], False, None),
+    ("cancel the monthly reminder", ["month"], False, None),
+    ("Stop reminding me to call the bank.", ["call", "bank"], False, None),
+    ("don't remind me to invest anymore", ["invest"], False, None),
+    ("remove all my reminders", [], True, None),
+    ("remove reminder #12", ["12"], False, 12),
+])
+def test_removing_a_reminder_is_read(text, words, every, number) -> None:
+    assert commands.parse(text, TODAY) == commands.Intent("unremind", {"words": words, "every": every, "number": number})
+
+
+def test_other_removals_are_still_about_assets() -> None:
+    assert commands.parse("remove AAPL").kind == "remove"
+    assert commands.parse("stop watching Enel").kind == "unwatch"
+    assert commands.parse("stop trading").kind == "pause_trading"
+    assert commands.parse("remove it") is None  # only a conversation can tell what "it" is
+
+
+def test_a_reminder_is_removed_after_a_yes_and_undo_brings_it_back(repo) -> None:
+    service = service_module.AssistantService(repo)
+    assert service.handle("remove the reminder").text == "You have no reminders."
+    service.handle("remind me every month to invest")
+    before = repo.list_reminders()
+    reply = service.handle("remove the reminder")
+    assert reply.change_set.status == "proposed" and repo.list_reminders() == before
+    service.log.apply(reply.change_set.set_id)
+    assert not repo.list_reminders()
+    service.handle("undo")
+    assert repo.list_reminders() == before
+
+
+def test_at_a_higher_level_a_reminder_goes_at_once(repo) -> None:
+    from investapp.services.trading import controls
+    controls.change({"level": 3}, None)
+    service = service_module.AssistantService(repo)
+    service.handle("remind me every month to invest")
+    service.handle("remind me tomorrow to call the bank")
+    assert service.handle("remove all my reminders").change_set.status == "applied" and not repo.list_reminders()
+    service.handle("undo")
+    assert len(repo.list_reminders()) == 2
+
+
+def test_undo_after_setting_a_reminder_takes_back_the_reminder(repo) -> None:
+    _own(repo, "I own 10 VWCE.DE at 100")
+    service = service_module.AssistantService(repo)
+    assert service.handle("remind me every month to invest").change_set.status == "applied"
+    service.handle("undo")
+    assert not repo.list_reminders() and repo.get_asset_row("VWCE.DE")["holding"]
+
+
+def test_a_sent_reminder_can_still_be_undone_and_a_new_one_gets_its_own_number(repo) -> None:
+    service = service_module.AssistantService(repo)
+    found = service.handle("remind me every month to invest").change_set
+    first = repo.list_reminders()[0]["reminder_id"]
+    repo.move_reminder(first, "2031-02-01")  # as sending does
+    service.log.undo(found.set_id)
+    service.handle("remind me every month to invest")
+    assert repo.list_reminders()[0]["reminder_id"] == first + 1
+
+
+def test_with_several_reminders_it_asks_which_one(repo) -> None:
+    service = service_module.AssistantService(repo)
+    service.handle("remind me every month to invest")
+    service.handle("remind me tomorrow to call the bank")
+    assert service.handle("remove the reminder to invest").change_set.title == "Remove the reminder “Invest”"
+    for text in ("remove the reminder", "remove the reminder about the dentist"):
+        reply = service.handle(text)
+        assert reply.change_set is None and len(reply.choices) == 2
+    picked = service.handle(next(c.send for c in reply.choices if c.label.startswith("Call")))
+    assert picked.change_set.title == "Remove the reminder “Call the bank”"
+    assert "gone already" in service.handle("remove reminder #99").text

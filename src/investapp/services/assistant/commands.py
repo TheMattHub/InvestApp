@@ -4,6 +4,7 @@
 guesses a figure: "1.250" can be 1250 or 1.25, so it raises AmbiguousNumber and the person picks.
 """
 import calendar
+import difflib
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -174,8 +175,36 @@ def _add_months(day: date, months: int) -> date:
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
+_NO_CLUE = frozenset("the my a an to about of for that this me one all every on in it".split())
+
+
+def _unremind(t: str) -> Intent | None:
+    """"remove the reminder to invest", "cancel all my reminders", "stop reminding me to invest"."""
+    every, number = False, None
+    if m := _m(r"(?:stop reminding me|don'?t remind me)(?: any ?more)?(?: (.+?))?(?: any ?more)?", t):
+        clue = m[1] or ""
+    else:
+        m = _m(r"(?:ok(?:ay)?,? )?(?:now |then )?(?:remove|delete|cancel|clear|drop|forget|stop|turn off) (.+)", t)
+        if m is None:
+            return None
+        words = m[1].split(",")[0].split()  # "remove the reminder, it was just a test"
+        # A slip of the keys such as "reminedr" is still a reminder.
+        spot = next((i for i, w in enumerate(words[:4])
+                     if difflib.get_close_matches(w.lower(), ["reminder", "reminders"], 1, 0.85)), None)
+        if spot is None:
+            return None
+        every = words[spot].lower().endswith("s") or "all" in (w.lower() for w in words[:spot])
+        if spot + 1 < len(words) and (found := re.fullmatch(r"#(\d{1,9})", words[spot + 1])):
+            number = int(found[1])
+        clue = " ".join(words[:spot] + words[spot + 1:])
+    found = [_REPEATS.get(w, w) for w in re.findall(r"\w+", clue.lower()) if w not in _NO_CLUE]
+    return Intent("unremind", {"words": found, "every": every, "number": number})
+
+
 def _remind(t: str, today: date) -> Intent | None:
     """"remind me to rebalance on 1 March 2027", "remind me every month on the 5th to invest"."""
+    if removal := _unremind(t):
+        return removal
     m = _m(r"(?:set (?:a |me a )?reminder|remind me)\b[:,]? ?(.*)", t)
     if m is None:
         return None
@@ -326,6 +355,8 @@ def _correct(t: str, today: date) -> Intent | None:
 
 def _trade(t: str, today: date) -> Intent | None:
     m = _m(r"(?:remove|delete) (.+?)(?: from (?:my )?(?:portfolio|holdings))?", t)
+    if m and _m(r"(?:it|this|that|them|these|those)(?: one| ones)?(?:,.*)?", m[1]):
+        return None  # only the conversation can tell what is meant
     if m:
         return Intent("remove", {"asset": m[1]})
     selling = re.match(r"(?:i(?:'ve| have)? )?(?:just )?(?:sold|sell)\b", t, re.IGNORECASE)
