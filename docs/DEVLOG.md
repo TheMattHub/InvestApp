@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1451 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1453 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,16 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-24 (ISINs in the wide list)
+
+- `RBOT.MI` carried the ISIN of the fund's distributing class, so someone in Italy still saw `RBOT.L` in the ranking. iShares gives `IE00BYZK4552` for RBOT and `IE00BYWZ0333` for RBOD.
+- The wide list's source mixes up more funds: the tickers of all 4,991 ISINs of European ETFs were looked up at OpenFIGI. 180 listings had another share class's ISIN (paying out or not, hedged or not), or the one of a fund since merged into another; 165 have the right one now. The new ISINs come from the list itself, ESMA's FIRDS register and, for one, the app's own list.
+- 15 listings have no ISIN any more: theirs belongs to another share class, and the right one was not found.
+- Checked against iShares' product data for its funds, and against the fund name Yahoo shows for each ticker. The issuers of the others (Amundi, UBS, Invesco, Vanguard and more) were not asked one by one. Where a fund was merged or renamed, it has its present name.
+- The four tickers whose ISIN differed from the app's own lists now agree with them. `RBOT.MI`, `AGGH.MI` and `CHIN.MI` are now known as the Milan listings of funds in the ranking.
+- The corrections are in `scripts/listing_isin_fixes.csv` and are applied at each build, as long as the source still has the same wrong ISIN. `scripts/check_listing_isins.py` finds new ones.
+- Left alone: about 710 listings whose ticker OpenFIGI doesn't know under any ISIN of the list, mostly closed funds. `USSRE.SW`, `CYEA.PA`, `XPLA.L` and `XPLA.SW` look wrong but could not be settled. ETFs outside Europe, and shares, were not checked.
 
 ### 2026-12-24 (company checks)
 

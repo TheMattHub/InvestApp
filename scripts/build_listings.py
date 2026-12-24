@@ -5,6 +5,9 @@ Source: FinanceDatabase by Jeroen Bouma (MIT, see THIRD_PARTY_NOTICES.md). The f
 and committed, so the app needs no download; run this again before a release:
     .venv/Scripts/python.exe scripts/build_listings.py
 
+The source gives some funds the ISIN of another share class (paying dividends out or not, hedged into another currency), or
+of the fund that had the ticker before. listing_isin_fixes.csv corrects those; check_listing_isins.py finds new ones.
+
 Left out: delisted assets, listings on small regional or foreign markets when the same ISIN trades on
 a main exchange, and groups of funds that Yahoo has no prices for.
 """
@@ -22,6 +25,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 _URL = "https://raw.githubusercontent.com/JerBouma/FinanceDatabase/main/compression/{}.bz2"
+_FIXES = Path(__file__).with_name("listing_isin_fixes.csv")
 COLUMNS = ("symbol", "name", "isin", "currency", "type", "region", "sector", "risk", "size")
 
 # Yahoo's exchange codes: German regional floors, US over the counter, and markets that mostly list
@@ -96,9 +100,19 @@ def _fund(row: dict[str, str], kind: str) -> dict[str, str]:
             "sector": "fixed-income" if bond or cash else _SECTORS.get(group, ""), "risk": risk, "size": ""}
 
 
+def corrected(etfs: list[dict[str, str]], fixes: Path = _FIXES) -> list[dict[str, str]]:
+    """With the right ISIN, or none where only the wrong one is known, and the fund's new name where it has one.
+    A fix counts only while the source still has the same wrong ISIN."""
+    with fixes.open(encoding="utf-8", newline="") as text:
+        known = {(f["symbol"], f["wrong"]): f for f in csv.DictReader(text)}
+    return [r | {"isin": f["right"], "name": f["name"] or r["name"]} if (f := known.get((r["symbol"], r["isin"]))) else r
+            for r in etfs]
+
+
 def build(equities: list[dict], etfs: list[dict], funds: list[dict]) -> list[dict[str, str]]:
     from investapp.services.listings import valid_isin
 
+    etfs = corrected(etfs)
     out: dict[str, dict[str, str]] = {}
     for rows, describe in ((equities, _company), (etfs, lambda r: _fund(r, "etf"))):
         listed = {r["isin"] for r in rows if r["isin"] and r["exchange"] not in _SECOND_CHOICE}

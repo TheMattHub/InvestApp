@@ -180,6 +180,35 @@ def test_the_shipped_file():
     assert {t for r in rows.values() for t in r["type"].split("|")} == {"stock", "etf", "bond", "fund"}
 
 
+def test_known_mistakes_of_the_source_are_corrected():
+    """Rebuilding the list keeps the corrections, and drops one once the source has changed."""
+    from scripts.build_listings import _FIXES, corrected
+
+    rbot = {"symbol": "RBOT.MI", "name": "iShares Automation & Robotics UCITS ETF USD (Acc)", "isin": "IE00BYWZ0333"}
+    assert corrected([rbot]) == [rbot | {"isin": "IE00BYZK4552"}]
+    changed = rbot | {"isin": "IE00B4L5Y983"}
+    assert corrected([changed]) == [changed]
+
+    with _FIXES.open(encoding="utf-8", newline="") as text:
+        fixes = list(csv.DictReader(text))
+    assert len({f["symbol"] for f in fixes}) == len(fixes)
+    assert all(f["wrong"] != f["right"] and (not f["right"] or listings.valid_isin(f["right"])) for f in fixes)
+    with gzip.open(PROJECT_ROOT / "data" / "universes" / "_listings.csv.gz", "rt", encoding="utf-8") as text:
+        shipped = {r["symbol"]: r for r in csv.DictReader(text)}
+    assert not [f["symbol"] for f in fixes if f["symbol"] in shipped
+                and shipped[f["symbol"]]["isin"] != f["right"]]
+
+
+def test_a_ticker_under_another_isin_is_noticed():
+    from scripts.check_listing_isins import mismatches
+
+    acc, dist = "IE00BYZK4552", "IE00BYWZ0333"
+    rows = [{"symbol": "RBOT.MI", "isin": dist}, {"symbol": "RBOT.L", "isin": acc}, {"symbol": "RBOD.L", "isin": dist},
+            {"symbol": "OLD.MI", "isin": dist}]
+    tickers = {acc: {("IM", "RBOT"), ("LN", "RBOT")}, dist: {("LN", "RBOD")}}
+    assert mismatches(rows, tickers) == [(rows[0], [acc])]
+
+
 def test_everyday_names_find_the_company(repo):
     assert listings.meanings("Eni Spa") == ["Eni"] and listings.meanings("SE") == ["SE"]
     assert _symbols("credem") == ["CE.MI"]
