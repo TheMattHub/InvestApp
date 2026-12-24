@@ -16,6 +16,7 @@ from investapp.models import (
     SpotlightDeliveryResult,
     WatchlistEntry,
 )
+from investapp.services import listings
 from investapp.services.discovery import DiscoveryService
 from investapp.services.history_backfill import HistoryBackfillService
 from investapp.services.monitoring import MonitoringService
@@ -340,8 +341,6 @@ class MonitoringWorkflow:
         crons know what to fetch.
         """
         import investapp.catalog as _catalog
-        import investapp.services.isin_lookup as _isin
-        import investapp.services.portfolio as _portfolio
         from investapp.services.app_settings import AppSettingsService
         from investapp.services.universe_loader import UniverseLoader
 
@@ -444,12 +443,7 @@ class MonitoringWorkflow:
         self.repository.bulk_set_catalog_tier(assignments)
 
         # --- Invalidate caches ---
-        _catalog._load_catalog_cached.cache_clear()
-        _catalog._load_active_cached.cache_clear()
-        _catalog._load_symbol_index_cached.cache_clear()
-        _portfolio._catalog_index.cache_clear()
-        _portfolio._catalog_by_symbol.cache_clear()
-        _isin._catalog_by_isin.cache_clear()
+        _catalog.clear_caches()
         UniverseLoader._cache = None
         UniverseLoader._cache_signature = None
 
@@ -484,14 +478,16 @@ class MonitoringWorkflow:
         self._refresh_tier("cold", profile_id)
 
     def prepare_first_start(self) -> None:
-        """Make a new installation usable: load the built-in asset lists when the catalog is empty,
+        """Make a new installation usable: unpack the wide list, load the built-in asset lists when the catalog is empty,
         and fetch a price for active assets that never had one. Runs at every start, but costs
         next to nothing once both are there. Never raises."""
+        listings.prepare()
         try:
             if self.repository.catalog_size()[0] == 0:
                 self._seed_built_in_lists()
         except Exception:
             logger.warning("Built-in asset lists not loaded", exc_info=True)
+        listings.fill_isins(self.repository)
         try:
             self._fetch_missing_prices()
         except Exception:

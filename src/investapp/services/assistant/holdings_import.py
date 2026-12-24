@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from investapp.catalog import by_symbol, load_catalog
 from investapp.models import AssetCandidate
-from investapp.services import share_splits
+from investapp.services import listings, share_splits
 from investapp.services.assistant import commands, holding_changes
 from investapp.services.assistant.assets import find_assets, similar_assets
 from investapp.services.assistant.changes import (
@@ -772,7 +772,7 @@ class HoldingsImport:
                 left_out.append(f"{p.row.label}, which you have sold completely")
         followed = self._service.followed()
         matched, questions = self._match(
-            open_, [*load_catalog(), *followed], followed, answers, left_out, "which is not in InvestApp's lists")
+            open_, [*load_catalog(), *_from_wide_list(open_), *followed], followed, answers, left_out, "which is not in InvestApp's lists")
         # Dividends and fees need an asset with a buy, recorded before or in this file.
         used = {id(p) for p in open_}
         recorded = {t.symbol.upper() for t in TransactionService().list() if t.kind == "buy"}
@@ -835,6 +835,8 @@ class HoldingsImport:
                 by_isin.setdefault(a.isin.upper(), {})[a.symbol] = a
         symbols = by_symbol(pool)
         mine = {a.symbol for a in followed}
+        stored = self._repo.get_profile()
+        home = listings.home_exchange(stored[0].country) if stored else None
         matched, questions = [], []
         for p in positions:
             key = p.row.key
@@ -843,12 +845,14 @@ class HoldingsImport:
                 if not symbol:
                     left_out.append(f"{p.row.label}, as you asked")
                 elif symbol.upper() in symbols:
+                    listings.adopt(self._repo, symbol)
                     matched.append((p, symbols[symbol.upper()]))
                 else:
                     raise InvalidChange(f"I don't know the asset {symbol}.")
                 continue
-            sure, options = _candidates(p, pool, by_isin, mine)
+            sure, options = _candidates(p, pool, by_isin, mine, home)
             if sure:
+                listings.adopt(self._repo, sure.symbol)
                 matched.append((p, sure))
             elif options:
                 questions.append(Question(
@@ -980,19 +984,34 @@ def _kinds(payments: list[FilePayment]) -> str:
     return " and ".join(f"{n} {kind}{'s' if n != 1 else ''}" for kind, n in count.items())
 
 
+def _from_wide_list(positions: list[_Position]) -> list[AssetCandidate]:
+    """What the app's own lists may lack: every listing of the file's ISINs, else its tickers and names."""
+    found: list[dict] = []
+    for p in positions:
+        hits = listings.by_isin(p.row.isin) if p.row.isin else []
+        if not hits and not p.row.isin:
+            hits = listings.search(p.row.symbol or p.row.name, limit=20)
+        found += hits
+    return [listings.candidate(h) for h in found]
+
+
 def _candidates(p: _Position, pool: list[AssetCandidate], by_isin: dict[str, dict[str, AssetCandidate]],
-                mine: set[str]) -> tuple[AssetCandidate | None, list[AssetCandidate]]:
-    """(the asset, []) when there is no doubt, otherwise (None, options to ask about)."""
+                mine: set[str], home: str | None = None) -> tuple[AssetCandidate | None, list[AssetCandidate]]:
+    """(the asset, []) when there is no doubt, otherwise (None, options to ask about). `home` is the
+    exchange the person usually buys on."""
     row = p.row
     ticker = row.symbol.upper()
     listed = list(by_isin.get(row.isin, {}).values()) if row.isin else []
     if listed:
-        # One product, several exchanges: an own holding, the file's ticker or its currency decides.
+        # One product, several exchanges: an own holding, the file's ticker, its currency or the
+        # person's own exchange decides, in that order. Each step chooses among what the last one left.
+        left = listed
         for fits in (lambda a: a.symbol in mine, lambda a: a.symbol.upper().split(".")[0] == ticker.split(".")[0],
-                     lambda a: a.price_currency == p.currency):
-            narrowed = [a for a in listed if fits(a)]
-            if len(narrowed) == 1:
-                return narrowed[0], []
+                     lambda a: a.price_currency == p.currency, lambda a: listings.suffix(a.symbol) == home,
+                     lambda a: a.data_source == "catalog"):
+            left = [a for a in left if fits(a)] or left
+            if len(left) == 1:
+                return left[0], []
         return (listed[0], []) if len(listed) == 1 else (None, sorted(listed, key=lambda a: a.symbol))
 
     found = find_assets(row.symbol, pool) if ticker else []

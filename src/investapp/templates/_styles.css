@@ -257,6 +257,8 @@ h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 4px; }
 .arow.open .arow-more { display: block; }
 .facts { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 10px 0 12px; }
 .facts div { font-size: 0.88rem; }
+.facts .link-btn { text-decoration: underline; text-underline-offset: 3px; margin-left: 6px; }
+.phone-only { display: none; }
 .facts dt, .facts span:first-child { display: block; font-size: 0.76rem; color: var(--subtle); }
 .arow-more p { font-size: 0.88rem; color: var(--muted); margin-bottom: 8px; max-width: 70ch; }
 .score { display: grid; justify-items: end; gap: 4px; font-size: 0.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -608,6 +610,7 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--border); vertical-alig
   .arow-main.is-split > div:first-child { grid-row: 1 / span 2; }
   .arow-weight, .arow-main > .hide-phone, .arow-main > span:empty { display: none; }
   .arow-tags, .arow-actions .hide-phone, .arow-legend { display: none; }
+  .phone-only { display: inline; }
   .arow-rank { display: none; }
   .arow-actions .arow-toggle { width: 28px; margin-right: -6px; }
   .arow-main > .score { display: none; }

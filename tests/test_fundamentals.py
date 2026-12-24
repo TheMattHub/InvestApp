@@ -269,3 +269,72 @@ def test_startup_refresh_skipped_when_disabled_or_populated(monkeypatch, tmp_pat
     repo.upsert_fundamentals(snap)
     assert start_fundamentals_bootstrap(repo, svc, enabled=True) is None
     assert svc.runs == 0
+
+
+# --- Tickers, and the way round a refusal ---
+
+
+def test_us_assets_are_asked_for_by_yahoos_ticker():
+    asked = set()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "quoteSummary" in request.url.path or "timeseries" in request.url.path:
+            asked.add(request.url.path.rpartition("/")[2])
+        name = "summary" if "quoteSummary" in request.url.path else "timeseries"
+        return httpx.Response(200, json=_load("ENI.MI", name))
+
+    snap = _provider(handler).fetch("TSLA.US")
+    assert snap.symbol == "TSLA.US" and asked == {"TSLA"}
+
+
+def _statements(request: httpx.Request) -> httpx.Response:
+    if "finance/search" in request.url.path:
+        return httpx.Response(200, json={"quotes": [{"symbol": "TSLA", "sector": "Consumer Cyclical"}]})
+    assert "crumb" not in request.url.params
+
+    def series(name: str, **points: float) -> dict:
+        return {"meta": {"type": [name]}, name: [
+            {"asOfDate": day.replace("_", "-")[1:], "currencyCode": "USD", "reportedValue": {"raw": value}}
+            for day, value in points.items()]}
+
+    return httpx.Response(200, json={"timeseries": {"result": [
+        series("annualOperatingRevenue", d2025_12_31=100.0), series("trailingOperatingRevenue", d2026_09_30=120.0),
+        series("quarterlyOperatingRevenue", d2025_09_30=25.0, d2026_09_30=30.0),
+        series("trailingNetIncome", d2026_09_30=12.0), series("trailingFreeCashFlow", d2025_06_30=-5.0),
+        series("annualFreeCashFlow", d2025_12_31=9.0), series("quarterlyStockholdersEquity", d2026_09_30=60.0),
+        series("quarterlyTotalDebt", d2026_09_30=30.0), series("quarterlyPeRatio", d2026_09_30=20.0)]}})
+
+
+def test_key_figures_from_the_statements_alone():
+    snap = YahooFundamentalsProvider(transport=httpx.MockTransport(_statements)).fetch_statements("TSLA.US")
+    m = snap.metrics
+    assert (m["pe_trailing"], m["roe"], m["debt_to_equity"]) == (20.0, 0.2, 50.0)
+    assert m["profit_margin"] == pytest.approx(0.1) and m["revenue_growth"] == pytest.approx(0.2)
+    assert m["free_cash_flow"] == 9.0, "twelve months ending long ago are older than the last full year"
+    assert snap.annual[0].revenue == 100.0 and snap.sector == "Consumer Cyclical" and snap.currency == "USD"
+    assert "key_figures_worked_out_from_statements" in snap.data_gaps
+
+
+def test_a_refusal_falls_back_to_statements_but_keeps_full_figures(monkeypatch, tmp_path):
+    from investapp.services import yahoo_health
+
+    monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "test.db"))
+    get_settings.cache_clear()
+    init_db()
+    repo = AppRepository()
+    full = _snapshot("ENI.MI", fetched_at="2026-01-01T00:00:00Z")
+    repo.upsert_fundamentals(full)
+
+    class Refusing:
+        asked = []
+
+        def fetch(self, symbol):
+            raise yahoo_health.YahooRefused(429)
+
+        def fetch_statements(self, symbol):
+            self.asked.append(symbol)
+            return _snapshot("ENI.MI").model_copy(update={"symbol": symbol})
+
+    report = FundamentalsService(repo, Refusing()).refresh(["ENI.MI", "TSLA.US"])
+    assert Refusing.asked == ["TSLA.US"] and report.fetched == 1 and report.failed == ["ENI.MI"]
+    assert repo.get_fundamentals(["ENI.MI"])["ENI.MI"].fetched_at == full.fetched_at

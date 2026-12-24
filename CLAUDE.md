@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1314 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1333 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -19,6 +19,7 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `models.py` — `AssetCandidate` (asset_id, symbol, name, asset_type, regions, sectors, risk_level, themes, notes, isin, ter_pct, latest_price, price_currency, price_change_percent, data_source, supported_platforms, asset_categories), `UserProfile`, `SuitabilityProfile`, `WatchlistAddRequest`
 - `storage.py` — `AppRepository`, `init_db()`, `get_connection()` cm
 - `catalog.py` — `load_universe()` (DB-backed active); `load_catalog()` (full, for portfolio.py / isin_lookup.py enrichment — must NOT be the active subset). Both `@lru_cache(maxsize=1)`; cleared by `recompute_active_universe()`. `canonical_symbol("AAPL")` → `AAPL.US`: both add endpoints use it, and `by_symbol()` lets US listings answer to the plain ticker.
+- `services/listings.py` — the wide list: ~126,000 shares, ETFs and funds with ISIN and exchange, to search in, not to follow. Ships as `data/universes/_listings.csv.gz` (`scripts/build_listings.py`, from FinanceDatabase, MIT; rebuild before a release), unpacked into `listings.db` beside the database (not in backups). `search`, `by_isin` (every exchange, the person's own first: `home_exchange(country)`), `search_online` (Yahoo's search, no crumb). `adopt(repo, symbol)` copies one into the catalog (source `listing`, verified) and belongs at every door where a person picks an asset: view, watch, buy, deep dive, Assistant, import. Never load the whole list into `asset_catalog`: `load_catalog()` is read everywhere. `fill_isins` gives catalog rows without an ISIN theirs at start-up; the app's own ISINs always win (`without_mistakes`), since the source mixes up a few share classes. The demo leaves the list out; tests start without it (`conftest.py`)
 - `services/universe_loader.py` — reads `data/universes/*.csv`, thread-safe; `_slugify(symbol) = re.sub(r"[^a-z0-9]+", "-", symbol.lower())`
 - `services/providers.py` — `YahooBatchedQuoteProvider` (100/batch, 4 workers), `YahooQuoteProvider`, `ScreeningEngine`, `_CANDIDATE_LIMIT=400`
 - `services/yahoo_health.py` — last Yahoo refusal (401/403/429) per area (`quotes`, `prices`, `fundamentals`), in memory; `warnings()` feeds the Dashboard and Provider Stack card; 15 min pause after a refused crumb. Batched quotes with no answer fall back to the chart endpoint (one request per symbol, 20 s limit, answers shared 5 min). `fetch_quotes_checked(symbols) → (quotes, unanswered)`: unanswered says nothing about the symbol, so `verify_batch` never counts it as a failure
@@ -37,7 +38,7 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `services/money_split.py` — `split_money(repo, profile, amount)`: new money divided between the plan's core parts (`CORE_ALLOCATIONS`: shares, bonds, cash) by how far each is below target, never selling; one idea per part (largest broad fund held, else a broad fund that fits: `_best`). No AI. With no cash recorded, cash takes its plain share, because bank balances are not in the app. Gold and crypto funds are outside the plan (`part_of_plan` → None)
 - `services/savings_goal.py` — one goal per profile (`savings_goals` table, in backups), `progress()`: status from the portfolio value, the monthly budget and fixed growth after inflation per part of the plan (`_GROWTH`, `_SWING`); all in today's money. No AI, and the goal is never put in a prompt
 - `services/fx.py` — `FxService.rates_to(base, currencies)`; Yahoo pairs `USDEUR=X` cached in `fx_rates`; 15 min cooldown after a failed fetch (stale rates meanwhile); shared module provider
-- `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
+- `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`. Yahoo says `TSLA`, the lists `TSLA.US`: every Yahoo request goes through `_to_yahoo_symbol`. When Yahoo refuses the crumb, `fetch_statements` works the key figures out of the published statements (no crumb; never replaces a full snapshot; marked in `data_gaps`)
 - `services/etf_holdings.py` — `EtfHoldingsService.refresh({isin: name}, max_age)`: full share lists of held ETFs from iShares, Vanguard and Invesco (undocumented website files; a failure keeps the old list and stores the reason). `services/company_exposure.py` — `CompanyExposureService.build()`: each company's weight through ETFs plus direct shares, and ETF overlap (complete lists only); Yahoo's top 10 stands in for a missing list. Lines join on ISIN, cleaned name, or ticker + first word + US/non-US listing
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
 - `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()`
@@ -92,7 +93,7 @@ TIERS (cost partition)
   cold (rest)  → weekly Sun 03:00
 ```
 
-`data_quality`: `unverified` → `verified` (1st successful Yahoo quote) or `dead` (3 failures; hidden from search). Source priority: curated > wikipedia > sec_edgar (lower never overwrites higher).
+`data_quality`: `unverified` → `verified` (1st successful Yahoo quote) or `dead` (3 failures; hidden from search). Source priority: curated > listing > wikipedia > sec_edgar (lower never overwrites higher).
 
 ### Repository methods (storage.py)
 
@@ -175,7 +176,7 @@ One card: search input and "Analyse this segment" → sticky filter bar → rank
 _explorerState = {
   query: '',
   view: 'ranked',     // 'ranked' | 'catalog' — drives _scrollToView AND forces needsCatalog
-  filters: { type, sector, score, risk, index, region }  // all 'all' by default
+  filters: { type, sector, score, risk, index, region, exchange }  // all 'all' by default
 }
 _explorerGen = 0                 // race-condition counter for stale API responses
 _explorerScrollLockUntil = 0     // suppresses auto-minimize during smart-scroll
@@ -192,7 +193,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 ### `_applyExplorer()` pipeline
 
-1. `needsCatalog = view==='catalog' || query || index!=='all' || region!=='all' || sector!=='all'`
+1. `needsCatalog = view==='catalog' || query || index!=='all' || region!=='all' || exchange!=='all' || sector!=='all'`
 2. If `needsCatalog`: fetch `/api/universe/search?limit=500&verified_only=false&q=&asset_type=&sector=&index=&region=`. Race-guard via `_explorerGen` (bail if newer call superseded). Build `apiSymbols = Set(results.symbol.lower)`. On error, `apiSymbols=null` (graceful — ranked list not API-gated).
 3. Filter `.market-board-entry` cards client-side: `type` (membership on `data-asset-types`), `sector` (`data-sectors`), `score` (`data-score-tier`), `risk` (`data-risk`), query substring on symbol/name/ISIN, AND `apiSymbols.has(symbol)` when set — **this is how Index/Region/Sector narrow the ranked list**.
 4. Dim sections carrying `.filter-ranked-hint` (Score + Risk only) when ranked is empty in catalog mode. Anchored via `hint.closest('.filter-section')` — NOT a `.filter-double` selector, because Asset Type/View is also a `.filter-double`.
@@ -225,8 +226,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 ## API endpoints
 
-- `GET /api/universe/search?q=&index=&asset_type=&region=&sector=&limit=50&verified_only=false` → `{total, results:[{symbol, name, active, tier, index_memberships, regions, sectors, verified_at, latest_price, ...}]}`. Markets Explorer passes `limit=500` in catalog mode so the symbol set covers the full active universe for ranked-list gating.
-- `GET /api/universe/indices` → `{total, groups:[{label, chips:[{kind, value, label, count}]}]}` — groups Type / Region / Index. Region chip values: `"United States"`, `"Europe"`, `"Asia"`, `"Global"`, `"Emerging Markets"`. Index chip values: codes (`"SP500"`, `"FTSE_MIB"`, …).
+- `GET /api/universe/search?q=&index=&asset_type=&region=&sector=&exchange=&online=&limit=50&verified_only=false`: the catalog, then (without `verified_only` or `index`) the wide list; `exchange` is a ticker suffix or `US`; `online=true` adds Yahoo's search (`online_failed`) → `{total, results:[{symbol, name, active, tier, index_memberships, regions, sectors, verified_at, latest_price, ...}]}`. Markets Explorer passes `limit=500` in catalog mode so the symbol set covers the full active universe for ranked-list gating.
+- `GET /api/universe/indices` → `{total, groups:[{label, chips:[{kind, value, label, count}]}]}` — groups Type / Region / Index / Exchange. Region chip values: `"United States"`, `"Europe"`, `"Asia"`, `"Global"`, `"Emerging Markets"`. Index chip values: codes (`"SP500"`, `"FTSE_MIB"`, …).
 - `POST /api/universe/viewed/{symbol}` → `{ok: true}`
 - `GET /api/system/catalog-status` → `{verified, active, has_catalog, building}`
 - `POST /api/system/initialize-catalog?include_web=false` → `{status, verified, active, message}`

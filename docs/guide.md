@@ -121,6 +121,10 @@ into hot/warm/cold tiers by cost: hot symbols get a live quote every monitoring 
 warm refreshes daily, cold weekly — so screening a large universe doesn't mean hammering
 the API on every cycle.
 
+Beyond the catalog, about 126,000 more shares, ETFs and funds can be found by name, ticker or ISIN. They come with
+the app in one file (`data/universes/_listings.csv.gz`) and are priced only when you open, watch or buy one. To make
+the file again from its source, run `python scripts/build_listings.py`.
+
 ## The assistant
 
 A new install opens with a few questions and builds your profile from the answers. After that, type

@@ -13,6 +13,7 @@ import operator
 import re
 
 from investapp.catalog import load_catalog
+from investapp.services import listings
 
 CURRENCIES = r"(?:[€$£]|euros?|eur|dollars?|usd|pounds?|gbp|chf|sterling|franken|francs?|franchi|dólares|dollari)"
 _UNIT = r"(?:shares?|units?|pieces?|azioni|quote|actions|parts|aktien|anteile|acciones)"
@@ -69,6 +70,9 @@ _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, as
 def _is_listed(token: str) -> bool:
     """Whether a word is the ticker or ISIN of an asset in the lists."""
     wanted = token.upper()
+    # Of the wide list only ISINs count: many of its tickers are plain numbers, like an amount.
+    if listings.valid_isin(wanted) and listings.by_isin(wanted):
+        return True
     return any(wanted in (a.symbol.upper(), a.symbol.upper().split(".")[0], (a.isin or "").upper())
                for a in load_catalog())
 

@@ -28,7 +28,7 @@ from investapp.models import (
     FundamentalsSnapshot,
     NewsItem,
 )
-from investapp.services import market_context
+from investapp.services import listings, market_context
 from investapp.services.ai_budget import BudgetExceeded
 from investapp.services.ai_client import AiNotConfigured, AiRefusal
 from investapp.services.ai_payload import render, snapshot_view, weights_view
@@ -168,6 +168,7 @@ class DeepDiveService:
         self._news, self._prices = news or NewsService(), prices or YahooQuoteProvider()
         self._fundamentals = fundamentals or FundamentalsService(repo)
         self._macro, self._portfolio = macro, portfolio or PortfolioService()
+        listings.adopt(repo, symbol)
         entry = repo.get_catalog_entry(symbol) or {}
         self._asset = {
             "name": entry.get("name"), "asset_type": entry.get("asset_type"),

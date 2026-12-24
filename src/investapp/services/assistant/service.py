@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from investapp.catalog import load_catalog
 from investapp.models import AssetCandidate
-from investapp.services import exclusions
+from investapp.services import exclusions, listings
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import checkup, commands, holding_changes, reminders
 from investapp.services.assistant.assets import MAX_MATCHES, find_assets, similar_assets
@@ -177,19 +177,35 @@ class AssistantService:
         self._understood.append(found)
         return found
 
+    def _everywhere(self, phrase: str, followed: list[AssetCandidate]) -> list[AssetCandidate]:
+        """The app's lists, then the wide list. A fund found under a foreign listing is offered with the
+        one on the person's own exchange, unless the ticker says which one is meant."""
+        found = find_assets(phrase, load_catalog()) or followed
+        stored = self._repo.get_profile()
+        home = listings.home_exchange(stored[0].country) if stored else None
+        exact = "." in phrase and len(found) == 1
+        if not found:
+            hits = listings.search(phrase, home=home, limit=200)
+            return find_assets(phrase, [listings.candidate(h) for h in hits])
+        if len(found) == 1 and not exact and found[0].asset_type != "stock" and found[0].isin \
+                and home is not None and listings.suffix(found[0].symbol) != home:
+            found += [listings.candidate(h) for h in listings.by_isin(found[0].isin, home) if h["suffix"] == home]
+        return found
+
     def _match(self, text: str, phrase: str, held: bool) -> AssetCandidate:
         """The one asset the phrase means, or a question. Followed assets are tried first."""
         found = find_assets(phrase, self.followed())
         if held and not found:
             raise _Ask(Reply(text=f"I don't find {phrase} among the assets you follow."))
         if len(found) != 1 and not held:
-            found = find_assets(phrase, load_catalog()) or found
+            found = self._everywhere(phrase, found)
         if len(found) == 1:
+            listings.adopt(self._repo, found[0].symbol)
             return found[0]
         spot = re.compile(re.escape(phrase), re.IGNORECASE)
 
         def choices(assets: list[AssetCandidate]) -> list[Choice]:
-            return [Choice(label=f"{a.symbol}, {a.name}", send=spot.sub(lambda _: a.symbol, text, count=1))
+            return [Choice(label=f"{a.symbol}, {a.name}, {listings.exchange_name(a.symbol)}", send=spot.sub(lambda _: a.symbol, text, count=1))
                     for a in assets[:MAX_MATCHES]]
 
         if not found:

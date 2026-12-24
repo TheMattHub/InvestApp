@@ -1,15 +1,13 @@
-from functools import lru_cache
+"""An ISIN -> the product and every exchange it trades on."""
+import logging
 
 import httpx
 
 from investapp.catalog import load_catalog
-from investapp.models import AssetCandidate, IsinLookupResult
+from investapp.models import AssetCandidate, IsinListing, IsinLookupResult
+from investapp.services import listings
 
-
-@lru_cache(maxsize=1)
-def _catalog_by_isin() -> dict[str, AssetCandidate]:
-    """Lazy ISIN → AssetCandidate index built from the full catalog."""
-    return {a.isin.upper(): a for a in load_catalog() if a.isin}
+logger = logging.getLogger(__name__)
 
 # Bloomberg exchange codes used by OpenFIGI → InvestApp region labels.
 _EXCH_TO_REGIONS: dict[str, list[str]] = {
@@ -61,44 +59,63 @@ _TYPE_MAP: dict[str, str] = {
     "Note": "bond",
 }
 
+# Bloomberg exchange codes -> the suffix Yahoo, and so InvestApp, uses. A ticker on an exchange that is
+# not here would never get a price.
+_EXCH_TO_SUFFIX = {
+    "US": "", "UN": "", "UW": "", "UQ": "", "UR": "", "UA": "", "UP": "", "IM": ".MI", "GY": ".DE", "GF": ".F",
+    "FP": ".PA", "NA": ".AS", "BB": ".BR", "PL": ".LS", "ID": ".IR", "LN": ".L", "SE": ".SW", "SW": ".SW",
+    "SM": ".MC", "AV": ".VI", "SS": ".ST", "DC": ".CO", "FH": ".HE", "NO": ".OL", "PW": ".WA", "CT": ".TO",
+    "AT": ".AX", "JT": ".T", "HK": ".HK", "SP": ".SI",
+}
+
 _OPENFIGI_URL = "https://api.openfigi.com/v3/mapping"
 
 
 class IsinLookupService:
-    def lookup(self, isin: str) -> IsinLookupResult:
-        isin = isin.strip().upper()
+    def lookup(self, isin: str, home: str | None = None) -> IsinLookupResult:
+        """`home` is the ticker suffix of the exchange the person usually buys on."""
+        isin = listings.typed_isin(isin) or isin.strip().upper()
         if not isin:
             return IsinLookupResult(isin=isin, found=False, source="not_found")
 
-        # 1. Check our own catalog first — instant, no network.
-        catalog = _catalog_by_isin()
-        if isin in catalog:
-            asset = catalog[isin]
-            return IsinLookupResult(
-                isin=isin,
-                found=True,
-                source="catalog",
-                symbol=asset.symbol,
-                name=asset.name,
-                asset_type=asset.asset_type,
-                regions=asset.regions,
-                sectors=asset.sectors,
-                themes=asset.themes,
-                price_currency=asset.price_currency,
-                confidence="high",
-            )
+        known = [a for a in load_catalog() if (a.isin or "").upper() == isin]
+        have = {a.symbol.upper().removesuffix(".US") for a in known}
+        wide = [listings.candidate(r) for r in listings.by_isin(isin, home)]
+        found = known + [a for a in wide if a.symbol.upper() not in have]
+        source, confidence = "catalog" if known else "listing", "high"
+        if not found:
+            source, confidence = "yahoo", "medium"
+            try:
+                found = [listings.candidate(r) for r in listings.search_online(isin)]
+            except Exception:
+                logger.warning("Yahoo's search did not answer", exc_info=True)
+        if found:
+            return self._result(isin, found, source, confidence, home)
 
-        # 2. Fall back to OpenFIGI for ISINs outside our catalog.
         try:
-            result = self._openfigi_lookup(isin)
+            result = self._openfigi_lookup(isin, home)
             if result is not None:
                 return result
         except Exception:
-            pass
-
+            logger.warning("OpenFIGI did not answer", exc_info=True)
         return IsinLookupResult(isin=isin, found=False, source="not_found", confidence="low")
 
-    def _openfigi_lookup(self, isin: str) -> IsinLookupResult | None:
+    @staticmethod
+    def _result(isin: str, found: list[AssetCandidate], source: str, confidence: str,
+                home: str | None) -> IsinLookupResult:
+        # The app's own entry describes the product best (sectors, themes). The exchange is the person's.
+        about = found[0]
+        if about.asset_type == "stock" and listings.suffix(about.symbol) == "" and source == "catalog":
+            home = ""  # an American company followed here: its copies abroad are rarely the ones bought
+        found = sorted(found, key=lambda a: listings.suffix(a.symbol) != home)
+        return IsinLookupResult(
+            isin=isin, found=True, source=source, symbol=found[0].symbol, name=about.name,
+            asset_type=about.asset_type, regions=about.regions, sectors=about.sectors, themes=about.themes,
+            price_currency=found[0].price_currency, confidence=confidence,
+            listings=[IsinListing(symbol=a.symbol, exchange=listings.exchange_name(a.symbol),
+                                  price_currency=a.price_currency) for a in found])
+
+    def _openfigi_lookup(self, isin: str, home: str | None = None) -> IsinLookupResult | None:
         with httpx.Client(timeout=8.0) as client:
             response = client.post(
                 _OPENFIGI_URL,
@@ -112,7 +129,12 @@ class IsinLookupService:
         if not payload or "data" not in payload[0] or not payload[0]["data"]:
             return None
 
-        entry = payload[0]["data"][0]
+        entries = payload[0]["data"]
+        suffixes = {e.get("exchCode"): _EXCH_TO_SUFFIX[e["exchCode"]] for e in entries
+                    if e.get("exchCode") in _EXCH_TO_SUFFIX and e.get("ticker")}
+        usable = [e for e in entries if e.get("exchCode") in suffixes]
+        usable.sort(key=lambda e: suffixes[e["exchCode"]].lstrip(".") != home)
+        entry = (usable or entries)[0]
         ticker: str | None = entry.get("ticker")
         name: str | None = entry.get("name")
         exch_code: str = entry.get("exchCode", "")
@@ -122,18 +144,20 @@ class IsinLookupService:
         asset_type = _TYPE_MAP.get(security_type, "stock")
         regions = _EXCH_TO_REGIONS.get(exch_code, [])
 
-        # Build a composite symbol hint (e.g. "AAPL.US") when both parts are available.
-        symbol_hint: str | None = None
-        if ticker and exch_code:
-            symbol_hint = f"{ticker}.{exch_code}"
-        elif ticker:
-            symbol_hint = ticker
+        def yahoo(e: dict) -> str:
+            base = e["ticker"].rstrip("/").replace("/", "-").replace(" ", "-")
+            if suffixes[e["exchCode"]] == ".HK":
+                base = base.zfill(4)
+            return base + suffixes[e["exchCode"]]
+
+        symbols = list(dict.fromkeys(yahoo(e) for e in usable))
 
         return IsinLookupResult(
             isin=isin,
             found=True,
             source="openfigi",
-            symbol=symbol_hint,
+            symbol=symbols[0] if symbols else ticker,
+            listings=[IsinListing(symbol=x, exchange=listings.exchange_name(x)) for x in symbols],
             name=name,
             asset_type=asset_type,
             regions=regions,
@@ -141,5 +165,5 @@ class IsinLookupService:
             themes=[],
             price_currency=currency,
             confidence="medium",
-            notes="Sector not available from ISIN lookup — select manually if needed for allocation tracking.",
+            notes="Only the name and ticker are known. Check them, and add the sector if you want it counted.",
         )

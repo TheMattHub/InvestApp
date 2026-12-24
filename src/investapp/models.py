@@ -681,10 +681,18 @@ class TransactionChange(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class IsinListing(BaseModel):
+    """One exchange a product trades on."""
+    symbol: str
+    exchange: str
+    price_currency: str | None = None
+
+
 class IsinLookupResult(BaseModel):
     isin: str
     found: bool
-    source: str  # "catalog", "openfigi", "not_found"
+    source: str  # "catalog", "listing", "yahoo", "openfigi", "not_found"
+    listings: list[IsinListing] = Field(default_factory=list)  # the person's own exchange first
     symbol: str | None = None
     name: str | None = None
     asset_type: str | None = None
@@ -692,7 +700,7 @@ class IsinLookupResult(BaseModel):
     sectors: list[str] = Field(default_factory=list)
     themes: list[str] = Field(default_factory=list)
     price_currency: str | None = None
-    confidence: str = "low"  # "high" (catalog), "medium" (openfigi), "low" (unknown)
+    confidence: str = "low"  # "high" (catalog, listing), "medium" (yahoo, openfigi), "low" (unknown)
     notes: str = ""
 
 

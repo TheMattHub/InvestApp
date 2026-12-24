@@ -2360,10 +2360,11 @@ class AppRepository:
     ) -> int:
         """Insert or update catalog rows. Each entry is (candidate, source, index_codes).
 
-        Curated rows always win over wikipedia/sec_edgar on conflict.
+        Curated rows always win on conflict, then listings, wikipedia and sec_edgar. A row without an
+        ISIN keeps the one stored, which may come from the wide list (services/listings.py).
         Returns the number of rows written."""
         now = _utc_now()
-        _source_priority = {"curated": 0, "wikipedia": 1, "sec_edgar": 2}
+        _source_priority = {"curated": 0, "listing": 1, "wikipedia": 2, "sec_edgar": 3}
         count = 0
         with get_connection() as conn:
             for candidate, source, index_codes in entries:
@@ -2408,7 +2409,7 @@ class AppRepository:
                         sectors_json = excluded.sectors_json,
                         themes_json = excluded.themes_json,
                         risk_level = excluded.risk_level,
-                        isin = excluded.isin,
+                        isin = COALESCE(excluded.isin, asset_catalog.isin),
                         ter_pct = excluded.ter_pct,
                         price_currency = excluded.price_currency,
                         supported_platforms_json = excluded.supported_platforms_json,
@@ -2466,8 +2467,10 @@ class AppRepository:
         sector: str | None = None,
         limit: int = 50,
         verified_only: bool = True,
+        exchange: str | None = None,
     ) -> list[dict]:
-        """Search the asset catalog by symbol/name/ISIN substring.
+        """Search the asset catalog: every word of `q` in the symbol, the name or the ISIN.
+        `exchange` is a ticker suffix such as "MI", or "US" for listings in the United States.
 
         Returns dicts with catalog fields + index_memberships list.
         Filters are additive: index_code, asset_type, region, and sector all apply together."""
@@ -2503,8 +2506,14 @@ class AppRepository:
             conditions.append("c.sectors_json LIKE ?")
             params.append(f"%{sector}%")
 
-        if q:
-            needle = f"%{q.lower()}%"
+        if exchange == "US":
+            conditions.append("(c.symbol NOT LIKE '%.%' OR c.symbol LIKE '%.US')")
+        elif exchange:
+            conditions.append("c.symbol LIKE ?")
+            params.append(f"%.{exchange}")
+
+        for word in q.lower().split():
+            needle = f"%{word}%"
             conditions.append(
                 "(LOWER(c.symbol) LIKE ? OR LOWER(c.name) LIKE ? "
                 "OR (c.isin IS NOT NULL AND LOWER(c.isin) LIKE ?))"
@@ -2516,11 +2525,11 @@ class AppRepository:
         sql = f"""
             SELECT c.*,
                    GROUP_CONCAT(m.index_code) AS index_memberships_str,
-                   ps.price AS latest_price
+                   ps.price AS latest_price, ps.price_currency AS quoted_in
             FROM asset_catalog c
             LEFT JOIN asset_index_memberships m ON c.symbol = m.symbol
             LEFT JOIN (
-                SELECT symbol, price
+                SELECT symbol, price, price_currency
                 FROM asset_price_snapshots
                 WHERE recorded_at = (
                     SELECT MAX(p2.recorded_at)
@@ -2556,7 +2565,8 @@ class AppRepository:
                 "risk_level": row["risk_level"],
                 "isin": row.get("isin"),
                 "ter_pct": row.get("ter_pct"),
-                "price_currency": row.get("price_currency"),
+                # London prices come in pence (GBp), whatever the list says.
+                "price_currency": row.get("quoted_in") or row.get("price_currency"),
                 "source": row["source"],
                 "data_quality": row["data_quality"],
                 "verified_at": row.get("verified_at"),
@@ -2614,6 +2624,17 @@ class AppRepository:
                 """,
                 (now, now, symbol),
             )
+
+    def catalog_without_isin(self) -> list[dict]:
+        """[{symbol, name}] of the rows that lack an ISIN."""
+        with get_connection() as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT symbol, name FROM asset_catalog WHERE isin IS NULL OR isin = ''").fetchall()]
+
+    def set_catalog_isins(self, isins: dict[str, str]) -> None:
+        with get_connection() as conn:
+            conn.executemany("UPDATE asset_catalog SET isin = ? WHERE symbol = ?",
+                             [(isin, symbol) for symbol, isin in isins.items()])
 
     def mark_catalog_viewed(self, symbol: str) -> None:
         """Record that a user viewed this symbol; used by recompute_active_universe()."""
