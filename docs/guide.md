@@ -135,7 +135,7 @@ of your broker's page or app. Your browser reads them on your own device, the pi
 and you check each line beside the picture first.
 
 It also **keeps your records in order**. "Worth a look" lists missing purchase prices, limits you are
-above and answers that contradict each other. Type "remind me every month to invest" for a reminder. Both can
+above and answers that contradict each other. Type "remind me every month to invest" for a reminder and "remove the reminder to invest" to end it. Both can
 reach you by email or Telegram; the check-up message names assets but no amounts.
 
 If you set up an AI under **Settings**, you can also ask it questions about strategies, products and
@@ -192,7 +192,9 @@ pip install -e ".[ai]"
 - **Guardrails:** amounts are computed locally within caps (single stock, sector/theme fund,
   sector, region, and per-region/per-sector overrides). An AI may tighten a cap at once; a
   looser cap waits for your approval, and outer bounds are set by you only.
-- **Budget:** a hard monthly cap (default $90), with an estimate before every on-demand run.
+- **Budget:** a hard monthly cap (default $90), with an estimate before every on-demand run. The price of the
+  Claude models you choose is read from Anthropic's price page every day and shown in Settings. A model whose price
+  can't be found counts at the highest known price, so the cap still holds.
 - **Privacy:** cloud providers never receive amounts, quantities or cost basis. Prompts are
   built from allow-listed fields only, and portfolio weights (percentages) are shared only if
   you opt in. A local OpenAI-compatible model (e.g. Ollama, LM Studio) skips these limits

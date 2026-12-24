@@ -30,6 +30,7 @@ from investapp.storage import AppRepository
 
 EXAMPLES = ["I own 10 VWCE at 110, bought in March 2024", "Watch Apple and Enel", "Less risk",
             "I can invest 300 a month"]
+_REMINDERS_SHOWN = 10
 _RISKS = ["conservative", "balanced", "growth", "aggressive"]
 _SLEEVES = {"global_equities": "shares", "bonds": "bonds", "cash_or_short_duration": "cash"}
 
@@ -57,7 +58,31 @@ class Reply(BaseModel):
     done: bool = False  # something was set that is not a change to the records, such as a reminder
     sources: list[Source] = Field(default_factory=list)
     cost_usd: float | None = None  # set when an AI answered
+    told: str | None = Field(default=None, exclude=True)  # what the AI may know of it, where the text says too much
     also: list["Reply"] = Field(default_factory=list)  # changes and questions that came up on the way
+
+
+_STATUS = {"proposed": "not done yet, it waits for the person to press “Make this change” or “Cancel”",
+           "applied": "done", "dismissed": "cancelled by the person, nothing was changed", "undone": "undone"}
+
+
+def status_text(found: ChangeSet) -> str:
+    """The title only: the lines hold the person's figures."""
+    return f"{found.title}: {_STATUS[found.status]}."
+
+
+def outcome(reply: Reply) -> str:
+    """What came of a request, for the AI to know. Empty when there is nothing to tell."""
+    if reply.told is not None:
+        return reply.told
+    if reply.done:
+        return reply.text
+    if reply.change_set:
+        return status_text(reply.change_set)
+    if reply.choices:
+        buttons = f" with the button “{reply.choices[0].label}”" if reply.choices[0].confirms else " with buttons to choose from"
+        return f"Not done yet. The app asks the person “{reply.text}”{buttons}, and waits for a press."
+    return f"The app answered: {reply.text}" if reply.text else ""
 
 
 class _Ask(Exception):
@@ -90,7 +115,7 @@ class AssistantService:
         try:
             intent = commands.parse(text)
             if self._talk and (intent is None or text.endswith("?") or self._is_about_an_unknown_tag(intent)):
-                if intent is None or intent.kind not in ("show", "help", "import", "remind", "reminders", "checkup"):
+                if intent is None or intent.kind not in ("show", "help", "import", "remind", "unremind", "reminders", "checkup"):
                     return self._talk(text)
             if intent is None:
                 return Reply(text="I didn't understand that. I read short requests like these:",
@@ -214,7 +239,7 @@ class AssistantService:
 
     def _do_help(self, text: str) -> Reply:
         return Reply(text="I can set up your profile, add or correct what you own, keep your watchlist "
-                          "and change your limits. I can stop automatic trading. For example:",
+                          "and change your limits. I can stop automatic trading. For example:", told="",
                      choices=[Choice(label=e, send=e) for e in EXAMPLES])
 
     def _do_setup(self, text: str) -> Reply:
@@ -224,16 +249,45 @@ class AssistantService:
         return Reply(text="", start_import=True)
 
     def _do_remind(self, text: str, what: str, due: str, repeat: str | None, day: int) -> Reply:
-        what, row = what[0].upper() + what[1:], {"due": due, "repeat": repeat}
+        what = what[0].upper() + what[1:]
+        row = {"created_at": None, "text": what, "due": due, "repeat": repeat, "day": day}
         if self._always_ask:
             return Reply(text=f"Shall I remind you on {reminders.describe(row)}: {what}?",
                          choices=[Choice(label="Set this reminder", send=text, confirms=True)])
         if len(self._repo.list_reminders()) >= reminders.MAX_REMINDERS:
             raise InvalidChange(f"You have {reminders.MAX_REMINDERS} reminders already. Remove one first.")
-        self._repo.add_reminder(what, due, repeat, day)
+        found = self.log.propose(f"Set the reminder “{what}”", [reminders.change(None, row)],
+                                 "ai" if self._from_ai else "request")
+        if found.status == "proposed":  # it touches no records, so it is set at every level, with Undo
+            found = self.log.apply(found.set_id)
         where = "in the app and through your alerts" if self._has_channel() else \
             "in the app. For an email or Telegram message, turn one on under Notifications"
-        return Reply(text=f"I will remind you on {reminders.describe(row)}: {what}. You will see it {where}.", done=True)
+        return Reply(text=f"I will remind you on {reminders.describe(row)}: {what}. You will see it {where}.",
+                     change_set=found, done=True)
+
+    def _do_unremind(self, text: str, words: list[str], every: bool, number: int | None) -> Reply:
+        rows = self._repo.list_reminders()
+        if number is not None:
+            found = [r for r in rows if r["reminder_id"] == number]
+            if not found:
+                return Reply(text="This reminder is gone already.")
+        else:
+            found = reminders.matching(rows, words)
+        if not rows:
+            return Reply(text="You have no reminders.")
+        if len(found) == 1 or (found and every):
+            return self.remove_reminders(found)
+        shown = (found or rows)[:_REMINDERS_SHOWN]
+        ask = "Which reminder do you mean?" if found else "I don't find that reminder. Is it one of these?"
+        if len(found or rows) > len(shown):
+            ask += " There are more, listed on this page under Reminders."
+        return Reply(text=ask, choices=[
+            Choice(label=f"{r['text']}, {reminders.describe(r)}", send=f"Remove reminder #{r['reminder_id']}")
+            for r in shown])
+
+    def remove_reminders(self, rows: list[dict]) -> Reply:
+        title = f"Remove the reminder “{rows[0]['text']}”" if len(rows) == 1 else f"Remove {len(rows)} reminders"
+        return self.offer(title, [reminders.change(r, None) for r in rows])
 
     def _has_channel(self) -> bool:
         prefs = self._saved_or_default().notification_preferences
@@ -249,7 +303,8 @@ class AssistantService:
         found = checkup.check(self._repo)
         if not found:
             return Reply(text="Everything looks in order.")
-        return Reply(text="\n".join(["This is worth a look:", *(f"- **{f.title}.** {f.detail}" for f in found)]),
+        return Reply(told="The app listed what its check-up found.",
+                     text="\n".join(["This is worth a look:", *(f"- **{f.title}.** {f.detail}" for f in found)]),
                      choices=[Choice(label=f.action, send=f.send) for f in found if f.send][:MAX_MATCHES])
 
     def _do_pause_trading(self, text: str) -> Reply:

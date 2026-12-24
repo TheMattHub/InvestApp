@@ -32,6 +32,7 @@ from investapp.routers.universe import router as universe_router
 from investapp.routers.virtual_portfolios import router as virtual_portfolios_router
 from investapp.routers.watchlist import router as watchlist_router
 from investapp.services import (
+    ai_prices,
     company_exposure,
     exclusions,
     portfolio_assessment,
@@ -222,6 +223,17 @@ def _build_scheduler(workflow: MonitoringWorkflow) -> BackgroundScheduler:
         hour=8,
         minute=0,
         id="monthly_portfolio_assessment",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    # Current prices of the Claude models, for the AI budget. Resolved at run time so tests can stub it.
+    scheduler.add_job(
+        lambda: ai_prices.run_daily(),
+        trigger="interval",
+        days=1,
+        next_run_time=datetime.now(UTC),
+        id="refresh_ai_prices",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

@@ -14,6 +14,7 @@ from investapp.models import FundamentalsSnapshot, NewsItem, PeriodFigures
 from investapp.routers import ai as ai_router
 from investapp.services import ai_budget, market_context
 from investapp.services.ai_budget import AiBudget, BudgetExceeded
+from investapp.services.ai_prices import BUILT_IN
 from investapp.services.ai_client import AiClient, AiRefusal
 from investapp.services.ai_privacy import PrivacyViolation
 from investapp.services.analysis import deep_dive as dd
@@ -161,7 +162,7 @@ def test_all_three_calls_are_reserved_before_the_first(repo) -> None:
     service.run()
     # The estimate shown covers the reservation, which covers every call at its limit.
     assert 0 < 90 - left[0] <= estimate
-    out_price = ai_budget.PRICES_PER_MTOK[api.calls[0]["model"]][1]
+    out_price = BUILT_IN[api.calls[0]["model"]].output
     assert 90 - left[0] > sum(c["max_tokens"] for c in api.calls) * out_price / 1e6
     assert ai_budget._reservations == {}
     assert budget.remaining(2) == pytest.approx(90 - repo.sum_ai_cost("2000"))

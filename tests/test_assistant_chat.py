@@ -235,6 +235,16 @@ def test_the_ai_cannot_loosen_limits_undo_or_reach_anything_else(repo) -> None:
                      "get_practice", "request_trade"}
 
 
+def test_a_reply_that_breaks_the_format_is_asked_for_once_more(talk, repo) -> None:
+    broken = says(call("request_change", command="watch VOW3.DE"), stop="schema_enforcement_failed")
+    reply, fake = talk("tell me about dividends", broken, says("They are payouts."))
+    assert reply["text"] == "They are payouts." and reply["also"] == []
+    assert fake.sent[0]["messages"] == fake.sent[1]["messages"]
+    assert reply["cost_usd"] == pytest.approx(0.006)  # both replies are billed
+    reply, fake = talk("tell me about bonds", broken, broken, says("too late"), conversation="c")
+    assert "did not answer" in reply["text"] and len(fake.sent) == 2
+
+
 def test_failures_are_said_plainly_and_leave_a_usable_history(talk, repo) -> None:
     fake = FakeAnthropic((RuntimeError("boom"), "", {}), says("Hello."), says("x", stop="refusal"))
     reply, _ = talk("talk to me about dividends", fake=fake)
@@ -274,6 +284,84 @@ def test_a_local_model_gets_the_real_figures_and_no_web_search(repo) -> None:
     assert [m["role"] for m in sent[1]["messages"]] == ["system", "user", "assistant", "tool"]
     assert "ENEL.MI" in sent[1]["messages"][-1]["content"]
     assert {t["type"] for t in sent[0]["tools"]} == {"function"}
+
+
+# --- What the app does without the AI --------------------------------------------------------
+
+def _last_sent(fake) -> str:
+    return fake.sent[-1]["messages"][-1]["content"]
+
+
+def test_the_ai_learns_what_the_app_did_without_it(talk, repo) -> None:
+    fake = FakeAnthropic(says("Set one if you like."), says("Yes, it is set."), says("Fine."))
+    talk("how do I keep investing regularly", fake=fake)
+    talk("remind me every month to invest", fake=fake)
+    assert len(fake.sent) == 1 and len(repo.list_reminders()) == 1
+    talk("so is that reminder there now or not", fake=fake)
+    sent = _last_sent(fake)
+    assert "Done by the app" in sent and "remind me every month to invest" in sent and "I will remind you on [D1]" in sent
+    assert fake.sent[1]["messages"][:1] == fake.sent[0]["messages"]  # the history only grew
+    talk("thanks, that is all I wanted", fake=fake)
+    assert "Done by the app" not in _last_sent(fake)  # told once
+
+
+def test_the_ai_learns_about_buttons_without_the_figures(talk, repo) -> None:
+    client = TestClient(create_app())
+    fake = FakeAnthropic(says("Ok."), says("Ok."))
+    first = talk("I own 43 VWCE at 101.57", conversation="c")[0]["change_set"]
+    second = talk("watch Enel", conversation="c")[0]["change_set"]
+    client.post(f"/api/assistant/changes/{first['set_id']}/apply?conversation=c")
+    client.post(f"/api/assistant/changes/{second['set_id']}/dismiss?conversation=c")
+    client.post(f"/api/assistant/changes/{first['set_id']}/undo?conversation=c")
+    talk("what did I just change here", fake=fake, conversation="c")
+    sent = _last_sent(fake)
+    assert "Add VWCE.DE: not done yet" in sent and "Add VWCE.DE: done." in sent and "Add VWCE.DE: undone." in sent
+    assert "Add to your watchlist: cancelled by the person" in sent
+    assert "I own [N1] VWCE at [N2]" in sent and "43" not in sent and "101.57" not in sent
+    talk("and in this other conversation", fake=fake, conversation="d")
+    assert "Done by the app" not in _last_sent(fake)
+
+
+def test_the_ai_learns_when_a_reminder_is_removed_in_the_list(talk, repo) -> None:
+    talk("remind me every month to invest", conversation="c")
+    number = repo.list_reminders()[0]["reminder_id"]
+    TestClient(create_app()).delete(f"/api/assistant/reminders/{number}?conversation=c")
+    _, fake = talk("which reminders do I still have then", says(call("get_situation")), says("None."), conversation="c")
+    assert "Remove the reminder “Invest”: done." in fake.sent[0]["messages"][0]["content"]
+    assert '"reminders":"none"' in fake.everything_sent().replace('\\"', '"')
+
+
+def test_the_checkup_text_stays_with_the_person(talk, repo) -> None:
+    service = service_module.AssistantService(repo)
+    service.log.apply(service.handle("I own 43 VWCE").change_set.set_id)
+    talk("check my records", conversation="c")
+    _, fake = talk("which of those matters most to me", says("Ok."), conversation="c")
+    assert "listed what its check-up found." in _last_sent(fake) and "worth a look" not in _last_sent(fake)
+
+
+def test_what_happened_is_kept_when_the_ai_fails(talk) -> None:
+    fake = FakeAnthropic((RuntimeError("boom"), "", {}), says("Ok."))
+    talk("remind me every month to invest", fake=fake)
+    talk("is it set now or is it not", fake=fake)
+    talk("is it set now or is it not", fake=fake)
+    assert "I will remind you" in _last_sent(fake)
+
+
+def test_a_waiting_question_is_described_as_it_is(talk, repo, monkeypatch) -> None:
+    monkeypatch.setattr(tools, "_news", NS(fetch_market_news=lambda: [NS(published_at="2026-12-22", title="News")]))
+    reply, fake = talk("sure, set that one up for me", says(call("get_markets", symbol="")),
+                       says(call("request_change", command="remind me every month to invest")), says("Press the button."))
+    result = json.dumps(fake.sent[2]["messages"][-1], default=lambda o: vars(o), ensure_ascii=False)
+    assert "Shall I remind you on [D1], then every month: Invest?" in result and "Set this reminder" in result
+    assert "which one" not in result and not repo.list_reminders() and reply["also"][0]["choices"]
+
+
+def test_the_ai_can_ask_to_remove_a_reminder(talk, repo) -> None:
+    talk("remind me every month to invest")
+    reply, fake = talk("I was only trying that out, take it away again", says(
+        call("get_situation")), says(call("request_change", command="remove the reminder to invest")), says("Please confirm."))
+    assert reply["also"][0]["change_set"]["status"] == "proposed" and len(repo.list_reminders()) == 1
+    assert "[[\\\"Invest\\\",\\\"[D1], then every month\\\"]]" in fake.everything_sent()
 
 
 # --- Names and voice -------------------------------------------------------------------------

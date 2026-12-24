@@ -1728,6 +1728,7 @@
           const j = await r.json();
           if (r.ok && j.ok) {
             showBuildToast('Settings saved.');
+            if (providerEl.value === 'anthropic') _loadAiPrices('POST');  // looks the chosen models up
             for (const k of secretKeys) {
               const el = document.getElementById(fields[k]);
               if (el && el.value) { secretIsSet[k] = true; el.value = ''; el.placeholder = 'set (type to replace)'; }
@@ -1788,6 +1789,33 @@
     const is = name => document.getElementById('mcp-' + name).checked;
     _connection('PUT', '/shares', { profile: is('profile'), holdings: is('holdings'), weights: is('weights') && is('holdings') });
   }
+
+  // ── AI prices ─────
+  async function _loadAiPrices(method) {
+    const note = document.getElementById('cfg-ai-price-note');
+    if (!note) return;
+    if (method === 'POST') note.textContent = 'Checking the current prices…';
+    try {
+      const r = await fetch('/api/ai/prices', { method, credentials: 'same-origin' });
+      if (!r.ok) throw new Error(r.status);
+      const p = await r.json();
+      const usd = v => '$' + Number(v).toLocaleString(_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+      for (const [use, c] of Object.entries(p.chosen)) {
+        const rates = `${usd(c.input)} in, ${usd(c.output)} out per million tokens`;
+        document.getElementById('cfg-ai-price-' + use).textContent =
+          c.source === 'highest' ? `No price found for ${c.model}. It counts at the highest known price (${rates}), so the budget still holds.`
+          : c.looks_wrong ? `${rates}. The price on Anthropic's page looks wrong, so this one from the app is used.`
+          : rates + (c.long_over ? ', more for very long requests.' : '.');
+      }
+      document.getElementById('cfg-ai-models').innerHTML = p.models.map(m => `<option value="${_esc(m)}"></option>`).join('');
+      note.textContent = (p.problem ? p.problem + ' ' : '') + (p.checked_at
+        ? `Prices from Anthropic's price page, checked on ${_day(p.checked_at)}. InvestApp checks them every day.`
+        : 'These are the prices that came with this version of InvestApp.');
+    } catch (e) {
+      note.textContent = 'The prices could not be loaded.';
+    }
+  }
+  _loadAiPrices('GET');
 
   // ── AI test connection + spend meter ─────
   document.getElementById('cfg-ai-test-btn')?.addEventListener('click', async () => {
@@ -2715,8 +2743,8 @@
     _loadUpkeep();
   }
   async function _removeReminder(id) {
-    try { await _asFetch('/reminders/' + id, null, 'DELETE'); } catch (e) { /* gone already */ }
-    _loadUpkeep();
+    try { await _asFetch(`/reminders/${id}?conversation=${_asTalk}`, null, 'DELETE'); } catch (e) { /* gone already */ }
+    _refreshAssistantSide();
   }
   async function setWeeklyCheckup(box) {
     try { await _asFetch('/weekly', { on: box.checked }, 'PUT'); }
@@ -2848,7 +2876,7 @@
 
   async function decideChange(id, action, force) {
     try {
-      const set = await _asFetch(`/changes/${id}/${action}${force ? '?force=true' : ''}`, null, 'POST');
+      const set = await _asFetch(`/changes/${id}/${action}?conversation=${_asTalk}${force ? '&force=true' : ''}`, null, 'POST');
       _syncChange(set);
       _drawAssistantLog();
       if (action !== 'dismiss') await _refreshAssistantSide();
@@ -3013,7 +3041,7 @@
     }
     if (_asStep + by < _asState.setup.length) { _asStep += by; _drawSetup(); return; }
     try {
-      const reply = await _asFetch('/setup', _asAnswers);
+      const reply = await _asFetch('/setup?conversation=' + _asTalk, _asAnswers);
       _closeSetup();
       await _afterReply(reply);
     } catch (e) { document.getElementById('as-setup-error').textContent = e.message; }

@@ -10,6 +10,7 @@ from investapp.services import portfolio_assessment as assessment_svc
 from investapp.services import practice_ai
 from investapp.services.ai_budget import AiBudget, _month_start_iso
 from investapp.services.ai_client import AiClient
+from investapp.services.ai_prices import PriceBook
 from investapp.services.analysis import deep_dive, scorecard, slot
 from investapp.services.analysis.runner import analyse_symbols, shortlist_size
 from investapp.services.analysis.segment_report import build_report, estimate
@@ -59,6 +60,26 @@ def ai_status() -> JSONResponse:
         "by_job_type": _repository.ai_cost_by_job_type(since),
         "share_portfolio_weights": settings.get_bool("ai_share_portfolio_weights"),
     })
+
+
+def _price_overview(settings: AppSettingsService) -> JSONResponse:
+    return JSONResponse(PriceBook(_repository).overview({
+        "default": settings.get("ai_model_default"), "thorough": settings.get("ai_model_thorough")}))
+
+
+@router.get("/prices")
+def ai_prices() -> JSONResponse:
+    """The chosen models' prices as last known. No network."""
+    return _price_overview(AppSettingsService(_repository))
+
+
+@router.post("/prices")
+def refresh_ai_prices() -> JSONResponse:
+    """Read Anthropic's price page now. Without Claude as the provider it is not contacted."""
+    settings = AppSettingsService(_repository)
+    if settings.get("ai_provider") == "anthropic":
+        PriceBook(_repository).refresh()
+    return _price_overview(settings)
 
 
 @router.get("/scorecard")

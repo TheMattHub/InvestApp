@@ -152,7 +152,7 @@ _TOOLS = [
           command="One short request in this form: 'I own 10 VWCE.DE at 110.50 on 2024-03-15', 'bought 5 AAPL at 200', "
                   "'sold 5 AAPL', 'sold half of my AAPL', 'remove AAPL', 'watch ENEL.MI', 'stop watching ENEL.MI', "
                   "'correct the price of AAPL to 200', 'less risk', 'risk to growth', 'monthly budget 300', "
-                  "'no energy stocks', 'prefer technology', 'max 4% per stock', 'remind me every month to invest'. Numbers without a thousands separator"),
+                  "'no energy stocks', 'prefer technology', 'max 4% per stock', 'remind me every month to invest', 'remove the reminder to invest'. Numbers without a thousands separator"),
     _tool("get_practice"),
     _tool("request_trade", "Ask for one trade with pretend money in a practice portfolio. The person decides in "
           "InvestApp. You are not told the outcome; get_practice may show it later.", reads=False,

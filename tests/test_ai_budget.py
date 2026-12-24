@@ -39,8 +39,8 @@ def test_cost_sonnet():
 
 
 def test_cost_cache_and_batch():
-    assert cost_usd("claude-opus-5-5", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.40)
-    assert cost_usd("claude-opus-5-5", 0, 0, cache_read_tokens=1_000_000, batch=True) == pytest.approx(0.20)
+    assert cost_usd("claude-opus-5-5", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.20)
+    assert cost_usd("claude-opus-5-5", 0, 0, cache_read_tokens=1_000_000, batch=True) == pytest.approx(0.10)
     assert cost_usd("claude-opus-5-5", 0, 0, cache_write_tokens=1_000_000) == pytest.approx(5.00)
 
 

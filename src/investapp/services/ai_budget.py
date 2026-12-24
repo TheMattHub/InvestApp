@@ -1,21 +1,16 @@
 """Hard monthly AI spend cap: pricing, tier shares and in-flight reservations."""
 import threading
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from investapp.models import AiUsage
+from investapp.services.ai_prices import BUILT_IN, ModelPrice, find_price, highest
 from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
 
-# USD per million tokens: (input, output). Local models are not priced here; callers skip the ledger.
-PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
-    "claude-haiku-5-5": (0.10, 0.50),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-opus-5-5": (4.00, 20.00),
-}
-_CACHE_READ_FACTOR = 0.1
-_CACHE_WRITE_FACTOR = 1.25
 _BATCH_FACTOR = 0.5
+
 
 class BudgetExceeded(Exception):
     pass
@@ -25,6 +20,18 @@ class UnknownModelPrice(Exception):
     pass
 
 
+def _total(rates: tuple[float, float, float, float], input_tokens: int, output_tokens: int,
+           cache_read_tokens: int, cache_write_tokens: int, batch: bool) -> float:
+    in_price, out_price, read_price, write_price = rates
+    total = (
+        input_tokens * in_price
+        + output_tokens * out_price
+        + cache_read_tokens * read_price
+        + cache_write_tokens * write_price
+    ) / 1_000_000
+    return total * _BATCH_FACTOR if batch else total
+
+
 def cost_usd(
     model: str,
     input_tokens: int,
@@ -32,35 +39,22 @@ def cost_usd(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     batch: bool = False,
+    prices: Mapping[str, ModelPrice] = BUILT_IN,
 ) -> float:
     """Full-precision cost. An unpriced model raises: never silently priced at 0."""
-    prices = PRICES_PER_MTOK.get(model)
-    if prices is None:
+    price = find_price(prices, model)
+    if price is None:
         raise UnknownModelPrice(f"No price known for model {model!r}")
-    in_price, out_price = prices
-    total = (
-        input_tokens * in_price
-        + output_tokens * out_price
-        + cache_read_tokens * in_price * _CACHE_READ_FACTOR
-        + cache_write_tokens * in_price * _CACHE_WRITE_FACTOR
-    ) / 1_000_000
-    return total * _BATCH_FACTOR if batch else total
+    rates = price.rates(input_tokens + cache_read_tokens + cache_write_tokens)
+    return _total(rates, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, batch)
 
 
 def worst_case_cost_usd(
     input_tokens: int, output_tokens: int, cache_read_tokens: int = 0, cache_write_tokens: int = 0,
-    batch: bool = False,
+    batch: bool = False, prices: Mapping[str, ModelPrice] = BUILT_IN,
 ) -> float:
-    """Cost at the highest known input and output prices, for usage on a model with no price."""
-    in_price = max(p[0] for p in PRICES_PER_MTOK.values())
-    out_price = max(p[1] for p in PRICES_PER_MTOK.values())
-    total = (
-        input_tokens * in_price
-        + output_tokens * out_price
-        + cache_read_tokens * in_price * _CACHE_READ_FACTOR
-        + cache_write_tokens * in_price * _CACHE_WRITE_FACTOR
-    ) / 1_000_000
-    return total * _BATCH_FACTOR if batch else total
+    """Cost at the highest known price of each kind, for usage on a model with no price."""
+    return _total(highest(prices), input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, batch)
 
 
 # Reservations are process-wide on purpose: two AiBudget instances (or threads) in one process
