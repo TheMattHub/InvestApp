@@ -31,7 +31,7 @@ def ask(method, url, body=None, form=None):
     status, headers, answer = asyncio.run(engine.ask(method, url, sent, kind))
     engine.settle()
     return {"status": status, "to": headers.get("location"),
-            "body": json.loads(answer) if headers.get("content-type") == "application/json" else len(answer)}
+            "body": json.loads(answer) if answer and headers.get("content-type") == "application/json" else len(answer)}
 
 def top():
     from investapp.storage import AppRepository
@@ -59,7 +59,8 @@ out["found"] = ask("GET", "/api/universe/search?q=IT0003121677&verified_only=fal
 out["online"] = ask("GET", "/api/universe/search?q=zzzqqq&verified_only=false&online=true")
 out["opened"] = ask("POST", "/api/universe/viewed/CE.MI")
 out["opened_chart"] = ask("GET", "/api/prices/CE.MI?horizon=1a")
-bond = ask("GET", "/api/universe/search?q=btp&verified_only=false")["body"]["results"][0]["symbol"]
+bonds = ask("GET", "/api/universe/search?q=btp&verified_only=false")["body"]["results"]
+bond = next(b["symbol"] for b in bonds if b["symbol"] == b["isin"])
 out["bond_price"] = ask("PUT", "/api/prices/" + bond, {"price": 101.5})
 print("\\n" + json.dumps(out))
 """
