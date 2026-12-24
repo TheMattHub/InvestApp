@@ -89,6 +89,42 @@ def typed_isin(text: str) -> str | None:
     return joined if _ISIN_RE.fullmatch(joined) else None
 
 
+# What people call a company or an index -> the words the lists use for it.
+_KNOWN_AS = {
+    "credem": "credito emiliano", "tim": "telecom italia", "google": "alphabet", "facebook": "meta platforms",
+    "sp500": "s&p 500", "s&p500": "s&p 500", "stm": "stmicroelectronics",
+}
+_ENDINGS = frozenset("spa sa ag nv plc inc corp ltd se".split())
+
+
+def meanings(q: str) -> list[str]:
+    """What to search for when someone types `q`: the name the lists use first, then the words as typed.
+    "Eni Spa" is searched as "eni", because the lists write S.p.A."""
+    words = q.split()
+    short = " ".join(w for w in words if w.lower().replace(".", "") not in _ENDINGS) if len(words) > 1 else q
+    known = _KNOWN_AS.get((short or q).strip().lower())
+    return [known, short or q] if known else [short or q]
+
+
+def typed_ticker(repo, typed: str, currency: str | None = None) -> str:
+    """The listing meant by a ticker typed by hand. Without an ending such as ".MI" the app reads a US
+    ticker; when there is none, or the price was in another currency, the person's own exchange is meant."""
+    from investapp.catalog import symbol_index
+
+    ticker = typed.strip().upper()
+    stored = repo.get_profile()
+    home = home_exchange(stored[0].country) if stored else None
+    if "." in ticker or not home or valid_isin(ticker) or repo.get_asset_row(ticker) is not None:
+        return ticker
+    at_home = f"{ticker}.{home}"
+    listed = symbol_index().get(at_home)
+    traded_in = listed.price_currency if listed else (get(at_home) or {}).get("currency")
+    if traded_in is None:
+        return ticker
+    abroad = ticker in symbol_index() or get(ticker) is not None
+    return at_home if not abroad or (currency or "").strip().upper() == traded_in.upper() else ticker
+
+
 def suffix(symbol: str) -> str:
     """"MI" for "SWDA.MI"; "" for a US listing, which the app's lists write "AAPL.US"; BOND for a bond."""
     if valid_isin(symbol.upper()):

@@ -11,7 +11,7 @@
       <h2>Export backup</h2>
       <p class="text-sm text-muted" style="margin-bottom:16px;">
         Downloads a <code>.json</code> file containing your profile, watchlist, holdings, alert history,
-        and the last 20 recommendation snapshots. Price snapshots and job logs are left out,
+        and the last 20 recommendation snapshots. Market prices and job logs are left out,
         because the app fetches them again.
       </p>
       <a href="/api/data/export" class="btn btn-primary" download>{{ ic('download') }}Download backup
@@ -94,6 +94,7 @@
           <li>Investment profile and preferences</li>
           <li>Watchlist and holdings, with every trade and dividend</li>
           <li>Savings goal</li>
+          <li>Prices you typed for single bonds</li>
           <li>Alert history</li>
           <li>The last 20 rankings</li>
         </ul>
@@ -101,7 +102,7 @@
       <div>
         <h3 style="margin-bottom:8px;">Not included</h3>
         <ul class="text-sm text-muted" style="padding-left:18px;display:grid;gap:4px;">
-          <li>Price snapshots (re-fetched from market)</li>
+          <li>Market prices, because the app fetches them again</li>
           <li>Practice portfolios, trading settings and limits, AI history</li>
           <li>Reminders and the assistant's list of changes</li>
           <li>Settings, keys and passwords</li>

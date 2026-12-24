@@ -2,7 +2,7 @@ symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_curr
 ACKB.BR,Ackermans & van Haaren,stock,Belgium|Europe,diversified,growth,,,,EUR,,
 AED.BR,Aedifica,stock,Belgium|Europe,diversified,growth,,,,EUR,,
 AGS.BR,Ageas,stock,Belgium|Europe,diversified,growth,,,,EUR,,
-APAM.BR,Aperam,stock,Belgium|Europe,diversified,growth,,,,EUR,,
+APAM.AS,Aperam,stock,Belgium|Europe,diversified,growth,,LU0569974404,,EUR,,
 AZE.BR,Azelis Group,stock,Belgium|Europe,diversified,growth,,,,EUR,,
 DIE.BR,D'Ieteren,stock,Belgium|Europe,diversified,growth,,,,EUR,,
 ELI.BR,Elia Group,stock,Belgium|Europe,diversified,growth,,,,EUR,,

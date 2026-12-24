@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from test_assistant import ASSETS, _asset
 
 from investapp.app import create_app
+from investapp.models import TransactionInput
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.assistant import checkup as checkup_module
 from investapp.services.assistant import commands, reminders
@@ -15,6 +16,7 @@ from investapp.services.assistant.masking import Vault
 from investapp.services.assistant.tools import ToolBox
 from investapp.services.notifications import NotificationService
 from investapp.services.profile import ProfileService
+from investapp.services.transactions import TransactionService
 from investapp.storage import AppRepository, init_db
 
 TODAY = date(2026, 12, 22)  # a Tuesday
@@ -309,3 +311,43 @@ def test_with_several_reminders_it_asks_which_one(repo) -> None:
     picked = service.handle(next(c.send for c in reply.choices if c.label.startswith("Call")))
     assert picked.change_set.title == "Remove the reminder “Call the bank”"
     assert "gone already" in service.handle("remove reminder #99").text
+
+
+def _odd_titles():
+    return {f.key: f.detail for f in checkup_module.check(AppRepository()) if f.key.startswith("odd-price")}
+
+
+def _buy(symbol, price, currency="EUR", day="2025-02-03", kind="etf"):
+    TransactionService().apply(add=[TransactionInput(
+        kind="buy", symbol=symbol, name=symbol, asset_id=symbol.lower(), asset_type=kind, quantity=10,
+        price=price, currency=currency, traded_at=day)])
+
+
+def _close(repo, symbol, day, price, currency="EUR"):
+    repo.bulk_save_price_snapshots([{"symbol": symbol, "recorded_at": day, "price": price, "price_currency": currency}])
+
+
+def test_pence_recorded_as_pounds_are_pointed_out(repo) -> None:
+    _close(repo, "BARC.L", "2025-02-04", 291, "GBp")
+    _buy("BARC.L", 290, "GBP")
+    assert "100 pence are 1 pound" in _odd_titles()["odd-price:BARC.L"]
+
+
+def test_ordinary_prices_and_splits_are_not_pointed_out(repo) -> None:
+    for symbol, close in (("ENEL.MI", 7.0), ("AAPL.US", 12.0)):
+        _close(repo, symbol, "2025-02-03", close)
+    _buy("ENEL.MI", 5.5)
+    _buy("AAPL.US", 120)  # as paid that day; the closes count the ten-for-one split since
+    assert "odd-price:AAPL.US" in _odd_titles()
+    repo.save_splits("AAPL.US", {"2025-06-10": (10, 1)})
+    assert _odd_titles() == {}
+
+
+def test_a_bond_recorded_as_money_is_pointed_out(repo) -> None:
+    from investapp.storage import get_connection
+    isin = "IT0005508590"
+    _buy(isin, 0.995, kind="bond")
+    assert _odd_titles() == {}
+    with get_connection() as db:  # as recorded before the app knew single bonds
+        db.execute("UPDATE watchlist_entries SET entry_price = 99.5")
+    assert "percent of its nominal value" in _odd_titles()[f"odd-price:{isin}"]

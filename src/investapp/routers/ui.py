@@ -1,11 +1,13 @@
+import re
 from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 
-from investapp.catalog import by_symbol, canonical_symbol, load_catalog
+from investapp.catalog import by_symbol, canonical_symbol, load_catalog, symbol_index
 from investapp.config import SOURCE_URL, get_settings
 from investapp.models import (
     ExperienceLevel,
@@ -25,6 +27,7 @@ from investapp.routers.watchlist import first_buy
 from investapp.services import bonds, exclusions, listings, yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
+from investapp.services.assistant.setup import CURRENCIES
 from investapp.services.discovery import DiscoveryService
 from investapp.services.monitoring_board import MonitoringBoardService
 from investapp.services.platforms import NOT_SOLD_LABEL, TradingPlatformService
@@ -163,6 +166,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
         "provider_candidates": discovery_summary.candidates[:4],
         "provider_macro_context": discovery_summary.macro_context,
         "age_ranges": AGE_RANGE_OPTIONS,
+        "currency_options": list(dict.fromkeys([*CURRENCIES, profile.base_currency])),
         "risk_tolerances": [item.value for item in RiskTolerance],
         "investment_horizons": [item.value for item in InvestmentHorizon],
         "objective_options": [item.value for item in InvestmentObjective],
@@ -181,6 +185,7 @@ def _build_ui_context(request: Request) -> dict[str, object]:
         "liquidity_need_options": LIQUIDITY_NEED_OPTIONS,
         "trading_style_options": TRADING_STYLE_OPTIONS,
         "ter_limit_options": TER_LIMIT_OPTIONS,
+        "status_failed": "failed" in request.query_params,
         "status_message": request.query_params.get("message"),
         "not_sold_label": NOT_SOLD_LABEL,
         "exclusion_help": exclusions.HOW_TOPICS_WORK,
@@ -236,44 +241,50 @@ def save_profile_from_form(
     daily_digest_enabled: bool = Form(False),
     instant_alerts_enabled: bool = Form(False),
 ) -> RedirectResponse:
-    profile = UserProfile(
-        display_name=display_name,
-        age_range=age_range,
-        country=country,
-        base_currency=base_currency,
-        trading_style=TradingStyle(trading_style),
-        lump_sum_amount=lump_sum_amount,
-        monthly_budget=monthly_budget,
-        risk_tolerance=RiskTolerance(risk_tolerance),
-        investment_horizon=InvestmentHorizon(investment_horizon),
-        objectives=[InvestmentObjective(item) for item in objectives],
-        preferred_regions=preferred_regions,
-        preferred_sectors=preferred_sectors,
-        excluded_sectors=[
-            item.strip() for item in excluded_sectors.split(",") if item.strip()
-        ],
-        preferred_assets=preferred_assets or ["etf", "stock", "bond", "index"],
-        trading_platforms=trading_platforms,
-        max_ter_pct=float(max_ter_pct) if max_ter_pct.strip() else None,
-        dividend_preference=dividend_preference,
-        esg_preference=esg_preference,
-        suitability_profile=SuitabilityProfile(
-            investing_experience=ExperienceLevel(investing_experience),
-            income_stability=IncomeStability(income_stability),
-            emergency_fund_months=emergency_fund_months,
-            liquidity_need=LiquidityNeed(liquidity_need),
-            max_drawdown_comfort=max_drawdown_comfort,
-            needs_portfolio_income=needs_portfolio_income,
-        ),
-        notification_preferences=NotificationPreferences(
-            email_enabled=email_enabled,
-            email_address=email_address.strip() or None,
-            telegram_enabled=telegram_enabled,
-            telegram_chat_id=telegram_chat_id.strip() or None,
-            daily_digest_enabled=daily_digest_enabled,
-            instant_alerts_enabled=instant_alerts_enabled,
-        ),
-    )
+    try:
+        profile = UserProfile(
+            display_name=display_name,
+            age_range=age_range,
+            country=country,
+            base_currency=base_currency,
+            trading_style=TradingStyle(trading_style),
+            lump_sum_amount=lump_sum_amount,
+            monthly_budget=monthly_budget,
+            risk_tolerance=RiskTolerance(risk_tolerance),
+            investment_horizon=InvestmentHorizon(investment_horizon),
+            objectives=[InvestmentObjective(item) for item in objectives],
+            preferred_regions=preferred_regions,
+            preferred_sectors=preferred_sectors,
+            excluded_sectors=[
+                item.strip() for item in re.split("[,;]", excluded_sectors) if item.strip()
+            ],
+            preferred_assets=preferred_assets or ["etf", "stock", "bond", "index"],
+            trading_platforms=trading_platforms,
+            max_ter_pct=float(max_ter_pct) if max_ter_pct.strip() else None,
+            dividend_preference=dividend_preference,
+            esg_preference=esg_preference,
+            suitability_profile=SuitabilityProfile(
+                investing_experience=ExperienceLevel(investing_experience),
+                income_stability=IncomeStability(income_stability),
+                emergency_fund_months=emergency_fund_months,
+                liquidity_need=LiquidityNeed(liquidity_need),
+                max_drawdown_comfort=max_drawdown_comfort,
+                needs_portfolio_income=needs_portfolio_income,
+            ),
+            notification_preferences=NotificationPreferences(
+                email_enabled=email_enabled,
+                email_address=email_address.strip() or None,
+                telegram_enabled=telegram_enabled,
+                telegram_chat_id=telegram_chat_id.strip() or None,
+                daily_digest_enabled=daily_digest_enabled,
+                instant_alerts_enabled=instant_alerts_enabled,
+            ),
+        )
+    except ValueError as exc:  # pydantic's ValidationError is one
+        wrong = exc.errors()[0] if isinstance(exc, ValidationError) else {"loc": ("form",), "msg": str(exc)}
+        field = str(wrong["loc"][-1]).replace("_", " ")
+        query = urlencode({"message": f"Your profile was not saved. Check {field}: {wrong['msg']}.", "failed": 1})
+        return RedirectResponse(url=f"/?{query}", status_code=303)
     _repository.save_profile(profile)
     exclusions.refresh_soon(_repository)
     _monitoring_workflow.run_monitoring_cycle()
@@ -349,7 +360,7 @@ def add_to_watchlist_from_ui(
         except ValueError:
             pass
 
-    sym = symbol.strip().upper()
+    sym = listings.typed_ticker(_repository, symbol, price_currency)
     listings.adopt(_repository, sym)
     if not _repository.is_on_watchlist(DEFAULT_PROFILE_ID, sym):
         sym = canonical_symbol(sym)
@@ -391,6 +402,8 @@ def add_to_watchlist_from_ui(
         msg = f"{sym} is already on your watchlist."
     else:
         msg = f"{sym} added to watchlist."
+    if (entry is not None or buy is not None) and sym.upper() not in symbol_index():
+        msg += " No list knows this ticker, so it may get no price. Search for the asset in Markets to find the right one."
 
     query = urlencode({"message": msg})
     return RedirectResponse(url=f"/?{query}", status_code=303)

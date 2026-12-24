@@ -4,6 +4,7 @@ Fetches symbol-specific headlines and general market news, classifies
 sentiment with a keyword heuristic, and caches results in-memory for
 4 hours so the feed is not hammered on every page load or monitoring cycle.
 """
+import logging
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -12,6 +13,8 @@ import httpx
 
 from investapp.models import NewsItem
 from investapp.services.providers import _to_yahoo_symbol
+
+logger = logging.getLogger(__name__)
 
 _POSITIVE_WORDS = frozenset({
     "rises", "surges", "gains", "beats", "record", "upgrade", "rallies",
@@ -29,6 +32,7 @@ _NEGATIVE_WORDS = frozenset({
 })
 
 _CACHE_TTL_SECONDS = 4 * 3600  # 4 hours
+_RETRY_SECONDS = 5 * 60  # after a request that failed
 
 _BROWSER_HEADERS = {
     "User-Agent": (
@@ -92,9 +96,10 @@ def _parse_rss(xml_text: str, symbol: str | None = None) -> list[NewsItem]:
 class _CacheEntry:
     items: list[NewsItem]
     fetched_at: float = field(default_factory=time.time)
+    failed: bool = False
 
     def is_fresh(self) -> bool:
-        return (time.time() - self.fetched_at) < _CACHE_TTL_SECONDS
+        return (time.time() - self.fetched_at) < (_RETRY_SECONDS if self.failed else _CACHE_TTL_SECONDS)
 
 
 class NewsService:
@@ -102,6 +107,11 @@ class NewsService:
 
     def __init__(self) -> None:
         self._cache: dict[str, _CacheEntry] = {}
+
+    def unavailable(self) -> bool:
+        """Whether every recent request failed, so that no headlines does not mean no news."""
+        recent = [e for e in self._cache.values() if e.is_fresh()]
+        return bool(recent) and all(e.failed for e in recent)
 
     def fetch_news_for_symbols(self, symbols: list[str], max_symbols: int = 6) -> list[NewsItem]:
         """Fetch recent news headlines for up to `max_symbols` tickers."""
@@ -126,15 +136,17 @@ class NewsService:
             return entry.items
 
         items: list[NewsItem] = []
+        failed = False
         try:
             with httpx.Client(timeout=8.0, follow_redirects=True, headers=_BROWSER_HEADERS) as client:
                 response = client.get("https://finance.yahoo.com/rss/topfinancenews")
                 response.raise_for_status()
                 items = _parse_rss(response.text)
         except Exception:
-            pass
+            logger.warning("Yahoo's news did not answer", exc_info=True)
+            failed = True
 
-        self._cache[cache_key] = _CacheEntry(items=items)
+        self._cache[cache_key] = _CacheEntry(items=items, failed=failed)
         return items
 
     def fetch_all(self, symbols: list[str]) -> list[NewsItem]:
@@ -171,6 +183,7 @@ class NewsService:
             return entry.items
 
         items: list[NewsItem] = []
+        failed = False
         try:
             response = client.get(
                 "https://finance.yahoo.com/rss/headline",
@@ -179,7 +192,8 @@ class NewsService:
             response.raise_for_status()
             items = _parse_rss(response.text, symbol=key)
         except Exception:
-            pass
+            logger.warning("Yahoo's news did not answer", exc_info=True)
+            failed = True
 
-        self._cache[key] = _CacheEntry(items=items)
+        self._cache[key] = _CacheEntry(items=items, failed=failed)
         return items

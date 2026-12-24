@@ -1,6 +1,5 @@
 symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_currency,supported_platforms,notes
 AC.PA,Accor,stock,France|Europe,diversified,growth,,,,EUR,,
-MT.AS.PA,ArcelorMittal,stock,France|Europe,diversified,growth,,,,EUR,,
 EN.PA,Bouygues,stock,France|Europe,diversified,growth,,,,EUR,,
 BVI.PA,Bureau Veritas,stock,France|Europe,diversified,growth,,,,EUR,,
 CA.PA,Carrefour,stock,France|Europe,diversified,growth,,,,EUR,,

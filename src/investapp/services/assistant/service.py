@@ -21,6 +21,7 @@ from investapp.services.assistant.changes import (
     asset_change,
     cap_change,
     new_row,
+    number_text,
     profile_changes,
 )
 from investapp.services.assistant.setup import SetupAnswers, profile_values
@@ -118,7 +119,11 @@ class AssistantService:
                 if intent is None or intent.kind not in ("show", "help", "import", "remind", "unremind", "reminders", "checkup"):
                     return self._talk(text)
             if intent is None:
-                return Reply(text="I didn't understand that. I read short requests like these:",
+                meant = commands.without_slips(text)
+                if meant and self._readable(meant):
+                    return Reply(text="Did you mean this?", choices=[Choice(label=meant, send=meant)])
+                return Reply(text="I didn't understand that. Without an AI I read only short requests like these. For "
+                                  "questions and free conversation, choose an AI in Settings.",
                              choices=[Choice(label=e, send=e) for e in EXAMPLES])
             return getattr(self, f"_do_{intent.kind}")(text, **intent.args)
         except _Ask as ask:
@@ -129,8 +134,17 @@ class AssistantService:
         except (commands.CommandError, InvalidChange, ChangeConflict) as exc:
             return Reply(text=str(exc))
 
+    @staticmethod
+    def _readable(text: str) -> bool:
+        try:
+            return commands.parse(text) is not None
+        except ValueError:  # understood, with something left to ask
+            return True
+
     def _is_about_an_unknown_tag(self, intent: commands.Intent) -> bool:
         """"Avoid losing money in a crash" reads like "avoid energy" to the rules."""
+        if intent.kind == "exclude" and self._several(intent.args["tag"]):
+            return False
         return intent.kind in ("exclude", "allow", "prefer") and intent.args["tag"] not in self._tags() \
             and (intent.kind == "prefer" or exclusions.topic(intent.args["tag"]) is None) \
             and intent.args["tag"] not in {r.lower() for r in REGION_OPTIONS}
@@ -208,14 +222,21 @@ class AssistantService:
         found = find_assets(phrase, load_catalog()) or followed
         stored = self._repo.get_profile()
         home = listings.home_exchange(stored[0].country) if stored else None
-        exact = "." in phrase and len(found) == 1
         if not found:
-            hits = listings.search(phrase, home=home, limit=200)
-            return find_assets(phrase, [listings.candidate(h) for h in hits])
-        if len(found) == 1 and not exact and found[0].asset_type != "stock" and found[0].isin \
-                and home is not None and listings.suffix(found[0].symbol) != home:
-            found += [listings.candidate(h) for h in listings.by_isin(found[0].isin, home) if h["suffix"] == home]
-        return found
+            for words in listings.meanings(phrase):
+                hits = listings.search(words, home=home, limit=200)
+                if found := find_assets(words, [listings.candidate(h) for h in hits], best_first=True):
+                    break
+        if home is None or "." in phrase and len(found) == 1:
+            return found
+
+        def at_home(a: AssetCandidate) -> bool:
+            return a.asset_type != "stock" and listings.suffix(a.symbol) == home
+
+        for isin in dict.fromkeys(a.isin for a in found if a.isin and a.asset_type != "stock"):
+            if not any(at_home(a) for a in found if a.isin == isin):
+                found = found + [listings.candidate(h) for h in listings.by_isin(isin, home) if h["suffix"] == home]
+        return sorted(found, key=lambda a: not at_home(a))
 
     def _match(self, text: str, phrase: str, held: bool) -> AssetCandidate:
         """The one asset the phrase means, or a question. Followed assets are tried first."""
@@ -257,6 +278,19 @@ class AssistantService:
         return Reply(text="I can set up your profile, add or correct what you own, keep your watchlist "
                           "and change your limits. I can stop automatic trading. For example:", told="",
                      choices=[Choice(label=e, send=e) for e in EXAMPLES])
+
+    def _do_thanks(self, text: str) -> Reply:
+        return Reply(text="You're welcome.", told="")
+
+    def _do_hint(self, text: str, about: str) -> Reply:
+        return Reply(told="", text={
+            "dividend": "I can't record dividends from here yet. On the Portfolio page, open the holding and press "
+                        "Dividend. A broker's file with dividends can be imported too.",
+            "price_alert": "I can't watch for a price yet. I can remind you on a day, for example: remind me every "
+                           "month to check my portfolio.",
+            "amount": "I record shares, not amounts of money. Tell me how many you got and at what price, for example: "
+                      "I bought 4 VWCE at 125.",
+        }[about])
 
     def _do_setup(self, text: str) -> Reply:
         return Reply(text="Let's go through a few questions.", start_setup=True)
@@ -356,7 +390,17 @@ class AssistantService:
         return tags | {"banks": "financials", "tech": "technology", "real estate": "real-estate",
                        "mining": "materials", "oil": "energy", "pharma": "healthcare"}
 
+    def _several(self, tag: str) -> list[str]:
+        """The sectors and topics in "weapons and gambling"; nothing unless each of several is known."""
+        parts = [p.strip() for p in re.split(r",|\band\b", tag) if p.strip()]
+        found = [exclusions.topic(p) or self._tags().get(p) for p in parts]
+        return list(dict.fromkeys(found)) if len(parts) > 1 and all(found) else []
+
     def _do_exclude(self, text: str, tag: str) -> Reply:
+        if several := self._several(tag):
+            p = self._saved_or_default()
+            return self._do_profile(text, excluded_sectors=list(dict.fromkeys([*p.excluded_sectors, *several])),
+                                    preferred_sectors=[s for s in p.preferred_sectors if s not in several])
         topic = exclusions.topic(tag)
         sector = topic or self._tags().get(tag)
         if sector is None:
@@ -444,6 +488,13 @@ class AssistantService:
         if quantity <= 0:
             raise InvalidChange("The number of shares has to be above zero.")
         found = self._asset(text, asset)
+        if price is not None and currency is None and found.price_currency in ("GBP", "GBp") \
+                and listings.suffix(found.symbol) == "L":
+            shown = re.search(rf"(?:\bat|@)\s*{commands._NUM}", text, re.IGNORECASE)
+            if shown:  # London shows prices in pence, and nobody says so
+                raise _Ask(Reply(text=f"London prices are usually in pence. Is {number_text(price)} in pence or in pounds?", choices=[
+                    Choice(label=unit.capitalize(), send=f"{text[:shown.end()]} {unit}{text[shown.end():]}")
+                    for unit in ("pence", "pounds")]))
         before = self._repo.get_asset_row(found.symbol)
         held = bool(before and before["holding"])
         notes = []

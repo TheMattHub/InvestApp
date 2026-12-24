@@ -433,3 +433,48 @@ def test_a_new_install_opens_on_the_setup_without_a_made_up_person(client, repo)
     assert "Set up your profile first" in client.post("/dashboard/monitoring").text
     repo.save_profile(ProfileService().default_profile())
     assert ": 'dashboard');" in client.get("/").text
+
+
+# --- Everyday wording ------------------------------------------------------------------------
+
+def test_a_misspelt_request_is_offered_not_carried_out(assistant, repo) -> None:
+    for typed, meant in (("whatch enel", "watch enel"), ("remnd me to invest tomorrow", "remind me to invest tomorrow")):
+        reply = assistant.handle(typed)
+        assert [c.send for c in reply.choices] == [meant] and reply.change_set is None
+    assert repo.get_watchlist() == []
+    assert commands.without_slips("WATC Enel") is None  # capitals may be a ticker
+
+
+@pytest.mark.parametrize("text, words", [
+    ("I received a dividend of 20 euro from enel", "record dividends"),
+    ("Enel paid me a dividend of 12", "record dividends"),
+    ("alert me when enel goes below 6", "watch for a price"),
+    ("add 200 euro of VWCE", "not amounts of money"),
+    ("thanks!", "welcome"),
+    ("hi", "For example"),
+    ("what is an etf?", "choose an AI in Settings"),
+])
+def test_what_it_cannot_do_is_said_plainly(assistant, repo, text, words) -> None:
+    reply = assistant.handle(text)
+    assert words in reply.text and reply.change_set is None and repo.get_watchlist() == []
+
+
+def test_pages_and_greetings_are_read() -> None:
+    assert commands.parse("open settings").args["page"] == "config"
+    assert commands.parse("how much do I have?").args["page"] == "portfolio"
+    assert commands.parse("Hello, watch Enel").args["assets"] == ["Enel"]
+
+
+def test_several_things_to_leave_out_in_one_request(assistant, repo) -> None:
+    _do(assistant, "leave out weapons and gambling")
+    assert repo.get_profile()[0].excluded_sectors == ["weapons", "gambling"]
+
+
+def test_a_london_price_without_a_currency_is_asked(assistant, monkeypatch) -> None:
+    lloyds = _asset("LLOY.L", "Lloyds Banking Group plc", currency="GBP")
+    monkeypatch.setattr(service_module, "load_catalog", lambda: [*ASSETS, lloyds])
+    reply = assistant.handle("bought 20 LLOY.L at 55 on 2025-02-03")
+    assert reply.change_set is None and [c.label for c in reply.choices] == ["Pence", "Pounds"]
+    _do(assistant, reply.choices[0].send)
+    entry = TransactionService().list("default", "LLOY.L")[0]
+    assert (entry.price, entry.currency) == (55, "GBp")

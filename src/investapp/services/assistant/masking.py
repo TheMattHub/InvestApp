@@ -15,7 +15,7 @@ import re
 from investapp.catalog import load_catalog
 from investapp.services import listings
 
-CURRENCIES = r"(?:[€$£]|euros?|eur|dollars?|usd|pounds?|gbp|chf|sterling|franken|francs?|franchi|dólares|dollari)"
+CURRENCIES = r"(?:[€$£]|euros?|eur|dollars?|usd|pounds?|pence|gbx|gbp|chf|sterling|franken|francs?|franchi|dólares|dollari)"
 _UNIT = r"(?:shares?|units?|pieces?|azioni|quote|actions|parts|aktien|anteile|acciones)"
 
 _KEEP = (

@@ -36,6 +36,13 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.
    - Search by ISIN with a choice of exchange, over about 126,000 shares, ETFs and funds (built).
    - Single bonds by ISIN, such as BTPs, with prices typed in by hand (built). Automatic prices need a paid source, because no free one with terms that allow this use was found. Bonds traded only outside Italy can be added by hand.
+   - Found on 24 December 2026 by going through every page as a new investor in Italy, not built (proposed order):
+     - Rank the listing on the person's own exchange first. The ranking can put a London listing in dollars above the same fund in Milan.
+     - Record a dividend by typing it to the Assistant.
+     - A message when a price passes a level the person sets.
+     - Leave a fund's yearly distribution out of "Biggest moves today", where it looks like a fall.
+     - Show London prices in pounds everywhere; the ranking still shows some in pence.
+     - A limit for one named sector or region, set by typing.
 4. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
 5. **Assistant mode**, one pull request per step:
    - Done: guided setup, typed requests by rules, a change log with Undo.

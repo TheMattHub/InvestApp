@@ -31,7 +31,7 @@ class CommandError(ValueError):
 
 _NUM = r"\d(?:[\d.,'\u00a0]*\d)?(?:\s?k\b)?"
 CURRENCIES = {"€": "EUR", "$": "USD", "£": "GBP", "euro": "EUR", "euros": "EUR", "eur": "EUR",
-             "dollar": "USD", "dollars": "USD", "usd": "USD", "pounds": "GBP", "gbp": "GBP",
+             "pence": "GBp", "gbx": "GBp", "dollar": "USD", "dollars": "USD", "usd": "USD", "pounds": "GBP", "gbp": "GBP",
              "chf": "CHF", "sek": "SEK", "dkk": "DKK", "nok": "NOK", "hkd": "HKD", "jpy": "JPY"}
 CURRENCY = r"(?:[€$£]|\b(?:" + "|".join(k for k in CURRENCIES if k.isalpha()) + r")\b)"
 MONTHS = {m: i for i, m in enumerate(
@@ -139,7 +139,12 @@ _CAP_WORDS = {"stock": "single_stock", "company": "single_stock", "share": "sing
               "sector fund": "sector_fund", "sector": "sector", "region": "region"}
 _PAGES = {"portfolio": "portfolio", "holdings": "portfolio", "watchlist": "watchlist",
           "markets": "markets", "news": "news", "profile": "profile", "alerts": "system",
-          "dashboard": "dashboard", "plan": "dashboard"}
+          "dashboard": "dashboard", "plan": "dashboard", "settings": "config", "backup": "data",
+          "backups": "data", "practice": "practice", "notifications": "notifications", "system": "system"}
+# The words requests are made of, to find the one meant by a slip of the keys.
+_VOCABULARY = ("watch follow unwatch unfollow bought sold remind reminder reminders remove delete show open import "
+               "exclude avoid prefer invest undo portfolio watchlist holdings settings profile markets practice "
+               "every month week monthly weekly tomorrow shares price change correct").split()
 
 
 def _m(pattern: str, text: str) -> re.Match | None:
@@ -150,18 +155,46 @@ def _split_names(text: str) -> list[str]:
     return [p.strip() for p in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", text) if p.strip()]
 
 
+def without_slips(text: str) -> str | None:
+    """The request with misspelt command words put right ("whatch enel"), or None when none is found. A guess:
+    offer it, never act on it."""
+    def right(m: re.Match) -> str:
+        word = m[0].lower()
+        if len(word) < 4 or word in _VOCABULARY or m[0].isupper():
+            return m[0]
+        return next(iter(difflib.get_close_matches(word, _VOCABULARY, 1, 0.8)), m[0])
+    fixed = re.sub(r"[^\W\d_]+", right, text)
+    return fixed if fixed != text else None
+
+
 def parse(text: str, today: date | None = None) -> Intent | None:
     today = today or date.today()
     t = re.sub(r"\s+", " ", text).strip().rstrip(".!?").strip()
+    if _m(r"(?:hi|hello|hey|ciao|good (?:morning|afternoon|evening))(?: there)?", t):
+        return Intent("help")
+    t = re.sub(r"^(?:hi|hello|hey|ciao|good (?:morning|afternoon|evening))(?: there)?\s*[,!.]\s*", "", t, flags=re.IGNORECASE)
     t = re.sub(r"^(?:please|can you|could you|i want to|i would like to|i'd like to)\s+", "", t,
                flags=re.IGNORECASE)
     t = re.sub(r",?\s+please$", "", t, flags=re.IGNORECASE)
     if not t:
         return None
-    for reader in (_general, _remind, _profile, _cap, _watch, _correct, _trade):
+    for reader in (_general, _remind, _profile, _cap, _cannot, _watch, _correct, _trade):
         intent = reader(t, today)
         if intent is not None:
             return intent
+    return None
+
+
+def _cannot(t: str, today: date) -> Intent | None:
+    """Requests that are clear but have to be made another way, so that they don't end as "I didn't understand"."""
+    money = rf"(?:{CURRENCY}\s*{_NUM}|{_NUM}\s*{CURRENCY})"
+    if _m(r"(?:i(?:'ve| have)? )?(?:just )?(?:received|got|record|add)?(?: an?| my| the)? ?(?:dividend|coupon)\b.*"
+          r"|.+ paid (?:me )?.*\b(?:dividend|coupon)\b.*", t):
+        return Intent("hint", {"about": "dividend"})
+    if _m(r"(?:alert|warn|notify|tell|message) me (?:when|if|once) .+", t):
+        return Intent("hint", {"about": "price_alert"})
+    if _m(rf"(?:i(?:'ve| have)? )?(?:just )?(?:add|buy|bought|put|invested|invest|own|have) (?:another |about )?{money} (?:worth )?(?:of|in|into) .+", t):
+        return Intent("hint", {"about": "amount"})
     return None
 
 
@@ -275,11 +308,14 @@ def _general(t: str, today: date) -> Intent | None:
         return Intent("checkup")
     if _m(r"(?:please )?(?:pause|stop|halt)(?: all| automatic| the)* trad(?:ing|es)(?: now| please)?", t):
         return Intent("pause_trading")
-    if _m(r"(?:help|what can you do)", t):
+    if _m(r"thanks|thank you(?: very much| so much)?|thx|grazie", t):
+        return Intent("thanks")
+    if _m(r"(?:help(?: me)?|what can (?:you|i) do(?: here)?)", t):
         return Intent("help")
-    if _m(r"how am i doing|how is my portfolio(?: doing)?|what do i own", t):
+    if _m(r"how am i doing|how is my portfolio(?: doing)?|what do i own|how much (?:do i have|have i got|is my portfolio worth)"
+          r"|what(?: is|'s) my portfolio worth", t):
         return Intent("show", {"page": "portfolio"})
-    m = _m(r"(?:show|open|go to)(?: me)?(?: my| the)? (\w+)", t)
+    m = _m(r"(?:show|open|go to)(?: me)?(?: my| the)? (\w+)(?: page)?", t)
     if m and m[1].lower() in _PAGES:
         return Intent("show", {"page": _PAGES[m[1].lower()]})
     return None
@@ -293,6 +329,7 @@ def _profile(t: str, today: date) -> Intent | None:
     if m:
         return Intent("profile", {"risk_tolerance": m[1].lower()})
     m = (_m(rf"(?:(?:set|change) )?(?:my )?monthly (?:budget|amount|savings|plan)(?: to| is|:)? {CURRENCY}?\s*({_NUM})\s*{CURRENCY}?", t)
+         or _m(rf"(?:(?:set|change) )?(?:my )?budget(?: to| is|:)? {CURRENCY}?\s*({_NUM})\s*{CURRENCY}? (?:a|per|every|each) month", t)
          or _m(rf"(?:i )?(?:can |will )?(?:invest|save|put in) {CURRENCY}?\s*({_NUM})\s*{CURRENCY}? (?:a|per|every|each) month", t))
     if m:
         return Intent("profile", {"monthly_budget": to_number(m[1])})
@@ -303,7 +340,7 @@ def _profile(t: str, today: date) -> Intent | None:
     m = _m(r"(?:(?:set|change) )?(?:my )?(?:horizon(?: to| is)? )?(short|medium|long)(?:[- ]term)?(?: horizon)?", t)
     if m and "horizon" in t.lower():
         return Intent("profile", {"investment_horizon": m[1].lower()})
-    m = _m(r"(?:no(?: more)?|exclude|avoid|leave out) ([a-z][a-z -]{2,30}?)(?: stocks| companies| shares)?", t)
+    m = _m(r"(?:no(?: more)?|exclude|avoid|leave out) ([a-z][a-z, -]{2,60}?)(?: stocks| companies| shares)?", t)
     if m:
         return Intent("exclude", {"tag": m[1].strip().lower()})
     m = _m(r"(?:allow|include) ([a-z][a-z -]{2,30}?)(?: stocks| companies| shares)?(?: again)?", t)
