@@ -114,6 +114,8 @@ def _listed(market, symbol: str) -> None:
     if found := listings.get(symbol):
         market.add(symbol, found["name"], found["type"].split("|")[0],
                    normalize_currency(found["currency"]) or "USD", first_price(symbol))
+        if found["sector"] == "financials":
+            market.banks.add(symbol)
 
 
 def add_wide_list(packed) -> None:
