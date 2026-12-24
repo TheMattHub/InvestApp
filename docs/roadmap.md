@@ -35,7 +35,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
    - A savings goal, and whether you are on track (built).
    - Phone notifications from the installed web app. They need an HTTPS address, so they wait for hosting. No native app: each person would still need their own InvestApp server.
    - Search by ISIN with a choice of exchange, over about 126,000 shares, ETFs and funds (built).
-   - Single bonds by ISIN, such as BTPs. Names and ISINs are public (ESMA's register); a free price source with terms that allow this use is still to be found.
+   - Single bonds by ISIN, such as BTPs, with prices typed in by hand (built). Automatic prices need a paid source, because no free one with terms that allow this use was found. Bonds traded only outside Italy can be added by hand.
 4. **Hosting for phone-only use** (U3). On hold until the owner picks a host. Before choosing a cloud server, test Yahoo from it: the one tried in the source review was refused. iShares reportedly refuses cloud servers too, which would affect full ETF holdings.
 5. **Assistant mode**, one pull request per step:
    - Done: guided setup, typed requests by rules, a change log with Undo.

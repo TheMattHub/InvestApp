@@ -22,7 +22,7 @@ from investapp.models import (
 )
 from investapp.routers.transactions import save
 from investapp.routers.watchlist import first_buy
-from investapp.services import exclusions, listings, yahoo_health
+from investapp.services import bonds, exclusions, listings, yahoo_health
 from investapp.services.analysis.views import attach_ai_views
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.discovery import DiscoveryService
@@ -72,6 +72,7 @@ def _watch_rows() -> tuple[list[dict[str, object]], int]:
             "entry": e, "quote": quote,
             "isin": asset.isin if asset else None,
             "asset_type": asset.asset_type if asset else "",
+            "in_percent": bonds.in_percent(e.symbol),
             "since_pct": (quote["price"] / e.entry_price - 1) * 100
             if same_currency and e.entry_price else None,
         })

@@ -6,6 +6,9 @@ prices. `adopt()` copies one listing into the catalog when the person opens, wat
 The list ships as `data/universes/_listings.csv.gz` (made by scripts/build_listings.py) and is unpacked
 once into `listings.db` beside the app's database, so it stays out of backups. What is in neither can be
 looked up at Yahoo by name, ticker or ISIN (`search_online`).
+
+Single bonds come from a second file, `_bonds.csv.gz` (scripts/build_bonds.py). Their symbol is their
+ISIN; see services/bonds.py.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ import re
 import sqlite3
 import unicodedata
 import zlib
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from pathlib import Path
 from threading import Lock
@@ -30,8 +33,10 @@ from investapp.models import AssetCandidate
 logger = logging.getLogger(__name__)
 
 FILE = PROJECT_ROOT / "data" / "universes" / "_listings.csv.gz"
+BONDS_FILE = FILE.with_name("_bonds.csv.gz")
+BOND = "BOND"  # stands for the ticker suffix a bond does not have
 SOURCE = "listing"
-_LAYOUT = 1  # raise it when the table below changes, so that existing copies are unpacked again
+_LAYOUT = 2  # raise it when the table below changes, so that existing copies are unpacked again
 _SEARCH_URL = "https://query2.finance.yahoo.com/v1/finance/search"
 _ISIN_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{9}\d")
 _lock = Lock()
@@ -50,7 +55,7 @@ EXCHANGES = {
     "SS": "Shanghai", "SZ": "Shenzhen", "KS": "Korea", "KQ": "KOSDAQ", "TW": "Taiwan", "TWO": "Taipei",
     "SI": "Singapore", "AX": "Australia", "NZ": "New Zealand", "NS": "India (NSE)", "BO": "Bombay",
     "JK": "Jakarta", "KL": "Kuala Lumpur", "BK": "Bangkok", "TA": "Tel Aviv", "SR": "Saudi Arabia",
-    "QA": "Qatar", "JO": "Johannesburg", "TI": "EuroTLX, Italy", "XD": "Cboe Europe", "XC": "Cboe UK",
+    "QA": "Qatar", "JO": "Johannesburg", "TI": "EuroTLX, Italy", "XD": "Cboe Europe", "XC": "Cboe UK", BOND: "Italian bond market",
 }
 # Offered as filters, in this order after the person's own.
 EXCHANGE_CHIPS = ("MI", "DE", "PA", "AS", "L", "SW", "MC", "US")
@@ -85,7 +90,9 @@ def typed_isin(text: str) -> str | None:
 
 
 def suffix(symbol: str) -> str:
-    """"MI" for "SWDA.MI"; "" for a US listing, which the app's lists write "AAPL.US"."""
+    """"MI" for "SWDA.MI"; "" for a US listing, which the app's lists write "AAPL.US"; BOND for a bond."""
+    if valid_isin(symbol.upper()):
+        return BOND
     end = symbol.upper().rpartition(".")[2] if "." in symbol else ""
     return "" if end == "US" else end
 
@@ -112,10 +119,13 @@ def _path() -> Path:
 
 
 def _stamp() -> int:
-    stat = FILE.stat()
-    with FILE.open("rb") as packed:
-        packed.seek(-8, os.SEEK_END)  # a gzip file ends with the checksum and size of its contents
-        return zlib.crc32(packed.read() + bytes([_LAYOUT]) + str(stat.st_size).encode()) & 0x7FFFFFFF
+    ends = bytes([_LAYOUT])
+    for file in (FILE, BONDS_FILE):
+        if file.exists():
+            with file.open("rb") as packed:
+                size = packed.seek(-8, os.SEEK_END)  # a gzip file ends with the checksum and size of its contents
+                ends += packed.read() + str(size).encode()
+    return zlib.crc32(ends) & 0x7FFFFFFF
 
 
 def _version(path: Path) -> int:
@@ -128,20 +138,31 @@ def _version(path: Path) -> int:
         return -1
 
 
+def _packed(file: Path) -> Iterator[dict[str, str]]:
+    if file.exists():
+        with gzip.open(file, "rt", encoding="utf-8", newline="") as text:
+            yield from csv.DictReader(text)
+
+
 def _unpack(target: Path, stamp: int) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     fresh = target.with_suffix(".new")
     fresh.unlink(missing_ok=True)
-    with closing(sqlite3.connect(fresh)) as conn, gzip.open(FILE, "rt", encoding="utf-8", newline="") as text:
+    with closing(sqlite3.connect(fresh)) as conn:
         conn.execute("PRAGMA journal_mode = OFF")
         conn.execute(
             "CREATE TABLE listings (symbol TEXT PRIMARY KEY, name TEXT, isin TEXT, currency TEXT, type TEXT, "
-            "region TEXT, sector TEXT, risk TEXT, size INTEGER, suffix TEXT, words TEXT) WITHOUT ROWID")
+            "region TEXT, sector TEXT, risk TEXT, size INTEGER, suffix TEXT, words TEXT, coupon TEXT, maturity TEXT) WITHOUT ROWID")
         conn.executemany(
-            "INSERT OR IGNORE INTO listings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO listings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
             ((r["symbol"], r["name"], r["isin"] or None, r["currency"], r["type"], r["region"], r["sector"],
               r["risk"], int(r["size"] or 0), suffix(r["symbol"]), fold(f"{r['symbol']} {r['name']}"))
-             for r in csv.DictReader(text)))
+             for r in _packed(FILE)))
+        conn.executemany(
+            "INSERT OR IGNORE INTO listings VALUES (?, ?, ?, ?, 'bond', ?, 'fixed-income', ?, 0, ?, ?, ?, ?)",
+            ((r["isin"], r["name"], r["isin"], r["currency"], r["region"], r["risk"], BOND,
+              fold(f"{r['isin']} {r['name']} {r['words']}"), r["coupon"] or None, r["maturity"] or None)
+             for r in _packed(BONDS_FILE)))
         conn.execute("CREATE INDEX by_isin ON listings (isin)")
         conn.execute(f"PRAGMA user_version = {stamp}")
         conn.commit()
@@ -195,8 +216,8 @@ def _like(text: str) -> str:
 def search(q: str = "", *, asset_type: str | None = None, region: str | None = None, sector: str | None = None,
            exchange: str | None = None, home: str | None = None, limit: int = 50) -> list[dict]:
     """Listings with every word of `q`, or with that ISIN. Best first: the exact ticker, the person's
-    own exchange, names that start with the words, bigger companies."""
-    where, params = [], []
+    own exchange, names that start with the words, bigger companies. Bonds that were paid back are left out."""
+    where, params = ["(maturity IS NULL OR maturity >= DATE('now'))"], []
     isin, words = typed_isin(q), fold(q).split()
     if isin:
         where.append("isin = ?")
@@ -219,7 +240,7 @@ def search(q: str = "", *, asset_type: str | None = None, region: str | None = N
     order = [ticker, ticker + ".%" if ticker and "%" not in ticker else "-", home if home is not None else "-",
              _like(fold(q.strip()))[1:]]
     return _query(
-        f"SELECT * FROM listings {'WHERE ' + ' AND '.join(where) if where else ''} "
+        f"SELECT * FROM listings WHERE {' AND '.join(where)} "
         "ORDER BY symbol = ? OR symbol LIKE ? DESC, suffix = ? DESC, LOWER(name) LIKE ? ESCAPE '\\' DESC, "
         "size DESC, LENGTH(name), symbol LIMIT ?", [*params, *order, limit])
 

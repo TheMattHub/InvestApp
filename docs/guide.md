@@ -125,6 +125,13 @@ Beyond the catalog, about 126,000 more shares, ETFs and funds can be found by na
 the app in one file (`data/universes/_listings.csv.gz`) and are priced only when you open, watch or buy one. To make
 the file again from its source, run `python scripts/build_listings.py`.
 
+About 3,900 single bonds traded in Italy, such as BTPs, are found the same way (`scripts/build_bonds.py`, from ESMA's
+public register). Enter a bond as your broker does: the nominal value you own, and prices in percent. No free source of
+bond prices allows this use, so open the holding, press **Type the price** and copy it from your broker. The day stays next to
+the holding and turns amber after 31 days. Interest since the last coupon is not counted. For a bond linked to
+inflation, such as a BTP Italia, multiply the price by the index coefficient first. A bond that is not in the list can be
+added by hand: type its ISIN as the symbol and choose Bond.
+
 ## The assistant
 
 A new install opens with a few questions and builds your profile from the answers. After that, type

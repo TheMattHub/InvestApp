@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from investapp.models import AssetCandidate, Transaction, TransactionInput
-from investapp.services import share_splits
+from investapp.services import bonds, share_splits
 from investapp.services.assistant.changes import (
     Change,
     InvalidChange,
@@ -120,7 +120,7 @@ def _change(asset: AssetCandidate, before: dict | None, entries: list[Transactio
 def _entry_text(t: TransactionInput) -> str:
     text = f"{'Bought' if t.kind == 'buy' else 'Sold'} {number_text(t.quantity)}"
     if t.price is not None:
-        text += f" at {number_text(t.price)} {t.currency or ''}".rstrip()
+        text += f" at {bonds.price_text(t.symbol, t.price, t.currency, t.asset_type)}"
     return f"{text}, {day_text(t.traded_at)}" if t.traded_at else text
 
 
@@ -142,6 +142,7 @@ def needs_a_date(symbol: str) -> bool:
 def buy(asset: AssetCandidate, before: dict | None, quantity: float, price: float | None = None,
         currency: str | None = None, day: str | None = None, source: str = "assistant") -> Change:
     entries = _entries(asset.symbol)
+    price = bonds.unit_price(asset.symbol, price, asset.asset_type)
     if price is None and before and before["holding"] and before["entry_price"] is not None:
         raise InvalidChange(
             f"What did you pay per share? Without it the return of {asset.symbol} can't be worked out any "
@@ -366,6 +367,7 @@ def first_buy(symbol: str, change: Change | None) -> str | None:
 
 def sell(asset: AssetCandidate, before: dict, quantity: float, price: float | None = None,
          currency: str | None = None, day: str | None = None) -> Change:
+    price = bonds.unit_price(asset.symbol, price, asset.asset_type)
     new = _entry(symbol=asset.symbol, kind="sell", quantity=quantity, price=price,
                  traded_at=day or date.today().isoformat(),
                  currency=currency or before["price_currency"], source="assistant")
@@ -376,6 +378,7 @@ def correct(asset: AssetCandidate, before: dict, quantity: float | None = None, 
             currency: str | None = None, day: str | None = None) -> Change | None:
     """Change what was recorded; None when it says so already. Only possible while one entry holds
     the whole story: with several, no one can tell which of them is wrong."""
+    price = bonds.unit_price(asset.symbol, price, asset.asset_type)
     if is_recorded(before, quantity, price, currency, day):
         return None
     record = _entries(asset.symbol)
