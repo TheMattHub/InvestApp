@@ -19,6 +19,7 @@ class Question(BaseModel):
     type: str  # text | amount | one | many
     help: str = ""
     options: list[Option] = Field(default_factory=list)
+    none: str = ""  # for "many": the visible choice that means none of the options
     value: Any = None  # what to start from
 
 
@@ -108,14 +109,14 @@ def steps(profile: UserProfile | None) -> list[Step]:
         ]),
         Step(title="Your taste", questions=[
             Question(id="regions", label="Which parts of the world interest you?", type="many",
-                     help="Choose none for no preference.",
+                     help="Choose all that apply.", none="No preference",
                      options=[Option(value=r, label=r) for r in REGION_OPTIONS],
                      value=p.preferred_regions if p else []),
             Question(id="exclude", label="Anything to leave out?", type="many",
-                     help=exclusions.HOW_TOPICS_WORK,
+                     help=f"Choose all that apply. {exclusions.HOW_TOPICS_WORK}", none="Nothing",
                      options=_options(_EXCLUDABLE),
                      value=[s for s in p.excluded_sectors if s in _EXCLUDABLE] if p else []),
-            Question(id="likes", label="Anything you prefer?", type="many",
+            Question(id="likes", label="Anything you prefer?", type="many", none="No preference",
                      options=_options({"esg": "Sustainable funds (ESG)", "dividends": "Dividends"}),
                      value=[k for k, on in (("esg", p.esg_preference), ("dividends", p.dividend_preference))
                             if on] if p else []),

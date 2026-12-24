@@ -2966,10 +2966,12 @@
       const v = _asAnswers[q.id], id = 'as-q-' + q.id, help = q.help ? `<p class="text-xs text-muted">${_esc(q.help)}</p>` : '';
       if (q.type === 'text' || q.type === 'amount') return `<div class="form-group"><label class="form-label" for="${id}">${_esc(q.label)}</label>${help}
         <input id="${id}" data-q="${q.id}" ${q.type === 'amount' ? 'type="number" min="0" step="any" inputmode="decimal"' : 'type="text" maxlength="60"'} value="${v == null || v === 0 ? '' : _esc(v)}" /></div>`;
-      if (q.options.length > 8) return `<div class="form-group"><label class="form-label" for="${id}">${_esc(q.label)}</label>${help}
-        <select id="${id}" data-q="${q.id}">${q.options.map(o => `<option value="${_esc(o.value)}"${o.value === v ? ' selected' : ''}>${_esc(o.label)}</option>`).join('')}</select></div>`;
       const many = q.type === 'many';
-      return `<fieldset class="as-q"><legend class="form-label">${_esc(q.label)}</legend>${help}<div class="chips">${q.options.map(o =>
+      if (!many && q.options.length > 8) return `<div class="form-group"><label class="form-label" for="${id}">${_esc(q.label)}</label>${help}
+        <select id="${id}" data-q="${q.id}">${q.options.map(o => `<option value="${_esc(o.value)}"${o.value === v ? ' selected' : ''}>${_esc(o.label)}</option>`).join('')}</select></div>`;
+      // "Nothing" is a choice one can see: ticked while no other is, and it clears the others.
+      const none = many && q.none ? `<label class="chip-label"><input type="checkbox" data-none="${q.id}" onchange="_pickNone(this)"${(v || []).length ? '' : ' checked'} />${_esc(q.none)}</label>` : '';
+      return `<fieldset class="as-q"${none ? ` onchange="_syncNone(this)"` : ''}><legend class="form-label">${_esc(q.label)}</legend>${help}<div class="chips">${none}${q.options.map(o =>
         `<label class="chip-label"><input type="${many ? 'checkbox' : 'radio'}" name="${id}" data-q="${q.id}" value="${_esc(o.value)}"${(many ? (v || []).includes(o.value) : v === o.value) ? ' checked' : ''} />${_esc(o.label)}</label>`).join('')}</div></fieldset>`;
     };
     box.innerHTML = `<div class="text-sm text-muted">Step ${_asStep + 1} of ${total}</div>
@@ -2984,6 +2986,12 @@
     window.scrollTo(0, 0);
   }
 
+  function _pickNone(none) {
+    if (none.checked) none.closest('fieldset').querySelectorAll('[data-q]').forEach(e => { e.checked = false; });
+  }
+  function _syncNone(fieldset) {
+    fieldset.querySelector('[data-none]').checked = !fieldset.querySelector('[data-q]:checked');
+  }
   function _readSetup() {
     _asState.setup[_asStep].questions.forEach(q => {
       const els = [...document.querySelectorAll(`#as-setup [data-q="${q.id}"]`)];
