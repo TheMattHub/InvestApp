@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1447 tests**; 6 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1451 tests**; 6 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -121,7 +121,7 @@ TIERS (cost partition)
 
 ### `recompute_active_universe()` priority
 
-1. Curated → 2. Watchlist → 3. Profile-matched verified (iterates `load_full_catalog()`) → 4. Recently viewed (30d) → 5. `get_verified_index_members(limit=remaining*2)`. Then hot/warm/cold tier assignment + LRU cache clear.
+1. Curated → 2. Watchlist → 3. Profile-matched verified (iterates `load_full_catalog()`) → 4. Recently viewed (30d) → 5. `get_verified_index_members(limit=remaining*2)`. Last, `_take_funds_home` keeps one listing per fund (same ISIN, not shares): the one on the person's own exchange (`listings.at_home`), or the one they follow; the others leave the active set and stay searchable. A listing at home counts only once it has a price. It has source `listing` and takes the fund's facts and indices from the curated row. The setting `home_listings_of` makes the monitoring cycle recompute after a move to another country. Then hot/warm/cold tier assignment + LRU cache clear.
 
 ### Tiered screening
 

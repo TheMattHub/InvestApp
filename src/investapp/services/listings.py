@@ -287,6 +287,39 @@ def by_isin(isin: str, home: str | None = None) -> list[dict]:
     return without_mistakes(search(wanted, home=home, limit=50)) if wanted else []
 
 
+def at_home(assets: list[AssetCandidate], ours: set[str], home: str, currency: str,
+            followed: set[str]) -> list[tuple[AssetCandidate, set[str]]]:
+    """For each fund in the app's own lists (`ours`), its listing on the exchange at home, and the other listings of
+    the same fund in `assets`. The listing takes the fund's facts from our list, which knows more of them than the
+    wide one. Shares are left alone: each trades mainly in one place. So are funds not listed at home. A
+    fund the person already follows on another exchange stays there."""
+    from investapp.services.universe_loader import _slugify
+
+    funds: dict[str, list[AssetCandidate]] = {}
+    for asset in assets:
+        if asset.isin and asset.asset_type != "stock" and asset.symbol.upper() != asset.isin.upper():
+            funds.setdefault(asset.isin.upper(), []).append(asset)
+    out = []
+    for isin, same in funds.items():
+        known = [a for a in same if a.symbol in ours]
+        if not known:
+            continue
+        chosen = [a for a in same if a.symbol.upper() in followed]
+        if chosen and not any(suffix(a.symbol) == home for a in chosen):
+            out.append((chosen[0], {a.symbol for a in same} - {chosen[0].symbol}))
+            continue
+        there = [(a.symbol, a.price_currency) for a in known if suffix(a.symbol) == home] or [
+            (f["symbol"], f["currency"]) for f in by_isin(isin, home) if f["suffix"] == home]
+        if not there:
+            continue
+        symbol, traded_in = min(there, key=lambda t: t[1] != currency)  # London has some funds in two currencies
+        best = min(known, key=lambda a: (a.symbol != symbol, a.ter_pct is None))
+        if best.symbol != symbol:
+            best = best.model_copy(update={"asset_id": _slugify(symbol), "symbol": symbol, "price_currency": traded_in})
+        out.append((best, {a.symbol for a in same} - {symbol}))
+    return out
+
+
 def without_mistakes(found: list[dict]) -> list[dict]:
     """The wide list confuses the share classes of a few funds. Where the app's own lists have another
     ISIN for a ticker, they are right."""

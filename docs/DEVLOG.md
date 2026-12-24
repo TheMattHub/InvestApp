@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1447 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1451 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -81,6 +81,12 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   cash empty for some; it is now worked out from the lines around it. No paid AI run was made.
 - Fixed: a deep dive on a single bond was announced as one on a fund and would have been paid for. It is now refused, with the reason.
 - The demo invents statements in proportion to its invented prices.
+
+### 2026-12-24 (funds ranked on the exchange at home)
+
+- The built-in lists hold most European funds in London or Germany. Someone in Italy saw the same fund up to three times, often in dollars or pence, and never in Milan. The ranking now shows each fund once, on the exchange of the person's country, when it is listed there. A fund already followed on another exchange stays there. Shares stay where they mainly trade.
+- The swap happens in `recompute_active_universe()`, so the ranking, the idea for new money and the regular price updates all use the same listing. The other listings can still be found by search.
+- Checked with real prices for Italy, Germany, the United Kingdom and France: every home listing had a price, within 2% of the other listing's after exchange rates, apart from one silver product (2.5%).
 
 ### 2026-12-24 (faults found by using the app as a new investor in Italy)
 
