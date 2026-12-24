@@ -59,6 +59,8 @@ out["found"] = ask("GET", "/api/universe/search?q=IT0003121677&verified_only=fal
 out["online"] = ask("GET", "/api/universe/search?q=zzzqqq&verified_only=false&online=true")
 out["opened"] = ask("POST", "/api/universe/viewed/CE.MI")
 out["opened_chart"] = ask("GET", "/api/prices/CE.MI?horizon=1a")
+bond = ask("GET", "/api/universe/search?q=btp&verified_only=false")["body"]["results"][0]["symbol"]
+out["bond_price"] = ask("PUT", "/api/prices/" + bond, {"price": 101.5})
 print("\\n" + json.dumps(out))
 """
 
@@ -151,6 +153,7 @@ def test_the_wide_list_is_searched_and_gets_invented_prices(visit):
     assert "CE.MI" in [r["symbol"] for r in visit["found"]["body"]["results"]]
     assert visit["online"]["status"] == 200 and visit["online"]["body"]["online_failed"]
     assert visit["opened"]["status"] == 200 and len(visit["opened_chart"]["body"]["points"]) > 200
+    assert visit["bond_price"]["status"] == 204, visit["bond_price"]
 
 
 def test_packed_prices_come_back_exactly():

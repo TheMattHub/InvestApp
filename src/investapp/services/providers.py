@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -118,6 +119,11 @@ def _to_yahoo_symbol(symbol: str) -> str:
 _BAD_CLOSE_JUMP = 0.15
 
 
+def _with_quotes(symbols: list[str]) -> list[str]:
+    """Without single bonds, whose symbol is their ISIN: Yahoo has no prices for them."""
+    return [s for s in symbols if not _ISIN_SYMBOL.fullmatch(s.upper())]
+
+
 def is_bad_close(closes: list[float], price: float) -> bool:
     """True when the last of ``closes`` looks like a data error rather than a real move: it jumps
     at least 15% from the close before it, and ``price`` is back where that one was (within a
@@ -131,6 +137,9 @@ def is_bad_close(closes: list[float], price: float) -> bool:
 # ---------------------------------------------------------------------------
 # Demo  (no network, deterministic — for tests and offline use)
 # ---------------------------------------------------------------------------
+
+_ISIN_SYMBOL = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
+
 
 class DemoQuoteProvider:
     """Returns no live quotes; the screening engine falls back to static catalog data."""
@@ -164,6 +173,7 @@ class YahooQuoteProvider:
 
         One request per symbol, so it stops early: at the first "too many requests", or after
         several failures in a row."""
+        symbols = _with_quotes(symbols)
         quotes: dict[str, QuoteSnapshot] = {}
         unanswered: set[str] = set()
         deadline = None if budget_s is None else time.monotonic() + budget_s
@@ -279,6 +289,8 @@ class YahooQuoteProvider:
         except (ValueError, TypeError):
             return []
 
+        if not _with_quotes([symbol]):
+            return []
         yahoo_sym = _to_yahoo_symbol(symbol)
         try:
             with httpx.Client(timeout=15.0, follow_redirects=True) as client:
@@ -368,6 +380,8 @@ class YahooQuoteProvider:
         from datetime import UTC, date, datetime, time
         from zoneinfo import ZoneInfo
 
+        if not _with_quotes([symbol]):
+            return {}
         start = datetime.combine(date.fromisoformat(start_date), time.min, tzinfo=UTC)
         try:
             with httpx.Client(timeout=15.0, follow_redirects=True) as client:
@@ -571,6 +585,7 @@ class YahooBatchedQuoteProvider:
     ) -> tuple[dict[str, QuoteSnapshot], set[str]]:
         """Quotes, plus the symbols Yahoo gave no answer for. Those say nothing about whether the
         symbol exists; a symbol Yahoo does not know is in neither."""
+        symbols = _with_quotes(symbols)
         if not symbols:
             return {}, set()
 
@@ -1064,7 +1079,8 @@ class ScreeningEngine:
         live_tiers: set[str] | None = None,
     ) -> DiscoverySummary:
         quotes, consistency_issues = self._load_quotes(stack, repo=repo, live_tiers=live_tiers)
-        enriched = self._enrich_candidates(stack.universe, quotes)
+        enriched = self._enrich_candidates(
+            [c for c in stack.universe if not _ISIN_SYMBOL.fullmatch(c.symbol)], quotes)  # no ranking without live prices
         screened = self._screen_candidates(enriched, profile)
         # Cap the persisted/UI candidate list — with a ~1000-symbol universe the
         # full screened list can be hundreds of entries, blowing up snapshot JSON.

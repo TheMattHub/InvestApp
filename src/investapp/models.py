@@ -650,6 +650,13 @@ class Transaction(TransactionInput):
     fx_pair: str | None = None
 
 
+class TypedPrice(BaseModel):
+    """What the person read at their broker, in percent of the nominal value."""
+
+    price: float = Field(gt=0, le=1000, allow_inf_nan=False)
+    day: date | None = None  # today when left out
+
+
 class SplitChoice(BaseModel):
     """One answer to "how many shares does your broker show now?"."""
 
@@ -753,6 +760,9 @@ class EnrichedHolding(BaseModel):
     entry_fx_pair: str | None = None
     # True when the cost basis used today's rate because no purchase-date rate is stored yet.
     cost_at_today_fx: bool = False
+    in_percent: bool = False  # a single bond: shown in percent, stored per 1 of nominal
+    price_day: str | None = None  # of a price typed in by hand
+    price_is_old: bool = False
 
 
 class PortfolioValuePoint(BaseModel):

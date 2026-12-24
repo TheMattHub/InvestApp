@@ -99,6 +99,7 @@ def _fast_test_defaults(request, monkeypatch):
     # The wide list holds 126,000 assets; tests that need one bring their own (tests/test_listings.py).
     from investapp.services import listings as _listings
     monkeypatch.setattr(_listings, "FILE", _listings.FILE.with_name("none.csv.gz"))
+    monkeypatch.setattr(_listings, "BONDS_FILE", _listings.FILE.with_name("none.csv.gz"))
     monkeypatch.setattr(_listings, "search_online", lambda q, transport=None: [])
     _listings._found_online.clear()
     from investapp.services import exclusions as _exclusions

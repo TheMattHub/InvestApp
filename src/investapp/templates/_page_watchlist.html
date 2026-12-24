@@ -13,7 +13,7 @@
         <div class="arow-main is-watch" onclick="toggleRow(this, event)">
           <div class="arow-id"><span class="arow-sym">{{ e.symbol }}</span><span class="arow-name">{{ e.name }}</span></div>
           <div class="arow-tags">{% if row.since_pct is not none %}<span class="pill pill-default pill-extra">Since your price {{ change(row.since_pct) }}</span>{% endif %}</div>
-          <div class="arow-num">{% if q %}{{ "{:,.2f}".format(q.price) }} <span style="display:inline" class="text-xs text-subtle">{{ q.price_currency or '' }}</span>{{ change(q.change_percent) }}{% else %}<span class="text-subtle">No price yet</span>{% endif %}</div>
+          <div class="arow-num">{% if q %}{% if row.in_percent %}{{ "{:,.2f}".format(q.price * 100) }}%{% else %}{{ "{:,.2f}".format(q.price) }} <span style="display:inline" class="text-xs text-subtle">{{ q.price_currency or '' }}</span>{% endif %}{{ change(q.change_percent) }}{% else %}<span class="text-subtle">No price yet</span>{% endif %}</div>
           <div class="arow-actions">
             <button class="icon-btn hide-phone" aria-label="Price chart for {{ e.symbol }}" title="Price chart" onclick="openTrendModal(this.closest('[data-symbol]'))">{{ ic('chart-line') }}</button>
             <button class="icon-btn arow-toggle" aria-expanded="false" aria-label="Details for {{ e.symbol }}">{{ ic('chevron-down') }}</button>
@@ -28,7 +28,7 @@
           <div class="btn-row">
             <button class="btn btn-ghost btn-sm" onclick="openTrendModal(this.closest('[data-symbol]'))">{{ ic('chart-line') }}Price chart</button>
             <button class="btn btn-ghost btn-sm" onclick="openPortfolioModal({{ e.symbol|tojson|forceescape }}, {{ e.name|tojson|forceescape }}, {{ e.asset_id|tojson|forceescape }}, {{ (row.asset_type or '')|tojson|forceescape }}, {{ (q.price if q else none)|tojson|forceescape }}, {{ ((q.price_currency if q else '') or '')|tojson|forceescape }})">{{ ic('plus') }}I bought it</button>
-            <button class="btn btn-ghost btn-sm" data-dd-symbol="{{ e.symbol }}" data-dd-name="{{ e.name }}" onclick="openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">{{ ic('microscope') }}Deep dive</button>
+            {% if not row.in_percent %}<button class="btn btn-ghost btn-sm" data-dd-symbol="{{ e.symbol }}" data-dd-name="{{ e.name }}" onclick="openDeepDive(this.dataset.ddSymbol, this.dataset.ddName)">{{ ic('microscope') }}Deep dive</button>{% endif %}
             <form method="post" action="/dashboard/watchlist/remove/{{ e.symbol }}"><button type="submit" class="btn btn-danger btn-sm">{{ ic('trash-2') }}Remove</button></form>
           </div>
         </div>
