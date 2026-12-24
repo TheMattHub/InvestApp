@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 # Setting that holds which version of the built-in asset lists is in the database.
 _LISTS_STAMP = "built_in_lists_stamp"
+# Setting that holds the exchange the funds in the ranking were last taken from.
+_HOME = "home_listings_of"
 
 
 class MonitoringWorkflow:
@@ -72,6 +74,8 @@ class MonitoringWorkflow:
                 return result
 
             profile, _updated_at = stored_profile
+            if self.repository.get_setting(_HOME) != (listings.home_exchange(profile.country) or ""):
+                self.recompute_active_universe(profile_id)  # the first ranking, or the person moved
             profile_summary = self.profile_service.summarize_fit(profile)
             discovery_summary = self.discovery_service.get_summary(
                 profile, live_tiers={"hot"}, repo=self.repository
@@ -352,6 +356,8 @@ class MonitoringWorkflow:
         hot_size = int(settings_svc.get("tier_hot_size"))
         warm_size = int(settings_svc.get("tier_warm_size"))
 
+        moved = self._take_funds_home(profile_id)
+
         # --- Reset all rows ---
         self.repository.reset_catalog_all_tiers()
 
@@ -401,6 +407,8 @@ class MonitoringWorkflow:
                 if sym not in active_symbols:
                     active_symbols.add(sym)
 
+        active_symbols = (active_symbols - (moved.keys() - watchlist_symbols)) | set(moved.values())
+
         # --- Assign tiers ---
         hot_symbols: set[str] = set()
 
@@ -417,6 +425,7 @@ class MonitoringWorkflow:
                 if len(hot_symbols) >= hot_size:
                     break
                 sym = getattr(rec, "candidate", rec).symbol if hasattr(rec, "candidate") else None
+                sym = moved.get(sym, sym)
                 if sym and sym in active_symbols:
                     hot_symbols.add(sym)
 
@@ -456,6 +465,39 @@ class MonitoringWorkflow:
             "cold": len(cold_list),
             "total_active": len(active_symbols),
         }
+
+    def _take_funds_home(self, profile_id: str) -> dict[str, str]:
+        """Funds are ranked on the exchange where the person buys: {listing left out: the one at home}. A listing at
+        home counts only once it has a price, so a dead ticker never takes the place of a live one. Never raises."""
+        stored = self.repository.get_profile(profile_id)
+        if stored is None:
+            return {}
+        try:
+            home = listings.home_exchange(stored[0].country)
+            asked = answered = 0
+            moved: dict[str, str] = {}
+            if home:
+                followed = {e.symbol.upper() for e in self.repository.get_watchlist(profile_id)}
+                known = set(self.repository.get_curated_symbols())
+                found = listings.at_home(load_catalog(), known, home, stored[0].base_currency, followed)
+                symbols = [a.symbol for a, _ in found]
+                missing = set(symbols) - self.repository.get_latest_price_snapshots_as_dicts(symbols).keys()
+                asked, answered = len(missing), self._fetch_prices(sorted(missing)) if missing else 0
+                priced = self.repository.get_latest_price_snapshots_as_dicts(symbols).keys()
+                for asset, others in found:
+                    if asset.symbol not in priced and asset.symbol.upper() not in followed:
+                        continue
+                    if asset.symbol not in known:
+                        self.repository.bulk_upsert_catalog([(asset, listings.SOURCE, [])])
+                        self.repository.mark_catalog_verified(asset.symbol)
+                    self.repository.share_index_memberships(asset.symbol, others)
+                    moved |= dict.fromkeys(others, asset.symbol)
+            if not asked or answered:  # else Yahoo did not answer: the next cycle tries again
+                self.repository.save_settings({_HOME: home or ""})
+            return moved
+        except Exception:
+            logger.warning("Funds stay on the exchanges of the built-in lists", exc_info=True)
+            return {}
 
     def _refresh_tier(self, tier: str, profile_id: str = DEFAULT_PROFILE_ID) -> None:
         """Fetch live quotes for a single tier and persist the prices.
@@ -511,18 +553,21 @@ class MonitoringWorkflow:
         self.recompute_active_universe()
 
     def _fetch_missing_prices(self) -> None:
-        from investapp.services.app_settings import AppSettingsService
-
         symbols = [a.symbol for a in self.repository.load_active_catalog()]
         priced = self.repository.get_latest_price_snapshots_as_dicts(symbols)
         missing = [s for s in symbols if s not in priced]
-        if not missing:
-            return
+        if missing:
+            self._fetch_prices(missing)
+
+    def _fetch_prices(self, symbols: list[str]) -> int:
+        """Fetch and store today's price of each symbol. Returns how many got one."""
+        from investapp.services.app_settings import AppSettingsService
+
         provider = AppSettingsService(self.repository).get("market_provider")
         stack = self.discovery_service.provider_registry.resolve(provider)
-        quotes = stack.quote_provider.fetch_quotes(missing)
+        quotes = stack.quote_provider.fetch_quotes(symbols)
         today_iso = datetime.now(UTC).date().isoformat()
-        self.repository.bulk_save_price_snapshots([
+        return self.repository.bulk_save_price_snapshots([
             {
                 "symbol": symbol,
                 "recorded_at": today_iso,
