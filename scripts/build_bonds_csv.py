@@ -31,21 +31,21 @@ SEARCH_URL = "https://query2.finance.yahoo.com/v1/finance/search"
 # asset_type is always "bond|etf" (written by main()).
 CANDIDATES: list[tuple[str, str, str, str, str, str, str, str, str]] = [
     # ── EUR Government bonds by duration ──────────────────────────────────────
-    ("IBGS.L",  "iShares EUR Govt Bond 1-3yr UCITS ETF",          "Europe",        "fixed-income|government", "conservative", "income|stability|capital-preservation",      "0.15", "EUR", "UCITS; short duration EUR govt"),
-    ("IBGM.L",  "iShares EUR Govt Bond 3-5yr UCITS ETF",          "Europe",        "fixed-income|government", "conservative", "income|stability",                           "0.15", "EUR", "UCITS; intermediate duration EUR govt"),
-    ("IBGL.L",  "iShares EUR Govt Bond 7-10yr UCITS ETF",         "Europe",        "fixed-income|government", "conservative", "income|stability",                           "0.15", "EUR", "UCITS; 7-10yr duration EUR govt"),
+    ("IBGS.L", "iShares EUR Govt Bond 1-3yr UCITS ETF", "Europe", "fixed-income|government", "conservative", "income|stability|capital-preservation", "0.10", "EUR", "UCITS; short duration EUR govt"),
+    ("IBGM.L", "iShares EUR Govt Bond 7-10yr UCITS ETF (Dist)", "Europe", "fixed-income|government", "conservative", "income|stability", "0.15", "EUR", "UCITS; 7-10yr duration EUR govt"),
+    ("IBGL.L", "iShares EUR Govt Bond 15-30yr UCITS ETF (Dist)", "Europe", "fixed-income|government", "balanced", "income|duration-risk", "0.15", "EUR", "UCITS; long duration EUR govt"),
     ("IBGZ.L",  "iShares EUR Govt Bond 15-30yr UCITS ETF",        "Europe",        "fixed-income|government", "balanced",     "income|duration-risk",                       "0.15", "EUR", "UCITS; long duration EUR govt"),
     ("VETY.L",  "Vanguard EUR Eurozone Government Bond UCITS ETF","Europe",        "fixed-income|government", "conservative", "income|stability|capital-preservation",      "0.07", "EUR", "UCITS; Vanguard EUR govt broad"),
     # ── EUR Aggregate ──────────────────────────────────────────────────────────
     ("IEGA.L",  "iShares Core EUR Govt Bond UCITS ETF",           "Europe",        "fixed-income|government", "conservative", "income|stability",                           "0.09", "EUR", "UCITS; broad EUR government"),
     ("IEAG.L",  "iShares Core EUR Aggregate Bond UCITS ETF",      "Europe",        "fixed-income|corporate",  "conservative", "income|stability|diversification",           "0.10", "EUR", "UCITS; EUR aggregate (govt + corp)"),
     # ── EUR Corporate bonds ────────────────────────────────────────────────────
-    ("IEAC.L",  "iShares Core EUR Corporate Bond UCITS ETF",      "Europe",        "fixed-income|corporate",  "balanced",     "income|cash-flow",                           "0.20", "EUR", "UCITS; EUR IG corporate"),
-    ("XBLC.L",  "Xtrackers iBoxx EUR Liquid Corporate Bond ETF",  "Europe",        "fixed-income|corporate",  "balanced",     "income|cash-flow",                           "0.12", "EUR", "UCITS; EUR liquid corporate bond"),
-    ("SUAG.L",  "iShares EUR Corp Bond ESG UCITS ETF",            "Europe",        "fixed-income|corporate",  "balanced",     "income|esg|cash-flow",                       "0.15", "EUR", "UCITS; EUR ESG corporate"),
+    ("IEAC.L", "iShares Core EUR Corporate Bond UCITS ETF", "Europe", "fixed-income|corporate", "balanced", "income|cash-flow", "0.09", "EUR", "UCITS; EUR IG corporate"),
+    ("XBLC.L", "Xtrackers II EUR Corporate Bond UCITS ETF", "Europe", "fixed-income|corporate", "balanced", "income|cash-flow", "0.09", "EUR", "UCITS; EUR IG corporate"),
+    ("SUAG.L", "iShares US Aggregate Bond UCITS ETF (Dist)", "United States", "fixed-income|government|corporate", "conservative", "income|stability|diversification", "0.25", "EUR", "UCITS; US aggregate (govt + corp)"),
     # ── EUR High Yield ─────────────────────────────────────────────────────────
     ("IHYG.L",  "iShares EUR High Yield Corp Bond UCITS ETF",     "Europe",        "fixed-income|corporate",  "balanced",     "income|cash-flow|high-yield",                "0.50", "EUR", "UCITS; EUR high yield corporate"),
-    ("HYLD.L",  "SPDR Bloomberg Euro High Yield Bond UCITS ETF",  "Europe",        "fixed-income|corporate",  "balanced",     "income|cash-flow|high-yield",                "0.40", "EUR", "UCITS; EUR HY alternative"),
+    ("HYLD.L", "iShares Global High Yield Corp Bond UCITS ETF (Dist)", "Global", "fixed-income|corporate", "balanced", "income|cash-flow|high-yield", "0.50", "EUR", "UCITS; global high yield corporate"),
     # ── EUR Inflation-linked ───────────────────────────────────────────────────
     ("IBCI.L",  "iShares EUR Inflation Linked Govt Bond UCITS ETF","Europe",       "fixed-income|government", "conservative", "income|inflation-protection",                "0.09", "EUR", "UCITS; EUR inflation-linked"),
     # ── Italian BTPs ──────────────────────────────────────────────────────────
@@ -53,22 +53,32 @@ CANDIDATES: list[tuple[str, str, str, str, str, str, str, str, str]] = [
     ("BTPE.MI", "iShares BTP UCITS ETF EUR (Acc)",                "Europe",        "fixed-income|government", "balanced",     "income|italy|government",                    "0.07", "EUR", "UCITS; Italian BTP - Borsa Italiana"),
     # ── Global Aggregate UCITS ────────────────────────────────────────────────
     ("AGGG.L",  "iShares Core Global Aggregate Bond UCITS ETF",   "Global",        "fixed-income|government", "conservative", "income|diversification|capital-preservation","0.10", "USD", "UCITS; global aggregate"),
-    ("VAGS.L",  "Vanguard Global Aggregate Bond UCITS ETF",        "Global",        "fixed-income|government", "conservative", "income|diversification|capital-preservation","0.10", "USD", "UCITS; Vanguard global aggregate"),
-    ("IGLH.L",  "iShares Global Govt Bond UCITS ETF USD Hedged",   "Global",        "fixed-income|government", "conservative", "income|diversification",                     "0.25", "USD", "UCITS; global government hedged"),
+    ("VAGS.L", "Vanguard Global Aggregate Bond UCITS ETF GBP Hedged (Acc)", "Global", "fixed-income|government", "conservative", "income|diversification|capital-preservation", "0.08", "USD", "UCITS; global aggregate, hedged to GBP"),
+    ("IGLH.L", "iShares Global Govt Bond UCITS ETF GBP Hedged (Dist)", "Global", "fixed-income|government", "conservative", "income|diversification", "0.25", "USD", "UCITS; global government, hedged to GBP"),
     # ── Emerging Markets ──────────────────────────────────────────────────────
     ("SEMB.L",  "iShares J.P. Morgan EM Bond UCITS ETF",          "Emerging Markets","fixed-income|government","balanced",    "income|international|emerging-markets",      "0.45", "USD", "UCITS; EM hard-currency bonds"),
     ("SEML.L",  "iShares J.P. Morgan EM Local Govt Bond UCITS ETF","Emerging Markets","fixed-income|government","balanced",   "income|international|emerging-markets",      "0.50", "USD", "UCITS; EM local-currency bonds"),
-    ("EMBE.L",  "iShares J.P. Morgan EM Corporate Bond UCITS ETF","Emerging Markets","fixed-income|corporate", "balanced",    "income|international|emerging-markets|cash-flow","0.50","USD","UCITS; EM corporate"),
+    ("EMBE.L", "iShares J.P. Morgan $ EM Bond EUR Hedged UCITS ETF (Dist)", "Emerging Markets", "fixed-income|government", "balanced", "income|international|emerging-markets", "0.50", "USD", "UCITS; EM hard-currency bonds, hedged to EUR"),
     # ── Short duration / cash-like ────────────────────────────────────────────
     ("XEOD.DE", "Xtrackers II EUR Overnight Rate Swap UCITS ETF", "Europe",        "fixed-income|government", "conservative", "income|stability|cash-equivalent",           "0.10", "EUR", "UCITS; EUR overnight rate — cash proxy"),
-    ("CSH2.L",  "iShares EUR Ultrashort Bond UCITS ETF",          "Europe",        "fixed-income|government", "conservative", "income|stability|cash-equivalent",           "0.09", "EUR", "UCITS; ultra-short EUR"),
+    ("CSH2.L", "Amundi Smart Overnight Return UCITS ETF GBP Hedged (Acc)", "Europe", "fixed-income|government", "conservative", "income|stability|cash-equivalent", "0.10", "EUR", "UCITS; GBP overnight rate (SONIA), cash proxy"),
     # ── US-listed fallbacks (no UCITS equivalent) ──────────────────────────────
     ("ICVT",    "iShares Convertible Bond ETF",                   "United States", "fixed-income|corporate",  "balanced",     "income|growth|convertible",                  "0.20", "USD", "US-listed; convertible bonds"),
-    ("VMBS",    "Vanguard Mortgage-Backed Securities ETF",         "United States", "fixed-income|government", "conservative", "income|stability",                           "0.04", "USD", "US-listed; agency MBS"),
+    ("VMBS", "Vanguard Mortgage-Backed Securities ETF", "United States", "fixed-income|government", "conservative", "income|stability", "0.03", "USD", "US-listed; agency MBS"),
     ("BKLN",    "Invesco Senior Loan ETF",                         "United States", "fixed-income|corporate",  "balanced",     "income|cash-flow|floating-rate",             "0.65", "USD", "US-listed; floating-rate senior loans"),
     ("FALN",    "iShares Fallen Angels USD Bond ETF",              "United States", "fixed-income|corporate",  "balanced",     "income|cash-flow|high-yield",                "0.25", "USD", "US-listed; fallen angels"),
-    ("TIPS",    "iShares TIPS Bond ETF",                           "United States", "fixed-income|government", "conservative", "income|inflation-protection",                "0.19", "USD", "US-listed; US TIPS inflation-linked"),
 ]
+
+# Confirmed with the issuer.
+ISINS: dict[str, str] = {
+    "IBGM.L": "IE00B1FZS806",
+    "IBGL.L": "IE00B1FZS913",
+    "XBLC.L": "LU0478205379",
+    "SUAG.L": "IE00B44CGS96",
+    "HYLD.L": "IE00B74DQ490",
+    "EMBE.L": "IE00B9M6RS56",
+    "CSH2.L": "LU1230136894",
+}
 
 
 def _search_one(client: httpx.Client, query: str) -> str | None:
@@ -127,7 +137,7 @@ def main(dst: Path) -> int:
         seen.add(live_sym)
         yahoo_currency = quotes[live_sym].price_currency or currency
         rows_out.append([
-            live_sym, name, "bond|etf", regions, sectors, risk, themes, "", ter,
+            live_sym, name, "bond|etf", regions, sectors, risk, themes, ISINS.get(sym, ""), ter,
             yahoo_currency, "", notes,
         ])
 

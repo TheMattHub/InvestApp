@@ -1,5 +1,6 @@
 """A new installation: search works, typed tickers are recognised, a new holding has its value."""
 
+import csv
 from datetime import UTC, datetime
 
 import pytest
@@ -7,12 +8,14 @@ from fastapi.testclient import TestClient
 
 from investapp.app import create_app
 from investapp.catalog import canonical_symbol
-from investapp.config import get_settings
+from investapp.config import PROJECT_ROOT, get_settings
 from investapp.routers import prices
+from investapp.services.assistant.assets import find_assets
 from investapp.services.profile import ProfileService
 from investapp.services.providers import QuoteSnapshot
 from investapp.services.runtime import MonitoringWorkflow
-from investapp.storage import AppRepository
+from investapp.services.universe_loader import UniverseLoader
+from investapp.storage import AppRepository, get_connection
 
 
 class _Quotes:
@@ -135,3 +138,43 @@ def test_search_is_there_before_the_first_ranking(client) -> None:
     assert 'id="market-no-ranking"' in page
     assert 'id="explorer-catalog-results"' in page
     assert 'id="explorer-region-chips"' in page
+
+
+def test_corrected_lists_reach_an_installation_that_is_in_use(client, monkeypatch) -> None:
+    repo = AppRepository()
+    workflow = _workflow_with(_Quotes(), monkeypatch)
+    workflow.prepare_first_start()
+    # As an older version left it: an old fee, and tickers that are no longer in the lists.
+    with get_connection() as conn:
+        conn.execute("UPDATE asset_catalog SET ter_pct = 9.9 WHERE symbol = 'VWCE.DE'")
+        for old, listed in (("OLD.L", "AGGH.MI"), ("OWNED.L", "VAGF.DE")):
+            conn.execute("UPDATE asset_catalog SET symbol = ?, asset_id = ? WHERE symbol = ?",
+                         (old, old.lower().replace(".", "-"), listed))
+    repo.add_to_watchlist("default", "OWNED.L", "Still followed", "owned-l")
+    repo.save_settings({"built_in_lists_stamp": "older"})
+
+    workflow.prepare_first_start()
+
+    fee = repo.get_catalog_entry("VWCE.DE")["ter_pct"]
+    assert fee == next(a.ter_pct for a in UniverseLoader().load() if a.symbol == "VWCE.DE")
+    known = {a.symbol for a in repo.load_full_catalog()}
+    assert "OLD.L" not in known and {"OWNED.L", "AGGH.MI", "VAGF.DE"} <= known
+    assert "OLD.L" not in {a.symbol for a in repo.load_active_catalog()}
+
+
+def test_lists_agree_about_a_fund_and_offer_a_euro_hedged_world_bond_fund() -> None:
+    by_isin, by_symbol = {}, {}
+    for path in (PROJECT_ROOT / "data" / "universes").glob("*.csv"):
+        with path.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                if not row["ter_pct"]:
+                    continue
+                by_symbol.setdefault(row["symbol"], set()).add(row["ter_pct"])
+                # US ISINs in etfs_us.csv are partly another fund's, see docs/DEVLOG.md.
+                if row["isin"] and not row["isin"].startswith("US"):
+                    by_isin.setdefault(row["isin"], set()).add(row["ter_pct"])
+    assert {k: v for k, v in (by_isin | by_symbol).items() if len(v) > 1 and k != "IEAG.L"} == {}
+
+    for phrase in ("global aggregate bond EUR hedged", "AGGH", "VAGF"):
+        found = find_assets(phrase, UniverseLoader().load())
+        assert found and all(a.price_currency == "EUR" and "EUR Hedged" in a.name for a in found), phrase

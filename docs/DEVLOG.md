@@ -78,6 +78,19 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Its ISINs mix up share classes of a few funds (3 of the 14 that differed from ours were wrong), so ours win.
 - Not solved: single bonds. No free source of their prices whose terms allow this use has been found yet.
 
+### 2026-12-24 (ETF fees)
+
+- Found in the home trial: the Assistant gave the fee of Vanguard's FTSE All-World ETF as 0.22%. It came from the built-in lists; Vanguard charges 0.14% since 28 July 2026.
+- Checked the fees of all ETFs in `etfs_ucits.csv`, `etfs_us.csv` and `bonds.csv`. Read from the issuer: iShares (Europe and US, product data of 23 December 2026), Vanguard Europe (cost document of 8 October 2026), Vanguard's February 2026 cuts, Schwab, State Street, Invesco, Xtrackers, HSBC, WisdomTree, JPMorgan, PIMCO, KraneShares and Amundi.
+- Checked on Yahoo only: the other Vanguard US funds, `TRET.L`, Global X, ARK, ProShares, First Trust, VanEck US, JPMorgan US and the remaining small US issuers. For US funds Yahoo agreed with BlackRock, State Street and Schwab on every fund compared. For European funds it was often out of date, so it is not a source for those. `AIAI.L` was checked on justETF only.
+- Not settled: `DBA`, `DBC`, `BKLN`, `SPHQ` and `TAN` (Invesco's total expense ratio differs from Yahoo's net figure) and `USO`; their fees were left alone. `XEMC.DE` still has another fund's ISIN, so its fee is unknown. Tickers without Yahoo data keep the fee they had.
+- `GOVI.L`: PIMCO's 0.19% includes a waiver that halves on 1 January 2027, so the fee should then be 0.24%.
+- Eight bond entries had another fund's name (`IBGM.L`, `IBGL.L`, `XBLC.L`, `SUAG.L`, `HYLD.L`, `IGLH.L`, `EMBE.L`, `CSH2.L`). As with E-1, the ticker was kept and the name corrected. `TIPS` was removed: it is a small company, and the iShares fund is `TIP.US`.
+- `AGGH.L` had no prices because that fund, which is hedged to euros, is not listed in London. It is now `AGGH.MI`. Added `VAGF.DE` (Vanguard, hedged to euros, reinvesting, 0.08%) and `VWRL.AS` (the All-World ETF in euros).
+- 14 London listings had the fund's currency instead of the listing's. They trade in pounds.
+- An installed app only took over changed lists with the Saturday catalog build. Now it does at the next start, and hides entries that left the lists unless they are owned or watched.
+- Still open: several ISINs in `etfs_us.csv` belong to another fund (`EFA`, `AGG`, `LQD`, `IEI`, `TIP`, `ICLN`, `VEA`/`VXUS`, `BND`).
+
 ### 2026-12-24 (the Assistant knows what the app did)
 
 - Found in the owner's first real AI conversation: a reminder set by typing was denied by the AI, which also described the

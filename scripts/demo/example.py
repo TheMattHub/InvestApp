@@ -22,7 +22,7 @@ from investapp.storage import AppRepository
 
 # Last prices of what the demo talks about, so that they look familiar. The rest is drawn at random.
 PRICES = {
-    "VWCE.DE": 148.2, "SWDA.L": 121.5, "IWDA.L": 121.5, "CSPX.L": 712.0, "AGGH.L": 5.42, "WSML.L": 8.35,
+    "VWCE.DE": 148.2, "SWDA.L": 121.5, "IWDA.L": 121.5, "CSPX.L": 712.0, "AGGH.MI": 4.89, "WSML.L": 8.35,
     "ASML.AS": 812.0, "MSFT.US": 487.0, "ALV.DE": 362.0, "NESN.SW": 84.6, "AAPL.US": 251.0, "SAP.DE": 238.0,
     "NOVO-B.CO": 412.0, "ENEL.MI": 8.35, "KO.US": 71.2, "JNJ.US": 188.0, "PG.US": 156.0, "SIE.DE": 224.0,
     "SAN.PA": 87.4, "ULVR.L": 46.8, "MC.PA": 604.0, "NVDA.US": 176.0, "AMZN.US": 231.0, "GOOGL.US": 268.0,
@@ -36,10 +36,10 @@ def first_price(symbol: str) -> float:
 
 # symbol, days ago, shares, fee
 _BUYS = [
-    ("VWCE.DE", 1130, 40, 1), ("AGGH.L", 1118, 400, 3), ("ALV.DE", 1010, 5, 1), ("VWCE.DE", 940, 22, 1),
+    ("VWCE.DE", 1130, 40, 1), ("AGGH.MI", 1118, 400, 3), ("ALV.DE", 1010, 5, 1), ("VWCE.DE", 940, 22, 1),
     ("ASML.AS", 905, 4, 1), ("CSPX.L", 820, 7, 3), ("MSFT.US", 760, 3, 1), ("VWCE.DE", 700, 25, 1),
-    ("NESN.SW", 655, 20, 5), ("AGGH.L", 560, 400, 3), ("VWCE.DE", 420, 18, 1), ("MSFT.US", 330, 1, 1),
-    ("VWCE.DE", 185, 16, 1), ("AGGH.L", 95, 150, 3), ("VWCE.DE", 34, 10, 1),
+    ("NESN.SW", 655, 20, 5), ("AGGH.MI", 560, 400, 3), ("VWCE.DE", 420, 18, 1), ("MSFT.US", 330, 1, 1),
+    ("VWCE.DE", 185, 16, 1), ("AGGH.MI", 95, 150, 3), ("VWCE.DE", 34, 10, 1),
 ]
 _SALES = [("ASML.AS", 210, 2, 1)]
 _DIVIDENDS = [("ALV.DE", 590, 63.5), ("ALV.DE", 226, 69.0), ("NESN.SW", 250, 61.0), ("MSFT.US", 280, 2.1),

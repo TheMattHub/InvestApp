@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1354 tests**; 6 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1356 tests**; 6 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -149,7 +149,7 @@ TIERS (cost partition)
 
 `schedule_missed_jobs()` records the weekly/monthly jobs in `job_runs` and runs a missed one after start-up (`_CATCH_UP_JOBS`); never on a first start.
 
-First start: the start-up thread calls `MonitoringWorkflow.prepare_first_start()` before the first cycle. It loads the built-in lists when the catalog is empty and fetches a price for active assets that never had one. The first ranking also recomputes the tiers. Saving a holding calls `routers/prices.ensure_price(symbol)`, so its value is right at once.
+First start: the start-up thread calls `MonitoringWorkflow.prepare_first_start()` before the first cycle. It loads the built-in lists when the catalog is empty or the CSV files changed (`built_in_lists_stamp`; entries no longer listed are hidden unless followed, `retire_curated`) and fetches a price for active assets that never had one. The first ranking also recomputes the tiers. Saving a holding calls `routers/prices.ensure_price(symbol)`, so its value is right at once.
 
 ### Scripts (`scripts/`)
 
@@ -260,7 +260,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 ## Universe CSVs (~1304 symbols, always active)
 
-`data/universes/*.csv` — header: `symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_currency,supported_platforms,notes`. Multi-value pipe-delimited (`|`). Seeded with `source='curated'`, `data_quality='verified'`, `active=1`.
+`data/universes/*.csv` — header: `symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_currency,supported_platforms,notes`. Multi-value pipe-delimited (`|`). Fees (`ter_pct`) come from the issuer; Yahoo's are often out of date for European funds. Seeded with `source='curated'`, `data_quality='verified'`, `active=1`.
 
 | File | Index code | Count |
 |---|---|---|
@@ -270,7 +270,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 | etfs_us.csv | ETF_US | ~153 |
 | etfs_ucits.csv | ETF_UCITS | ~85 |
 | funds.csv | FUND | 94 |
-| bonds.csv | BOND | 27 |
+| bonds.csv | BOND | 26 |
 | ftse100.csv | FTSE_100 | 74 |
 | dax.csv | DAX | 24 |
 | cac40.csv | CAC_40 | 19 |
