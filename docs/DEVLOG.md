@@ -423,3 +423,9 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - Checked live with Yahoo's prices and a stand-in for the AI on a local address: create, look, forecasts, trades that
   wait. Later stages were checked with invented results. Never run with a real AI provider.
 - Limits: takeovers and delistings are not cashed out, taxes are not counted, regular looks need InvestApp running.
+
+### 2026-12-24 (first trial at home: what to leave out)
+- Fixed: in the guided setup, "Anything to leave out?" was a dropdown with one choice, and that choice was never saved.
+  Lists of more than 8 options became dropdowns; the topics added on 22 December took this one to 11. Going through the
+  setup again also emptied what had been left out before. Only single-choice questions become dropdowns now.
+- "Nothing" and "No preference" are visible choices. They are ticked while no other is, and picking one clears the others.

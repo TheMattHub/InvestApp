@@ -399,6 +399,18 @@ def test_setup_again_starts_from_the_profile_and_keeps_details(client, repo) -> 
     assert [c["target"] for c in reply["change_set"]["changes"]] == ["monthly_budget"]
 
 
+def test_setup_can_leave_out_several_things_or_nothing(client, repo) -> None:
+    taste = {q.id: q for q in steps(None)[-1].questions}
+    assert {k: q.none for k, q in taste.items()} == {
+        "regions": "No preference", "exclude": "Nothing", "likes": "No preference"}
+    # A long list of choices was drawn as a dropdown: one choice only, and even that was never read.
+    assert "if (!many && q.options.length > 8)" in client.get("/").text
+    for exclude in (["energy", "tobacco", "weapons"], []):
+        reply = client.post("/api/assistant/setup", json=ANSWERS | {"exclude": exclude}).json()
+        client.post(f"/api/assistant/changes/{reply['change_set']['set_id']}/apply")
+        assert repo.get_profile()[0].excluded_sectors == exclude
+
+
 def test_api_refuses_bad_input(client) -> None:
     assert client.post("/api/assistant/setup", json=ANSWERS | {"reaction": "panic"}).status_code == 422
     assert client.post("/api/assistant/setup", json=ANSWERS | {"monthly": -1}).status_code == 422
