@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1376 tests**; 6 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1377 tests**; 6 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -154,7 +154,7 @@ First start: the start-up thread calls `MonitoringWorkflow.prepare_first_start()
 
 ### Scripts (`scripts/`)
 
-- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `SX5E.L`, `EXW1.DE`, `CS51.DE`, `SXRT.DE`, `XESC.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `MEUD.PA`)
+- `build_catalog.py` — seed from CSVs + Wikipedia + EDGAR; `_CSV_TO_INDEX` maps file→index; `_SYMBOL_EXTRA_INDICES` adds per-symbol extras (STOXX 50 trackers: `EXW1.DE`, `SXRT.DE`, `XESC.DE`; STOXX 600 trackers: `EXSA.DE`, `LYP6.DE`, `MEUD.PA`)
 - `scrape_wikipedia_indices.py` — `fetch_all_indices()` collects all wikitables, selects via `_select_constituents_table` + `_col_idx`. Covers FTSE_MIB / FTSE_100 / DAX / CAC_40 / AEX / IBEX_35 / SMI / STOXX_50 / NIKKEI_225 / HANG_SENG / OMX_30 / BEL_20.
 - `scrape_sec_edgar.py` — `fetch_all()` from SEC company_tickers.json
 - `verify_catalog_batch.py` — `verify_batch(repo, batch_size, cooldown_days, _provider=None)` (provider injection for tests)
@@ -270,9 +270,9 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 | ftse_mib.csv | FTSE_MIB | 40 |
 | europe_blue_chips.csv | EU_BLUE_CHIP | ~100 |
 | etfs_us.csv | ETF_US | ~153 |
-| etfs_ucits.csv | ETF_UCITS | ~85 |
+| etfs_ucits.csv | ETF_UCITS | ~81 |
 | funds.csv | FUND | 94 |
-| bonds.csv | BOND | 26 |
+| bonds.csv | BOND | 25 |
 | ftse100.csv | FTSE_100 | 74 |
 | dax.csv | DAX | 24 |
 | cac40.csv | CAC_40 | 19 |

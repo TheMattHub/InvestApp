@@ -2,17 +2,16 @@ symbol,name,asset_type,regions,sectors,risk_level,themes,isin,ter_pct,price_curr
 IBGS.L,iShares EUR Govt Bond 1-3yr UCITS ETF,bond|etf,Europe,fixed-income|government,conservative,income|stability|capital-preservation,,0.10,GBP,,UCITS; short duration EUR govt
 IBGM.L,iShares EUR Govt Bond 7-10yr UCITS ETF (Dist),bond|etf,Europe,fixed-income|government,conservative,income|stability,IE00B1FZS806,0.15,GBP,,UCITS; 7-10yr duration EUR govt
 IBGL.L,iShares EUR Govt Bond 15-30yr UCITS ETF (Dist),bond|etf,Europe,fixed-income|government,balanced,income|duration-risk,IE00B1FZS913,0.15,GBP,,UCITS; long duration EUR govt
-IBGZ.L,iShares EUR Govt Bond 15-30yr UCITS ETF,bond|etf,Europe,fixed-income|government,balanced,income|duration-risk,,0.15,GBP,,UCITS; long duration EUR govt
 VETY.L,Vanguard EUR Eurozone Government Bond UCITS ETF,bond|etf,Europe,fixed-income|government,conservative,income|stability|capital-preservation,,0.07,GBP,,UCITS; Vanguard EUR govt broad
-IEGA.L,iShares Core EUR Govt Bond UCITS ETF,bond|etf,Europe,fixed-income|government,conservative,income|stability,,0.09,EUR,,UCITS; broad EUR government
-IEAG.L,iShares Core EUR Aggregate Bond UCITS ETF,bond|etf,Europe,fixed-income|corporate,conservative,income|stability|diversification,,0.10,EUR,,UCITS; EUR aggregate (govt + corp)
+SEGA.L,iShares Core Euro Government Bond UCITS ETF (Dist),bond|etf,Europe,fixed-income|government,conservative,income|stability,IE00B4WXJJ64,0.07,GBP,,UCITS; broad EUR government
+IEAG.AS,iShares EUR Aggregate Bond ESG SRI UCITS ETF (Dist),bond|etf,Europe,fixed-income|corporate,conservative,income|stability|diversification,IE00B3DKXQ41,0.16,EUR,,UCITS; EUR aggregate (govt + corp)
 IEAC.L,iShares Core EUR Corporate Bond UCITS ETF,bond|etf,Europe,fixed-income|corporate,balanced,income|cash-flow,,0.09,EUR,,UCITS; EUR IG corporate
 XBLC.L,Xtrackers II EUR Corporate Bond UCITS ETF,bond|etf,Europe,fixed-income|corporate,balanced,income|cash-flow,LU0478205379,0.09,EUR,,UCITS; EUR IG corporate
 SUAG.L,iShares US Aggregate Bond UCITS ETF (Dist),bond|etf,United States,fixed-income|government|corporate,conservative,income|stability|diversification,IE00B44CGS96,0.25,GBP,,UCITS; US aggregate (govt + corp)
 IHYG.L,iShares EUR High Yield Corp Bond UCITS ETF,bond|etf,Europe,fixed-income|corporate,balanced,income|cash-flow|high-yield,,0.50,EUR,,UCITS; EUR high yield corporate
 HYLD.L,iShares Global High Yield Corp Bond UCITS ETF (Dist),bond|etf,Global,fixed-income|corporate,balanced,income|cash-flow|high-yield,IE00B74DQ490,0.50,USD,,UCITS; global high yield corporate
 IBCI.L,iShares EUR Inflation Linked Govt Bond UCITS ETF,bond|etf,Europe,fixed-income|government,conservative,income|inflation-protection,,0.09,GBP,,UCITS; EUR inflation-linked
-XBTP.MI,Lyxor BTP Government Bond UCITS ETF,bond|etf,Europe,fixed-income|government,balanced,income|italy|government,,0.07,EUR,,UCITS; Italian BTP ETF - Borsa Italiana
+BTP10.MI,Amundi Italy BTP Government Bond 10Y UCITS ETF (Acc),bond|etf,Europe,fixed-income|government,balanced,income|italy|government,LU1598691217,0.17,EUR,,UCITS; Italian BTP ETF - Borsa Italiana
 AGGG.L,iShares Core Global Aggregate Bond UCITS ETF,bond|etf,Global,fixed-income|government,conservative,income|diversification|capital-preservation,,0.10,USD,,UCITS; global aggregate
 VAGS.L,Vanguard Global Aggregate Bond UCITS ETF GBP Hedged (Acc),bond|etf,Global,fixed-income|government,conservative,income|diversification|capital-preservation,,0.08,GBP,,"UCITS; global aggregate, hedged to GBP"
 IGLH.L,iShares Global Govt Bond UCITS ETF GBP Hedged (Dist),bond|etf,Global,fixed-income|government,conservative,income|diversification,,0.25,GBP,,"UCITS; global government, hedged to GBP"

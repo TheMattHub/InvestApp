@@ -34,11 +34,10 @@ CANDIDATES: list[tuple[str, str, str, str, str, str, str, str, str]] = [
     ("IBGS.L", "iShares EUR Govt Bond 1-3yr UCITS ETF", "Europe", "fixed-income|government", "conservative", "income|stability|capital-preservation", "0.10", "EUR", "UCITS; short duration EUR govt"),
     ("IBGM.L", "iShares EUR Govt Bond 7-10yr UCITS ETF (Dist)", "Europe", "fixed-income|government", "conservative", "income|stability", "0.15", "EUR", "UCITS; 7-10yr duration EUR govt"),
     ("IBGL.L", "iShares EUR Govt Bond 15-30yr UCITS ETF (Dist)", "Europe", "fixed-income|government", "balanced", "income|duration-risk", "0.15", "EUR", "UCITS; long duration EUR govt"),
-    ("IBGZ.L",  "iShares EUR Govt Bond 15-30yr UCITS ETF",        "Europe",        "fixed-income|government", "balanced",     "income|duration-risk",                       "0.15", "EUR", "UCITS; long duration EUR govt"),
     ("VETY.L",  "Vanguard EUR Eurozone Government Bond UCITS ETF","Europe",        "fixed-income|government", "conservative", "income|stability|capital-preservation",      "0.07", "EUR", "UCITS; Vanguard EUR govt broad"),
     # ── EUR Aggregate ──────────────────────────────────────────────────────────
-    ("IEGA.L",  "iShares Core EUR Govt Bond UCITS ETF",           "Europe",        "fixed-income|government", "conservative", "income|stability",                           "0.09", "EUR", "UCITS; broad EUR government"),
-    ("IEAG.L",  "iShares Core EUR Aggregate Bond UCITS ETF",      "Europe",        "fixed-income|corporate",  "conservative", "income|stability|diversification",           "0.10", "EUR", "UCITS; EUR aggregate (govt + corp)"),
+    ("SEGA.L", "iShares Core Euro Government Bond UCITS ETF (Dist)", "Europe", "fixed-income|government", "conservative", "income|stability", "0.07", "EUR", "UCITS; broad EUR government"),
+    ("IEAG.AS", "iShares EUR Aggregate Bond ESG SRI UCITS ETF (Dist)", "Europe", "fixed-income|corporate", "conservative", "income|stability|diversification", "0.16", "EUR", "UCITS; EUR aggregate (govt + corp)"),
     # ── EUR Corporate bonds ────────────────────────────────────────────────────
     ("IEAC.L", "iShares Core EUR Corporate Bond UCITS ETF", "Europe", "fixed-income|corporate", "balanced", "income|cash-flow", "0.09", "EUR", "UCITS; EUR IG corporate"),
     ("XBLC.L", "Xtrackers II EUR Corporate Bond UCITS ETF", "Europe", "fixed-income|corporate", "balanced", "income|cash-flow", "0.09", "EUR", "UCITS; EUR IG corporate"),
@@ -49,7 +48,7 @@ CANDIDATES: list[tuple[str, str, str, str, str, str, str, str, str]] = [
     # ── EUR Inflation-linked ───────────────────────────────────────────────────
     ("IBCI.L",  "iShares EUR Inflation Linked Govt Bond UCITS ETF","Europe",       "fixed-income|government", "conservative", "income|inflation-protection",                "0.09", "EUR", "UCITS; EUR inflation-linked"),
     # ── Italian BTPs ──────────────────────────────────────────────────────────
-    ("XBTP.MI", "Lyxor BTP Government Bond UCITS ETF",            "Europe",        "fixed-income|government", "balanced",     "income|italy|government",                    "0.07", "EUR", "UCITS; Italian BTP ETF - Borsa Italiana"),
+    ("BTP10.MI", "Amundi Italy BTP Government Bond 10Y UCITS ETF (Acc)", "Europe", "fixed-income|government", "balanced", "income|italy|government", "0.17", "EUR", "UCITS; Italian BTP ETF - Borsa Italiana"),
     ("BTPE.MI", "iShares BTP UCITS ETF EUR (Acc)",                "Europe",        "fixed-income|government", "balanced",     "income|italy|government",                    "0.07", "EUR", "UCITS; Italian BTP - Borsa Italiana"),
     # ── Global Aggregate UCITS ────────────────────────────────────────────────
     ("AGGG.L",  "iShares Core Global Aggregate Bond UCITS ETF",   "Global",        "fixed-income|government", "conservative", "income|diversification|capital-preservation","0.10", "USD", "UCITS; global aggregate"),
@@ -78,6 +77,9 @@ ISINS: dict[str, str] = {
     "HYLD.L": "IE00B74DQ490",
     "EMBE.L": "IE00B9M6RS56",
     "CSH2.L": "LU1230136894",
+    "BTP10.MI": "LU1598691217",
+    "IEAG.AS": "IE00B3DKXQ41",
+    "SEGA.L": "IE00B4WXJJ64",
 }
 
 
