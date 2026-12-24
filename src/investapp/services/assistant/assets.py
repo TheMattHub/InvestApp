@@ -23,11 +23,12 @@ def _core_name(name: str) -> list[str]:
     return [w for w in _words(name) if w not in _NAME_ENDINGS]
 
 
-def find_assets(phrase: str, pool: Iterable[AssetCandidate]) -> list[AssetCandidate]:
+def find_assets(phrase: str, pool: Iterable[AssetCandidate], best_first: bool = False) -> list[AssetCandidate]:
     """Best matches first, at most MAX_MATCHES + 1 so a caller can tell that there are more.
 
     One result means the phrase names that asset; several mean the person has to pick. An exact
-    ticker or ISIN wins over names, and an exact name over names that only contain the words."""
+    ticker or ISIN wins over names, and an exact name over names that only contain the words. `best_first`
+    says that the pool is already in a good order, such as bigger companies first."""
     phrase = phrase.strip().strip(".,;\"'")
     if not phrase:
         return []
@@ -54,7 +55,8 @@ def find_assets(phrase: str, pool: Iterable[AssetCandidate]) -> list[AssetCandid
         a for a in assets
         if all(any(w.startswith(x) for w in _words(a.name)) for x in wanted)
     ]
-    partial.sort(key=lambda a: (_core_name(a.name)[: len(wanted)] != wanted, len(a.name), a.symbol))
+    partial.sort(key=lambda a: (_core_name(a.name)[: len(wanted)] != wanted,
+                                *(() if best_first else (len(a.name), a.symbol))))
     return partial[: MAX_MATCHES + 1]
 
 

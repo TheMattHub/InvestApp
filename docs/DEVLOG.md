@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1314 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1402 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -62,6 +62,20 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 | R10 | fixed (coordinator) | DEVLOG out of date; CLAUDE.md fixes are in the fix round |
 
 ## Log
+
+### 2026-12-24 (faults found by using the app as a new investor in Italy)
+
+Every page was gone through with invented data. The faults were mostly silent: something was not saved, not fetched or not said. Larger ideas are in the roadmap.
+
+- **Profile.** The base currency was free text, so "euro" left every holding out of the totals; now it is a list, and words are turned into codes. A wrong value on a hidden tab made Save do nothing; the tab now opens. A value the app refuses gave a server error; now the page says which one, and the old profile stays. `;` separates things to leave out, as a comma does.
+- **Finding assets.** "credem" found only bonds and "eni spa" nothing useful. An ISIN typed to the Assistant did not offer the listing in Milan; it now comes first. A ticker typed by hand without its exchange ("ENEL") was stored and never got a price; it is now read as the listing at home, or the page says that no list knows it.
+- **Assistant.** Typos, greetings, "open settings", dividends, price alerts, amounts of money and "leave out weapons and gambling" all ended in "I didn't understand". Typos become a question; what it can't do is explained. A London price without a currency is asked about: pence or pounds.
+- **Purchase prices that can't be right.** 290 pence recorded as 290 pounds turned a whole portfolio's return into nonsense without a word. The check-up now compares each purchase with the closes of those days. The same finding covers a bond recorded as 99.5 money before the app knew single bonds; nothing is converted by itself.
+- **Backup.** The JSON file left out bond prices typed by hand, and after an import everything stood at its purchase price until the next market check. Listings, prices and exchange rates are now fetched right after.
+- **Charts and news.** "1D" was empty when the exchange had been closed for a day; it shows the last session. A refused news request was shown as "No recent news" for 4 hours; it now says that Yahoo did not answer, and is tried again after 5 minutes.
+- **US mutual funds** are marked as not sold in the EU, as US ETFs already were.
+- **Tickers with no prices.** `APAM.BR` to `APAM.AS`, `DSM.AS` to `DSFIR.AS`, `ROG.SW` to `ROP.SW`, `INTERPUMP.MI` to `IP.MI`, `BK.US` to `BNY.US`. Removed as second or dead lines: `MT.AS.PA`, `AIR.PA.DE`, `CSGN.SW`, `US.MI`.
+- Updating a database from 23 December lost nothing. No AI call was made: the paid steps were checked up to the estimate only.
 
 ### 2026-12-24 (ISINs and old tickers)
 

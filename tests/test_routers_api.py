@@ -719,3 +719,67 @@ def test_c3_assessment_estimate_says_when_ai_is_not_configured(client: TestClien
     html = client.get("/").text
     est = html[html.index("async function assessmentEstimate"):html.index("async function assessmentRun")]
     assert est.index("if (!j.ok)") < est.index("conf.innerHTML")
+
+
+# ---------------------------------------------------------------------------
+# The profile form, and answers that must not pass a failure off as "nothing"
+# ---------------------------------------------------------------------------
+
+_FORM = dict(
+    display_name="Alex", age_range="35-44", country="Italy", base_currency="EUR", lump_sum_amount="1000",
+    monthly_budget="100", risk_tolerance="balanced", investment_horizon="long", objectives=["wealth_growth"],
+    preferred_regions=["Europe"], preferred_sectors=["technology"], preferred_assets=["etf"],
+    emergency_fund_months="6", max_drawdown_comfort="20")
+
+
+def test_a_currency_in_words_is_stored_as_its_code(client: TestClient) -> None:
+    client.post("/dashboard/profile", data={**_FORM, "base_currency": " euro ", "excluded_sectors": "tobacco; energy, weapons"})
+    saved = client.get("/api/profile/default").json()["profile"]
+    assert saved["base_currency"] == "EUR" and saved["excluded_sectors"] == ["tobacco", "energy", "weapons"]
+
+
+def test_a_refused_profile_says_so_and_keeps_the_old_one(client: TestClient) -> None:
+    client.post("/dashboard/profile", data=_FORM)
+    for wrong in ({"emergency_fund_months": "400"}, {"risk_tolerance": "reckless"}, {"max_ter_pct": "low"}):
+        page = client.post("/dashboard/profile", data={**_FORM, "display_name": "Changed", **wrong})
+        assert page.status_code == 200 and "Your profile was not saved. Check" in page.text
+    assert client.get("/api/profile/default").json()["profile"]["display_name"] == "Alex"
+
+
+def test_a_hidden_tab_opens_when_a_field_in_it_is_wrong(client: TestClient) -> None:
+    script = client.get("/").text
+    assert "addEventListener('invalid'" in script and '<select name="base_currency"' in script
+
+
+def test_news_that_did_not_answer_is_not_no_news(monkeypatch) -> None:
+    import httpx
+
+    from investapp.services import news
+    answers = [httpx.Response(429)]
+    real = httpx.Client
+    monkeypatch.setattr(news.httpx, "Client", lambda **k: real(transport=httpx.MockTransport(lambda r: answers[-1])))
+    service = news.NewsService()
+    assert service.fetch_market_news() == [] and service.unavailable()
+    answers.append(httpx.Response(200, text="<rss><channel><item><title>Up</title></item></channel></rss>"))
+    now = news.time.time()
+    monkeypatch.setattr(news.time, "time", lambda: now + 6 * 60)  # a failure is kept for minutes, not hours
+    assert [i.title for i in service.fetch_market_news()] == ["Up"] and not service.unavailable()
+
+
+@pytest.mark.parametrize("hours_ago, kept", [([75, 74, 73, 51, 50], [51, 50]), ([26, 20, 3, 2], [20, 3, 2])])
+def test_one_day_chart_shows_the_last_session(monkeypatch, hours_ago, kept) -> None:
+    """Closed since yesterday or longer: the last session, not an empty chart."""
+    import time
+
+    import httpx
+
+    from investapp.services import providers
+    now = int(time.time())
+    stamps = [now - h * 3600 for h in hours_ago]
+    body = {"chart": {"result": [{"meta": {"currency": "EUR"}, "timestamp": stamps,
+                                  "indicators": {"quote": [{"close": [float(h) for h in hours_ago]}]}}]}}
+    real = httpx.Client
+    monkeypatch.setattr(providers.httpx, "Client", lambda **k: real(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body))))
+    points = providers.YahooQuoteProvider().fetch_intraday_prices("ENEL.MI", "1d")
+    assert [p["price"] for p in points] == [float(h) for h in kept]

@@ -162,7 +162,7 @@ def test_the_assistant_finds_it_and_asks_which_exchange(repo):
     assert AssistantService(repo).handle("watch Credito Emiliano").change_set is not None
     _curate(repo, "EUNL.DE", "iShares Core MSCI World", "etf", WORLD)
     labels = [c.label for c in AssistantService(repo).handle(f"watch {WORLD}").choices]
-    assert len(labels) == 2 and "Milan" in labels[1]
+    assert len(labels) == 2 and "Milan" in labels[0]  # the exchange at home comes first
 
 
 def test_without_the_file_search_still_works(repo, monkeypatch, tmp_path):
@@ -178,3 +178,40 @@ def test_the_shipped_file():
     assert rows["SWDA.MI"]["isin"] == WORLD and rows["CE.MI"]["isin"] == CREDEM
     assert all(listings.valid_isin(r["isin"]) for r in rows.values() if r["isin"])
     assert {t for r in rows.values() for t in r["type"].split("|")} == {"stock", "etf", "bond", "fund"}
+
+
+def test_everyday_names_find_the_company(repo):
+    assert listings.meanings("Eni Spa") == ["Eni"] and listings.meanings("SE") == ["SE"]
+    assert _symbols("credem") == ["CE.MI"]
+    assert _symbols("Credito Emiliano spa") == ["CE.MI"]
+
+
+def test_a_ticker_typed_without_its_exchange_is_the_one_at_home(repo):
+    assert listings.typed_ticker(repo, " swda ") == "SWDA.MI"
+    assert listings.typed_ticker(repo, "TSLA", "EUR") == "TSLA"  # not listed in Milan under that ticker
+    assert listings.typed_ticker(repo, "EUNL.DE") == "EUNL.DE"
+    assert listings.typed_ticker(repo, "ZZZZ") == "ZZZZ"
+    client = TestClient(create_app())
+    client.post("/api/watchlist/", json={"symbol": "CE", "name": "Credem", "asset_id": "ce", "quantity": 3, "entry_price": 10})
+    bought = client.get("/api/transactions/").json()[0]
+    assert (bought["symbol"], bought["currency"]) == ("CE.MI", "EUR")
+
+
+def test_a_backup_brings_listings_and_typed_prices_back(repo, monkeypatch, tmp_path):
+    bond = "IT0005508590"
+    client = TestClient(create_app())
+    for symbol, kind in (("CE.MI", "stock"), (bond, "bond")):
+        assert client.post("/api/watchlist/", json={
+            "symbol": symbol, "name": symbol, "asset_id": symbol.lower(), "asset_type": kind, "quantity": 5,
+            "entry_price": 1, "price_currency": "EUR", "purchase_date": "2025-02-03"}).status_code == 201
+    assert client.put(f"/api/prices/{bond}", json={"price": 98.5}).status_code == 204
+    backup = client.get("/api/data/export").content
+
+    monkeypatch.setenv("INVESTAPP_DATABASE_PATH", str(tmp_path / "other" / "new.db"))
+    get_settings.cache_clear()
+    init_db()
+    answer = TestClient(create_app()).post("/api/data/import", files={"file": ("BACKUP.JSON", backup)}).json()
+    assert answer["imported"]["typed_prices"] == 1
+    fresh = AppRepository()
+    assert fresh.get_latest_price_snapshot(bond).price == pytest.approx(0.985)
+    assert fresh.search_catalog("credito emiliano")[0]["symbol"] == "CE.MI"

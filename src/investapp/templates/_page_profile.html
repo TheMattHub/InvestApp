@@ -39,7 +39,11 @@
             </div>
             <div class="form-group">
               <label class="form-label">Base currency</label>
-              <input type="text" name="base_currency" value="{{ profile.base_currency }}" required />
+              <select name="base_currency">
+                {% for option in currency_options %}
+                  <option value="{{ option }}" {% if profile.base_currency == option %}selected{% endif %}>{{ option }}</option>
+                {% endfor %}
+              </select>
             </div>
           </div>
         </div>

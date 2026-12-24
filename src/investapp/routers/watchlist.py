@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
-from investapp.catalog import canonical_symbol
+from investapp.catalog import canonical_symbol, symbol_index
 from investapp.models import (
     TransactionInput,
     WatchlistAddRequest,
@@ -28,12 +28,18 @@ def list_watchlist(
     return WatchlistResponse(entries=repo.get_watchlist(profile_id))
 
 
+def listed_currency(request: WatchlistAddRequest) -> str | None:
+    """The currency of the listing, for a price typed without one."""
+    asset = symbol_index().get(request.symbol.upper()) if request.entry_price is not None else None
+    return asset.price_currency if asset else None
+
+
 def first_buy(request: WatchlistAddRequest) -> TransactionInput:
     """The purchase described by a "what I own" form. Answers 422 when it makes no sense."""
     try:
         return TransactionInput(
             kind="buy", traded_at=request.purchase_date, price=request.entry_price,
-            currency=request.price_currency,
+            currency=request.price_currency or listed_currency(request),
             **request.model_dump(include={
                 "symbol", "quantity", "name", "asset_id", "is_external", "asset_type",
                 "regions", "sectors", "themes"}),
@@ -48,6 +54,8 @@ def add_to_watchlist(
     profile_id: str = DEFAULT_PROFILE_ID,
     repo: AppRepository = Depends(get_repository),
 ) -> WatchlistEntry:
+    request = request.model_copy(update={
+        "symbol": listings.typed_ticker(repo, request.symbol, request.price_currency)})
     # An entry saved under the plain ticker keeps it, so the same asset is not added twice.
     listings.adopt(repo, request.symbol)
     if not repo.is_on_watchlist(profile_id, request.symbol):

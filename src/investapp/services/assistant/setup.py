@@ -53,7 +53,7 @@ _EXCLUDABLE = {
     "materials": "Materials and mining", "real-estate": "Real estate", "technology": "Technology",
     **exclusions.TOPIC_LABELS,
 }
-_CURRENCIES = ("EUR", "USD", "GBP", "CHF", "SEK", "DKK", "NOK", "PLN", "CAD", "AUD", "HKD", "JPY")
+CURRENCIES = ("EUR", "USD", "GBP", "CHF", "SEK", "DKK", "NOK", "PLN", "CAD", "AUD", "HKD", "JPY")
 
 
 def _options(labels: dict[str, str]) -> list[Option]:
@@ -68,7 +68,7 @@ def steps(profile: UserProfile | None) -> list[Step]:
     """The questions, filled in from the saved profile. A new user starts from empty answers."""
     p = profile
     months = p.suitability_profile.emergency_fund_months if p else None
-    currencies = list(_CURRENCIES)
+    currencies = list(CURRENCIES)
     if p and p.base_currency not in currencies:
         currencies.insert(0, p.base_currency)
     return [

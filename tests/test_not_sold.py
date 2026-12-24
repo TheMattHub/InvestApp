@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from investapp.app import create_app
 from investapp.config import get_settings
 from investapp.services.monitoring_board import MonitoringBoardService
-from investapp.services.platforms import is_us_etf, not_sold_to
+from investapp.services.platforms import is_us_fund, not_sold_to
 from investapp.services.profile import ProfileService
 from investapp.services.runtime import MonitoringWorkflow
 from investapp.services.universe_loader import load_universe
@@ -56,15 +56,15 @@ def _not_sold(country: str, platforms: list[str]) -> bool:
 
 
 def test_which_assets_are_us_etfs() -> None:
-    assert is_us_etf("VUG", None, ["etf"])
-    assert is_us_etf("TIPS", None, ["bond", "etf"])
-    assert not is_us_etf("AAPL.US", None, ["stock"])
-    assert not is_us_etf("VWCE", "IE00BK5BQT80", ["etf"])
-    assert not is_us_etf("0P0000GAN1", None, ["fund"])
+    assert is_us_fund("VUG", None, ["etf"])
+    assert is_us_fund("TIPS", None, ["bond", "etf"])
+    assert not is_us_fund("AAPL.US", None, ["stock"])
+    assert not is_us_fund("VWCE", "IE00BK5BQT80", ["etf"])
+    assert not is_us_fund("0P0000GAN1", None, ["fund"])
 
 
 def test_the_lists_split_cleanly() -> None:
-    us = [a for a in load_universe() if is_us_etf(a.symbol, a.isin, a.asset_categories)]
+    us = [a for a in load_universe() if is_us_fund(a.symbol, a.isin, a.asset_categories)]
     assert len(us) > 140
     assert not [a.symbol for a in us if "UCITS" in a.name]
 
@@ -95,3 +95,9 @@ def test_search_marks_them(client) -> None:
     assert row()["not_sold"] is False  # no profile, no country
     _rank("Italy")
     assert row()["not_sold"] is True
+
+
+def test_us_mutual_funds_are_not_sold_either() -> None:
+    assert is_us_fund("VDIGX", None, ["fund"]) and is_us_fund("VDIGX.US", None, ["fund"])
+    assert not is_us_fund("0P0000U65Z.F", None, ["fund"]) and not is_us_fund("AAPL.US", None, ["stock"])
+    assert not is_us_fund("ABCDX", "LU0123456789", ["fund"])

@@ -70,22 +70,26 @@ def search_universe(
     home = listings.home_exchange(saved[0].country) if saved else None
     q = listings.typed_isin(q) or q.strip()
     exchange = exchange.upper() if exchange else None
-    results = repo.search_catalog(
-        q,
-        index_code=index or None,
-        asset_type=asset_type or None,
-        region=region or None,
-        sector=sector or None,
-        limit=limit,
-        verified_only=verified_only,
-        exchange=exchange,
-    )
+    meant = listings.meanings(q)
+    results: list[dict] = []
+    for words in meant:
+        have = {r["symbol"] for r in results}
+        results += [r for r in repo.search_catalog(
+            words,
+            index_code=index or None,
+            asset_type=asset_type or None,
+            region=region or None,
+            sector=sector or None,
+            limit=limit,
+            verified_only=verified_only,
+            exchange=exchange,
+        ) if r["symbol"] not in have][:limit - len(results)]
     online_failed = False
     # The wide list knows no indices.
     if not verified_only and not index:
         known = {r["symbol"].upper().removesuffix(".US") for r in results}
-        found = listings.without_mistakes(listings.search(
-            q, asset_type=asset_type, region=region, sector=sector, exchange=exchange, home=home, limit=limit))
+        found = listings.without_mistakes([f for words in meant for f in listings.search(
+            words, asset_type=asset_type, region=region, sector=sector, exchange=exchange, home=home, limit=limit)])
         if online and q:
             try:
                 found += [f for f in listings.search_online(q)
