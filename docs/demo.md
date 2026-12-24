@@ -29,6 +29,7 @@ Changes last until the visitor closes or reloads the page, or presses "Start aga
 | Does not work | Because |
 |---|---|
 | AI analyses and open questions to the Assistant | They need an AI. Keys and passwords are refused in the settings, so that nobody leaves one there |
+| "Search Yahoo" in Markets | It needs the outside world. The wide list of about 126,000 listings can be searched; one gets an invented price when it is opened |
 | Voice, email, Telegram, GitHub backup, connecting another assistant | They need the outside world |
 | Changing anything in a browser without WebAssembly, or under a policy that forbids it (see below) | The app can't start. Visitors can still look around, and the line at the top says so |
 
@@ -39,8 +40,8 @@ build, so it doesn't look old, but its dates do. Rebuild it now and then.
 
 - Copy the folder anywhere on the site, such as `/investapp/`. Every address inside is relative. Open it with the slash at
   the end. It must come over `https` (or from `localhost`); opened from the disk, `index.html` only explains what the folder is.
-- **Size:** about 28 MB in about 30 files. A visitor loads the page (about 250 KB compressed), then about 12 MB for
-  the app, once. With the browser's data saver on, the app is loaded only at the first change. The largest file has 9.6 MB. Have the host compress
+- **Size:** about 31 MB in about 30 files. A visitor loads the page (about 250 KB compressed), then about 14 MB for
+  the app, once: the last 2 MB are the wide list of assets, which come after the app has started. With the browser's data saver on, the app is loaded only at the first change. The largest file has 9.6 MB. Have the host compress
   `.html`, `.js`, `.mjs`, `.css`, `.json` and `.wasm`.
 - **File types:** `.mjs` must be served as `text/javascript`, or the app can't start. `.wasm` as `application/wasm` starts faster.
 - **Security headers:** a Content-Security-Policy must allow, for this folder,

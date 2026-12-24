@@ -31,7 +31,7 @@ def ask(method, url, body=None, form=None):
     status, headers, answer = asyncio.run(engine.ask(method, url, sent, kind))
     engine.settle()
     return {"status": status, "to": headers.get("location"),
-            "body": json.loads(answer) if headers.get("content-type") == "application/json" else len(answer)}
+            "body": json.loads(answer) if answer and headers.get("content-type") == "application/json" else len(answer)}
 
 def top():
     from investapp.storage import AppRepository
@@ -54,6 +54,14 @@ out["chart"] = ask("GET", "/api/prices/RACE.MI?horizon=max")
 out["hours"] = ask("GET", "/api/prices/RACE.MI?horizon=1d")
 out["copy"] = ask("GET", "/api/data/full-copy")
 out["news"] = ask("GET", "/api/news/")
+engine.add_wide_list(open(sys.argv[2], "rb").read())
+out["found"] = ask("GET", "/api/universe/search?q=IT0003121677&verified_only=false")
+out["online"] = ask("GET", "/api/universe/search?q=zzzqqq&verified_only=false&online=true")
+out["opened"] = ask("POST", "/api/universe/viewed/CE.MI")
+out["opened_chart"] = ask("GET", "/api/prices/CE.MI?horizon=1a")
+bonds = ask("GET", "/api/universe/search?q=btp&verified_only=false")["body"]["results"]
+bond = next(b["symbol"] for b in bonds if b["symbol"] == b["isin"])
+out["bond_price"] = ask("PUT", "/api/prices/" + bond, {"price": 101.5})
 print("\\n" + json.dumps(out))
 """
 
@@ -79,7 +87,7 @@ def visit(demo, tmp_path_factory) -> dict:
     folder = tmp_path_factory.mktemp("browser")
     with zipfile.ZipFile(demo / "engine/app.zip") as packed:
         packed.extractall(folder)
-    return json.loads(_run("-c", _VISIT, str(folder)).strip().splitlines()[-1])
+    return json.loads(_run("-c", _VISIT, str(folder), str(demo / "engine/listings.bin")).strip().splitlines()[-1])
 
 
 def test_the_first_answers_are_recorded(demo):
@@ -140,6 +148,13 @@ def test_charts_and_downloads_answer(visit):
     assert len(visit["chart"]["body"]["points"]) > 1000
     assert len(visit["hours"]["body"]["points"]) == 9
     assert visit["copy"]["status"] == 200 and visit["copy"]["body"] > 100_000
+
+
+def test_the_wide_list_is_searched_and_gets_invented_prices(visit):
+    assert "CE.MI" in [r["symbol"] for r in visit["found"]["body"]["results"]]
+    assert visit["online"]["status"] == 200 and visit["online"]["body"]["online_failed"]
+    assert visit["opened"]["status"] == 200 and len(visit["opened_chart"]["body"]["points"]) > 200
+    assert visit["bond_price"]["status"] == 204, visit["bond_price"]
 
 
 def test_packed_prices_come_back_exactly():
