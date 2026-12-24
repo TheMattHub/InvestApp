@@ -21,6 +21,7 @@ _OWN = " It works in InvestApp on your own computer."
 # What would need the world outside. Everything else is the real app at work.
 _REFUSED = {
     ("POST", "/api/connection"): "Another AI assistant can't reach this demo." + _OWN,
+    ("POST", "/api/ai/prices"): "The demo can't look up AI prices." + _OWN,
     ("POST", "/api/system/initialize-catalog"): "The demo keeps the lists it came with." + _OWN,
     ("POST", "/api/data/git-export"): "The demo has no way to GitHub." + _OWN,
     ("POST", "/api/data/git-import"): "The demo has no way to GitHub." + _OWN,

@@ -153,9 +153,9 @@ def test_exception_releases_reservation(repo):
 
 
 def test_thorough_role_uses_thorough_model(repo):
-    fake = FakeAnthropic(model="claude-opus-5-5")
+    fake = FakeAnthropic(model="claude-opus-5-6")
     _client(repo, fake).complete(_req(model_role="thorough"), 100)
-    assert fake.calls[0]["model"] == "claude-opus-5-5"
+    assert fake.calls[0]["model"] == "claude-opus-5-6"
 
 
 def test_parse_failure_settles_estimate_and_reraises(repo):
@@ -181,7 +181,7 @@ def test_unpriced_served_model_keeps_label_and_prices_at_highest(repo):
     result = _client(repo, FakeAnthropic(model="claude-future-9")).complete(_req(), 1000)
     assert result.model == "claude-future-9"
     assert _rows(repo)[0]["model"] == "claude-future-9"
-    assert result.cost_usd == pytest.approx((1000 * 4.00 + 200 * 20.00) / 1_000_000)
+    assert result.cost_usd == pytest.approx((1000 * 10.00 + 200 * 50.00) / 1_000_000)
 
 
 def test_input_token_estimate_is_optional(repo):

@@ -129,7 +129,7 @@ app has no analytics and sends nothing to its author. It does contact:
 
 InvestApp is young and made by one person. Before you rely on it:
 
-- **AI features** have been tested with scripted replies, not yet with a real AI provider. Whether its forecasts or trades are any good is unknown; the experiments are there to find out.
+- **AI features** have been tested with scripted replies. With a real AI provider, only the connection test has been run. Whether its forecasts or trades are any good is unknown; the experiments are there to find out.
 - **Imports** have been tested with made-up files and screenshots, not yet with real exports from brokers. Check every line.
 - **The Windows installer** has been tried on test machines, not yet on a home computer. It is unsigned, so Windows warns before opening it.
 - **Phones:** checked in a desktop browser at phone size, not yet in Safari or on a real phone.

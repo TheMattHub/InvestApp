@@ -2,7 +2,7 @@
 
 ## Current status
 
-- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1278 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
+- On `main`: Phases A, B and B2 (Batch API, ETF AI thesis, label caps, entry-date FX, phone layout) and the scorecard (Phase C, item 6). Yahoo refusals are shown, with a price fallback. The part of U3 that needs no host is built (login, home-screen install, Docker, backups), and so is the deep dive (Phase C, item 5); 1314 tests. Every page has the redesigned look, and the Assistant page covers setup, typed changes, import from a list or CSV, conversation with an AI and voice (see the log).
 - Next: upkeep, including a first deep dive against a real AI provider; U3 hosting once the owner picks a host (on hold: no deployment yet, 2026-12-22). See `docs/roadmap.md`.
 - Waiting on the owner: the host for U3.
 
@@ -77,6 +77,21 @@ A/B findings are recorded as rulings in the plan's Amendments section.
   removing one asks at levels 1 and 2. "Undo" right after setting a reminder used to take back an older change instead.
 - Fixed on the way: a local model's answers could show labels such as [N1] instead of the figure.
 - Tested with a scripted AI only.
+
+### 2026-12-24 (Claude 5.6 and automatic prices)
+- The price of each Claude model is read daily from Anthropic's price page and after saving Settings. The API that lists
+  models has no prices. Settings shows the price of the chosen models and suggests current model names.
+- Ruling: a price is used only when it looks right. A known model may move at most 3x from the built-in price; a model with
+  no believable price counts at the highest known one. A page that can't be read keeps the last prices.
+- Fixed: Sonnet 5.6 and Opus 5.6 were counted at Opus 5.5 prices. Cache reads on the 5.5 models were counted at twice
+  their price. The highest known price was below that of Opus 4.8 and Opus 5, which can answer a refused request.
+  Haiku 5.5 costs five times more above 100,000 tokens. Models that declined before another one answered were not counted.
+- Reply limits raised, because thinking counts towards them: analysts 600 to 1,600, ETF thesis 300 to 1,400, portfolio
+  review 1,500 to 5,000. Estimates shown before a run rise with them; the real cost does not have to. A cut-off thesis is dropped.
+- Claude 5.6 can end a function call with `schema_enforcement_failed`: the Assistant asks once more, and never runs it.
+- Ruling (owner): Sonnet 5.6 and Opus 5.6 are the default models, at the same prices as 5.5. Models already saved in Settings
+  or named in `.env` stay as they are. Opus 5.6 needs an Anthropic account that allows 30-day data retention, as standard ones do.
+- Checked against the live price page. The owner's connection test on Sonnet 5.6 worked; no other paid call has been made.
 
 ### 2026-12-24 (the demo runs the real app)
 

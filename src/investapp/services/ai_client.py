@@ -20,6 +20,7 @@ import httpx
 
 from investapp.models import AiRequest, AiResult, AiUsage
 from investapp.services.ai_budget import AiBudget, UnknownModelPrice, cost_usd, worst_case_cost_usd
+from investapp.services.ai_prices import ModelPrice, PriceBook
 from investapp.services.ai_privacy import check_cloud_request, forbidden_numbers, held_symbols
 from investapp.services.app_settings import AppSettingsService
 from investapp.storage import AppRepository
@@ -63,6 +64,15 @@ class AiRefusal(Exception):
     pass
 
 
+class SchemaMismatch(ValueError):
+    """The reply did not fit the functions' format, so none of its calls may run. It is billed;
+    asking again can work."""
+
+    def __init__(self, cost: float) -> None:
+        super().__init__("the reply did not match the functions' format")
+        self.cost_usd = cost
+
+
 class AiBatchItemError(Exception):
     """A batch item with no reply (errored, canceled or expired). Such items are not billed."""
 
@@ -102,6 +112,7 @@ class AiClient:
         self._factory = anthropic_factory
         self._transport = http_transport
         self._privacy_sets: tuple[set[float], set[str]] | None = None
+        self._prices: dict[str, ModelPrice] | None = None
 
     def _provider(self) -> str:
         return self._settings.get("ai_provider")
@@ -136,12 +147,19 @@ class AiClient:
             return 0.0
         if input_tokens is None:
             input_tokens = _default_input_estimate(req)
+        return self._cost(self.model_for(req), input_tokens, req.max_output_tokens, batch=batch)
+
+    def _cost(self, model: str, input_tokens: int, output_tokens: int, cache_read: int = 0,
+              cache_write: int = 0, batch: bool = False) -> float:
+        """At the model's price, or at the highest known one when it has none, so that the cap errs
+        on the safe side both when money is held and when real use is recorded."""
+        if self._prices is None:
+            self._prices = PriceBook(self._repo).prices()
+        tokens = (input_tokens, output_tokens, cache_read, cache_write, batch)
         try:
-            return cost_usd(self.model_for(req), input_tokens, req.max_output_tokens, batch=batch)
+            return cost_usd(model, *tokens, prices=self._prices)
         except UnknownModelPrice:
-            # A model the price table does not know yet: estimate at the highest known price,
-            # the same safe side complete() takes when settling usage on such a model.
-            return worst_case_cost_usd(input_tokens, req.max_output_tokens, batch=batch)
+            return worst_case_cost_usd(*tokens, prices=self._prices)
 
     def check_privacy(self, req: AiRequest) -> None:
         """Raise PrivacyViolation when a cloud request would leak the user's figures."""
@@ -231,7 +249,7 @@ class AiClient:
         if result.stop_reason == "refusal":
             raise AiRefusal(f"{result.model} refused the request")
         if result.stop_reason == "schema_enforcement_failed":
-            raise ValueError("the reply did not match the functions' format")
+            raise SchemaMismatch(result.cost_usd)
         return turn
 
     def tool_results(self, results: list[tuple[ChatCall, str]]) -> list[dict]:
@@ -400,16 +418,15 @@ class AiClient:
         # A server-side fallback may have served a different model than the one requested.
         served = getattr(response, "model", None) or requested_model
         raw = response.usage
-        in_tok = int(getattr(raw, "input_tokens", 0) or 0)
-        out_tok = int(getattr(raw, "output_tokens", 0) or 0)
-        cache_read = int(getattr(raw, "cache_read_input_tokens", 0) or 0)
-        cache_write = int(getattr(raw, "cache_creation_input_tokens", 0) or 0)
-        try:
-            cost = cost_usd(served, in_tok, out_tok, cache_read, cache_write, batch=batch)
-        except UnknownModelPrice:
-            # Usage was incurred on a model we cannot price: keep the served label so the ledger
-            # is honest, and charge the highest known price so the cap errs on the safe side.
-            cost = worst_case_cost_usd(in_tok, out_tok, cache_read, cache_write, batch=batch)
+        in_tok, out_tok, cache_read, cache_write = _tokens(raw)
+        cost = self._cost(served, in_tok, out_tok, cache_read, cache_write, batch=batch)
+        # The totals leave out models that declined before another one answered. What they wrote is
+        # billed, and what they only read sometimes is: count both.
+        attempts = getattr(raw, "iterations", None) or []
+        if any(getattr(a, "type", "") == "fallback_message" for a in attempts):
+            for a in attempts:
+                if a.type == "message" and getattr(a, "model", None) not in (None, served):
+                    cost += self._cost(a.model, *_tokens(a), batch=batch)
         searches = getattr(getattr(raw, "server_tool_use", None), "web_search_requests", 0) or 0
         cost += searches * _WEB_SEARCH_USD
         text = "".join(
@@ -459,6 +476,12 @@ class AiClient:
             input_tokens=in_tok, output_tokens=out_tok, cost_usd=0.0,
         )
         return result, usage
+
+
+def _tokens(usage: Any) -> tuple[int, int, int, int]:
+    """(input, output, cache read, cache write)"""
+    return tuple(int(getattr(usage, name, 0) or 0) for name in (  # type: ignore[return-value]
+        "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
 
 
 def _anthropic_turn(raw: Any, result: AiResult, usage: AiUsage) -> ChatTurn:
