@@ -160,12 +160,14 @@ class LookThroughAnalyst(Analyst):
                  "holding_conviction": round(c, 2)} for h, _, c in top],
         }
         req = AiRequest(tier=2, job_type="etf_thesis", system=_THESIS_SYSTEM, prompt=render(payload),
-                        max_output_tokens=300, effort="low")
+                        max_output_tokens=1400, effort="low")  # mostly for thinking
         try:
-            text = context.client.complete(req, input_tokens_estimate=input_estimate(req)).text
+            reply = context.client.complete(req, input_tokens_estimate=input_estimate(req))
         except Exception:  # budget, not configured, refusal, privacy or provider error
             logger.info("etf_thesis AI call unavailable for %s; using template", symbol,
                         exc_info=True)
             return template
-        text = " ".join((text or "").split())[:_THESIS_MAX_CHARS]
+        if reply.stop_reason in ("max_tokens", "length"):  # cut off in mid-sentence
+            return template
+        text = " ".join((reply.text or "").split())[:_THESIS_MAX_CHARS]
         return text or template

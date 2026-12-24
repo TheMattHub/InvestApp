@@ -1,6 +1,6 @@
 # InvestApp — Claude Context
 
-Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1293 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
+Personal investment monitoring app. Stack: FastAPI + Uvicorn, SQLite (WAL), Pydantic v2, Jinja2, APScheduler, httpx. Venv `.venv/`. Lint (public CI gate): `.venv/Scripts/python.exe -m ruff check src/`. Tests: `.venv/Scripts/python.exe -m pytest tests/ -q` (**1314 tests**; 5 deselected). Optional AI SDK: `pip install -e .[ai]`.
 
 Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner. So never copy GPL, LGPL, AGPL, MPL or EPL code, and add no GPL or AGPL dependency; MIT, BSD, ISC and Apache-2.0 are fine with a notice in `THIRD_PARTY_NOTICES.md`. Outside contributions need `CLA.md` accepted first. The "Source code" link in the app (`SOURCE_URL` in `config.py`) must stay.
 
@@ -40,7 +40,8 @@ Licence: `AGPL-3.0-only`, with commercial licences sold separately by the owner.
 - `services/fundamentals.py` — `FundamentalsService.run_weekly()` Yahoo fundamentals for stocks/ETFs (hot tier); off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`
 - `services/etf_holdings.py` — `EtfHoldingsService.refresh({isin: name}, max_age)`: full share lists of held ETFs from iShares, Vanguard and Invesco (undocumented website files; a failure keeps the old list and stores the reason). `services/company_exposure.py` — `CompanyExposureService.build()`: each company's weight through ETFs plus direct shares, and ETF overlap (complete lists only); Yahoo's top 10 stands in for a missing list. Lines join on ISIN, cleaned name, or ticker + first word + US/non-US listing
 - `services/quant_signals.py` — composite quant signal per candidate (feeds scoring)
-- `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()` price table
+- `services/ai_budget.py` — `AiBudget`: monthly cap, tier-2/3 split, `reserve`/`settle`/`release`, `cost_usd()`
+- `services/ai_prices.py` — `PriceBook(repo)`: price of each Claude model from the Markdown edition of Anthropic's price page (the Models API has none), stored in `app_settings` as `ai_price_list`; job `refresh_ai_prices` and after saving Settings, only while the provider is Anthropic. `parse()` drops prices that look wrong (known model moved more than 3x from `BUILT_IN`, odd ratios) and refuses a page with fewer than 3 known models; a model with no price counts at the highest known one, when money is held and when use is recorded. A failed check keeps the last prices. Update `BUILT_IN` when models are added
 - `services/ai_privacy.py` — `check_cloud_request()`, `forbidden_numbers(repo)`, `held_symbols(repo)`; raises `PrivacyViolation`
 - `services/ai_client.py` — `AiClient.complete(req, input_tokens_estimate)` for Anthropic (lazy SDK) and OpenAI-compatible local models; `AiNotConfigured`, `AiRefusal`
 - `services/analysis/deep_dive.py` — `DeepDiveService`: bull, bear and judge calls about one asset, on demand; stored in `ai_deep_dives`; `suggestions(repo)` lists held assets whose blend turned negative
@@ -131,6 +132,7 @@ TIERS (cost partition)
 | `refresh_etf_holdings` | Sunday 07:50 (held ETFs only; off with `INVESTAPP_FUNDAMENTALS_ENABLED=0`) |
 | `weekly_ai_analysis` | Sunday 08:30 (skipped if AI not configured) |
 | `collect_ai_batches` | every 15 min, and at start-up |
+| `refresh_ai_prices` | at start-up, then daily (only with Claude as the AI provider) |
 | `settle_ai_views` | daily 01:30, and at start-up |
 | `check_splits` | at start-up, then daily |
 | `refresh_industries` | at start-up, then daily (only while the profile leaves out a topic) |
@@ -237,6 +239,7 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 - `GET /api/transactions/?symbol=` (newest first), `POST /api/transactions/` (list of `TransactionInput`, all or none → 201 `TransactionChange`), `PUT|DELETE /api/transactions/{tx_id}`; 422 with a plain reason when the change makes no sense, such as selling more than is owned. `DELETE /api/watchlist/{symbol}` on a holding deletes its entries too; `PUT /api/portfolio/holdings/{id}/metadata` answers 409 once there is more than one trade
 - `GET /api/ai/status` → `{configured, provider, models, monthly_cap, spent_this_month, remaining_tier2/3, by_job_type, share_portfolio_weights}` (never the key)
 - `GET /api/ai/scorecard` → `{sources:[{source, pending, scored, hits, no_direction, unscored, assets, hit_rate, hit_rate_low, hit_rate_high, independent, avg_excess_return}], next_due}`; needs no AI provider
+- `GET /api/ai/prices` → `{chosen: {default|thorough: {model, input, output, source: page|built_in|highest, looks_wrong, long_over}}, checked_at, problem, models}`; `POST` reads the price page first
 - `POST /api/ai/test` — tiny live call through `AiClient` to check the setup
 - `POST /api/ai/segments/estimate|run` (Segment body; run 409 when busy), `GET /api/ai/jobs/current` → `{status, kind: segment_analysis|assessment|weekly_ai_analysis|null, done, total, report, result, detail}` (running job, else the last outcome of any kind); `/segments/estimate` returns `{configured: false, detail}` when AI is not set up
 - `POST /api/ai/assessment/estimate|run`, `GET /api/ai/assessment/latest`
@@ -304,7 +307,8 @@ _filterAutoMinimizedOnce = false // one-shot per Markets-tab visit
 
 - **Base currency**: portfolio and recommendations convert holdings into the profile base currency via `FxService`; currencies with no rate are listed as unconverted, never mixed.
 - **Privacy** (cloud only; local models skip it): no amounts in prompts. `forbidden_numbers(repo)` (built from `PortfolioService`) collects the user's figures; whole numbers under 100 only count next to a held symbol or a unit word (shares, units, qty), numbers followed by % are ignored. Prompt data comes only from the fail-closed allow-lists in `services/ai_payload.py` (`profile_view`, `snapshot_view`, `weights_view`); fields added to models stay out until listed there. Portfolio weights are allowed only when `ai_share_portfolio_weights=1`. Violation raises before any spend.
-- **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0.
+- **Budget**: `complete()` reserves the estimated worst-case cost (full `max_output_tokens`), calls, then settles real usage; a failed call releases the reservation. Over the monthly cap or tier share -> `BudgetExceeded`. Local calls cost 0. Models that declined before a fallback answered are counted too (`usage.iterations`).
+- **Reply limits**: current models always think and thinking counts towards `max_output_tokens`, so every limit is well above the text asked for. A strict function call can end as `schema_enforcement_failed` (Claude 5.6): `SchemaMismatch`, asked once more by the chat, never run.
 - **Tables (Phase B)**: `ai_decisions` (decision log), `cap_changes` (append-only), `portfolio_assessments`, `ai_batches`.
 - **Batch (weekly job, Anthropic only)**: `run_weekly_job` submits every uncached persona request as one half-price batch (`AiClient.submit_batch`: privacy-checks each, reserves the summed `batch=True` estimate, writes an `ai_batches` row) and returns; `collect_ai_batches` (every 15 min, and once at start-up) re-creates open batches' in-process reservations, collects ended ones (`collect_batch` settles usage and closes the row in one transaction), writes views through `PersonaAnalyst.view_from_outcome` (same path as sync) and runs look-through + blends via `analyse_symbols(provided=...)`; open batches older than 26 h are `expired` and released. Local provider: synchronous. Collection needs only a stored Anthropic key (any provider); an expired batch is charged at its estimate.
 - **ETF thesis**: look-through may ask the AI for the thesis text only (`ai_etf_thesis`, default on; tier 2, 300 tokens); reused while the cache_key is unchanged; template on any error.

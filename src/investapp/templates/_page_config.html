@@ -134,11 +134,13 @@
         </div>
         <div data-ai-for="anthropic">
           <label class="form-label" for="cfg-ai-model-default">Default model</label>
-          <input id="cfg-ai-model-default" type="text" class="form-input" />
+          <input id="cfg-ai-model-default" type="text" class="form-input" list="cfg-ai-models" autocomplete="off" />
+          <div id="cfg-ai-price-default" class="text-xs text-muted"></div>
         </div>
         <div data-ai-for="anthropic">
           <label class="form-label" for="cfg-ai-model-thorough">Thorough model</label>
-          <input id="cfg-ai-model-thorough" type="text" class="form-input" />
+          <input id="cfg-ai-model-thorough" type="text" class="form-input" list="cfg-ai-models" autocomplete="off" />
+          <div id="cfg-ai-price-thorough" class="text-xs text-muted"></div>
         </div>
         <div data-ai-for="local">
           <label class="form-label" for="cfg-ai-local-base-url">Local server URL</label>
@@ -153,6 +155,8 @@
           <input id="cfg-ai-tier3-share-pct" type="text" class="form-input" placeholder="0" />
         </div>
       </div>
+      <datalist id="cfg-ai-models"></datalist>
+      <p id="cfg-ai-price-note" class="text-xs text-muted" data-ai-for="anthropic"></p>
       <label class="text-sm check-row" data-ai-for="anthropic">
         <input id="cfg-ai-share-portfolio-weights" type="checkbox" />
         <span>Share portfolio weights (percentages only) with cloud AI

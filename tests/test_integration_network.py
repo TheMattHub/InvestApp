@@ -83,3 +83,13 @@ def test_yahoo_fundamentals_live() -> None:
 
     assert snap is not None and snap.kind == "stock"
     assert sum(v is not None for v in snap.metrics.values()) >= 10
+
+
+def test_anthropic_price_page_still_reads_as_a_price_list() -> None:
+    import httpx
+
+    from investapp.services import ai_prices
+
+    page = httpx.get(ai_prices.PRICES_URL, timeout=20, follow_redirects=True).text
+    prices, wrong = ai_prices.parse(page)
+    assert not wrong and "claude-sonnet-5-6" in prices
