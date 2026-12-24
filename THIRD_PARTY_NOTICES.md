@@ -318,3 +318,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## In the online demo only
+
+`scripts/build_demo.py` downloads these unchanged and puts them in the demo's `engine` folder. They are not part of
+InvestApp or of this repository.
+
+- **Pyodide** (`engine/pyodide`), Python for the browser: Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/.
+  Its source code is at https://github.com/pyodide/pyodide, under the tag
+  314.0.8. It contains CPython (Python Software Foundation License, https://docs.python.org/3/license.html) and
+  the libraries CPython is built with, such as SQLite (public domain) and zlib (zlib License).
+- **Python packages** (`packages` in `engine/app.zip`), listed with their versions in `scripts/demo/packages.txt`: MIT, BSD
+  and Apache-2.0, except certifi (Mozilla Public License 2.0, source at https://github.com/certifi/python-certifi) and
+  typing_extensions (Python Software Foundation License). Each one's licence is in its `.dist-info` folder.

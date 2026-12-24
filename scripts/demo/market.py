@@ -166,10 +166,13 @@ class Market:
             low, high = (datetime.fromtimestamp(int(query[k]), UTC).date() for k in ("period1", "period2"))
         else:
             low, high = days[-5], days[-1]
-        rows = [(d, c) for d, c in zip(days, closes) if low <= d <= high]
+        rows = [(datetime.combine(d, time(15), tzinfo=UTC), c) for d, c in zip(days, closes) if low <= d <= high]
+        if query.get("interval") == "60m":
+            rows = [hour for day in range(len(closes) - max(1, (high - low).days), len(closes))
+                    for hour in _hours(days[day], closes[day - 1], closes[day])]
         body = {"meta": {"currency": currency, "regularMarketPrice": closes[-1],
                          "regularMarketTime": int(self.now.timestamp())},
-                "timestamp": [int(datetime.combine(d, time(15), tzinfo=UTC).timestamp()) for d, _ in rows],
+                "timestamp": [int(at.timestamp()) for at, _ in rows],
                 "indicators": {"quote": [{"close": [c for _, c in rows]}]}}
         return httpx.Response(200, json={"chart": {"result": [body]}})
 
@@ -190,6 +193,13 @@ class Market:
         return httpx.Response(200, text=f"<rss><channel>{items}</channel></rss>")
 
 
+def _hours(day: date, before: float, close: float) -> list[tuple[datetime, float]]:
+    """A day's hours: a line from the last close to this one with a small swing."""
+    return [(datetime.combine(day, time(8 + h), tzinfo=UTC), float(
+        f"{before + (close - before) * h / 8 + before * 0.003 * math.sin(h * 1.9 + before) * math.sin(math.pi * h / 8):.5g}"))
+        for h in range(9)]
+
+
 def _xml(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;")
 
@@ -205,17 +215,6 @@ def install(market: Market) -> None:
     httpx.HTTPTransport.__enter__ = lambda self: self
     httpx.HTTPTransport.__exit__ = lambda self, *args: None
     httpx.HTTPTransport.close = lambda self: None
-
-
-def prices_for_browser(market: Market, symbols: dict[str, str]) -> dict:
-    """Closes for the price chart: daily for the last year, weekly before it, to keep the files small.
-    `symbols` maps the app's symbol to Yahoo's."""
-    year = len(market.days) - 262
-    keep = [*range(year % 5, year, 5), *range(year, len(market.days))]
-    return {"days": [market.days[i].isoformat() for i in keep],
-            "currency": {name: market.series(yahoo)[0] for name, yahoo in symbols.items()},
-            "closes": {name: [closes[i] for i in keep]
-                       for name, yahoo in symbols.items() if (closes := market.closes(yahoo))}}
 
 
 def dumps(value: object) -> str:

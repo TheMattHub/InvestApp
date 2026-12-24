@@ -1,54 +1,43 @@
-"""Builds the online demo: InvestApp as plain files, with invented data and no server.
+"""Builds the online demo: InvestApp running in the visitor's browser, with invented data and no server.
 
     python scripts/build_demo.py [--out dist/demo]
 
 It fills a temporary database with an invented person (`demo/example.py`) and invented prices
-(`demo/market.py`), runs the real app on it, and saves the page and every answer the page asks for.
-In the browser, `demo/demo.js` gives those answers back. So the demo follows the app by itself: build
-it again after a change. The app's own database, `.env` and the network are never touched.
+(`demo/market.py`), and packs it with the app and a Python that runs in a browser (Pyodide). It also
+saves the first page and its answers, so that visitors see the app at once while it starts. The app's
+own database and `.env` are never touched. The network is used once, for Pyodide and the packages in
+`demo/packages.txt`, whose hashes are checked; they are kept in `dist/.demo-engine`.
 
 See docs/demo.md for what works in the demo and how to put it on a website.
 """
 import argparse
+import asyncio
+import hashlib
+import io
 import json
 import os
-import re
 import shutil
 import sqlite3
+import subprocess
 import sys
+import tarfile
 import tempfile
-import threading
+import urllib.request
+import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent / "demo"
+CACHE = ROOT / "dist/.demo-engine"
 
-# Typed requests whose answers are recorded. The first ones are shown as examples.
-REQUESTS = [
-    "I bought 5 MSFT yesterday at 480",
-    "Watch Apple and Enel",
-    "Less risk",
-    "Avoid tobacco",
-    "I can invest 300 a month",
-    "Check my records",
-    "What can you do?",
-    "Remind me every month to invest",
-    "Show my reminders",
-    "Watch Apple",
-    "Watch Enel",
-    "More risk",
-    "Avoid weapons",
-    "No more than 20% in one sector",
-    "Stop watching SAP",
-    "Sell half of my Nestle",
-]
-SHOWN = 6
-IMPORT_LIST = "10 SAP at 190\n200 Enel at 6.5\n4 Apple at 210"
-SPLIT_AMOUNTS = [100, 200, 250, 300, 400, 500, 600, 750, 800, 1000, 1500, 2000, 2500, 3000, 5000, 10000]
+PYODIDE = "314.0.8"
+PYODIDE_SHA256 = "9a52704e0ae5b07aaacb8e4fed9f1658e8024694a078695ea45ac79dee4cefcb"
+PYODIDE_FILES = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json", "python_stdlib.zip"]
+PLATFORM = "pyemscripten_2026_0_wasm32"  # belongs to the Pyodide version, as Python 3.14 does
+
 HORIZONS = ["1m", "3m", "6m", "1a", "3a", "5a", "ytd", "max"]
-# What the page loads by itself, apart from the addresses with a symbol or a search in them.
+# Shown before the app has started: what the pages load by themselves. Anything else waits for the app.
 READS = [
     "/api/ai/assessment/latest", "/api/ai/caps", "/api/ai/deep-dive/suggestions", "/api/ai/jobs/current",
     "/api/ai/scorecard", "/api/ai/status", "/api/assistant/", "/api/assistant/upkeep", "/api/config/",
@@ -56,14 +45,8 @@ READS = [
     "/api/portfolio/look-through", "/api/portfolio/returns", "/api/portfolio/split", "/api/portfolio/summary",
     "/api/system/catalog-status", "/api/trading/practice", "/api/trading/state", "/api/transactions/",
     "/api/transactions/splits", "/api/universe/indices",
-    *(_SLOW := [f"/api/portfolio/history?horizon={h}" for h in HORIZONS]),  # changes only with the holdings
+    *(f"/api/portfolio/history?horizon={h}" for h in HORIZONS),
 ]
-# Asked without an AI set up; the app says so and points to Settings.
-AI_POSTS = {
-    "/api/ai/test": None, "/api/ai/assessment/estimate": None, "/api/ai/segments/estimate": {"asset_type": "stock"},
-    "/api/ai/deep-dive/estimate": {"symbol": "MSFT.US"}, "/api/ai/practice/estimate": {"portfolio": ""},
-}
-_PRICE_FILES = 32
 
 
 def _isolate(folder: Path) -> None:
@@ -77,328 +60,167 @@ def _isolate(folder: Path) -> None:
     os.environ.update(INVESTAPP_DATABASE_PATH=str(folder / "base.db"), INVESTAPP_BACKFILL_ENABLED="0",
                       INVESTAPP_MARKET_PROVIDER="yahoo")
     sys.path[:0] = [str(ROOT / "src"), str(HERE), str(HERE.parent)]
+    import engine
+    engine.fit_browser()
 
 
-def _use(database: Path) -> None:
-    from investapp import catalog
-    from investapp.config import get_settings
-    from investapp.services import isin_lookup, portfolio
-    from investapp.services.universe_loader import UniverseLoader
-
-    os.environ["INVESTAPP_DATABASE_PATH"] = str(database)
-    get_settings.cache_clear()
-    for cached in (catalog._load_catalog_cached, catalog._load_active_cached, catalog._load_symbol_index_cached,
-                   portfolio._catalog_index, portfolio._catalog_by_symbol, isin_lookup._catalog_by_isin):
-        cached.cache_clear()
-    UniverseLoader._cache = UniverseLoader._cache_signature = None
-
-
-def _settle() -> None:
-    """Wait for what the app does in the background after a request."""
-    for thread in threading.enumerate():
-        if thread is not threading.current_thread() and thread.name in ("split-check", "industries", "macro-refresh"):
-            thread.join(60)
-
-
-def _fill(now: datetime):
-    """The example person, in the database that is in use. Returns the market and the assets' Yahoo symbols."""
-    import random
-
+def _fill(now: datetime) -> None:
+    """The example person, in the database that is in use."""
+    import engine
     import example
-    import market as invented
     from build_catalog import build
 
-    from investapp.services.fx import normalize_currency
     from investapp.services.macro import MacroService
-    from investapp.services.providers import _to_yahoo_symbol
     from investapp.services.runtime import MonitoringWorkflow
     from investapp.storage import AppRepository, get_connection, init_db
 
-    market = invented.Market(now)
-    invented.install(market)
     init_db()
     repo, workflow = AppRepository(), MonitoringWorkflow()
     build(repo, include_web=False)
     workflow.recompute_active_universe()
-    assets = {a.symbol: a for a in repo.load_active_catalog()}
-    yahoo = {s: _to_yahoo_symbol(s) for s in assets}
-    for symbol, asset in assets.items():
-        price = example.PRICES.get(symbol) or float(f"{random.Random('price' + symbol).lognormvariate(4.2, 0.7):.4g}")
-        kind = asset.asset_type.split("|")[0]
-        market.add(yahoo[symbol], asset.name, kind, normalize_currency(asset.price_currency) or "USD", price)
+    market, yahoo = engine.open_market(now)
     recent, followed = now.date() - timedelta(days=400), {b[0] for b in example._BUYS} | {w[0] for w in example._WATCHED}
-    repo.bulk_save_price_snapshots([row for s in assets for row in market.history(
+    repo.bulk_save_price_snapshots([row for s in yahoo for row in market.history(
         yahoo[s], s, market.days[0] if s in followed else recent)])
 
     repo.save_profile(example.profile())
     example.fundamentals(repo)
-    repo.save_industries({s: market.industry(yahoo[s]) for s, a in assets.items() if a.asset_type == "stock"})
+    repo.save_industries({a.symbol: market.industry(yahoo[a.symbol])
+                          for a in repo.load_active_catalog() if a.asset_type == "stock"})
     example.fund_contents(repo, now.date())
     example.practice_portfolios(repo, market)
     with get_connection() as conn:  # the practice past fetched rates with an older clock
         conn.execute("DELETE FROM fx_rates")
         # ... and stored old prices as today's
         conn.execute("DELETE FROM asset_price_snapshots WHERE recorded_at >= ?", (now.date().isoformat(),))
-    repo.bulk_save_price_snapshots([row for s in assets for row in market.history(
+    repo.bulk_save_price_snapshots([row for s in yahoo for row in market.history(
         yahoo[s], s, market.days[-3])])
     example.records(repo, now.date())
     MacroService().get_context()
+    engine.settle()
     workflow.run_monitoring_cycle()
-    _settle()
-    return market, yahoo
+    engine.settle()
 
 
-class Recorder:
-    """Asks the real app, in this process, and keeps the answers."""
+def _record() -> tuple[str, dict[str, dict]]:
+    """(the first page, the answers to READS), from the real app."""
+    import engine
 
-    def __init__(self, folder: Path) -> None:
-        from fastapi.testclient import TestClient
+    app = engine.create()
 
-        from investapp.app import create_app
+    def read(url: str) -> tuple[int, bytes]:
+        status, _, body = asyncio.run(engine.ask("GET", url, app=app))
+        engine.settle()
+        return status, body
 
-        self.folder, self.base_db = folder, folder / "base.db"
-        self.client = TestClient(create_app())  # without its start-up jobs
-        self.states: dict[str, dict] = {}
-        self.sets: dict[str, dict] = {}
-        self.copies = 0
-        self.base: dict[str, dict] | None = None
-
-    def read(self, url: str) -> dict:
-        r = self.client.get(url)
-        body = r.json()
-        if url == "/api/news/":  # no real source may stand under an invented headline
-            for item in (i for c in body["categories"] for i in c["items"]):
-                item["source"] = "invented"
-        return {"status": r.status_code, "body": body}
-
-    def everything(self) -> tuple[dict[str, dict], dict[str, str]]:
-        """(answers by address, HTML by page id)."""
-        reads = {url: self.read(url) for url in READS if url not in _SLOW}
-        same = self.base is not None and reads["/api/transactions/"] == self.base["/api/transactions/"]
-        reads |= {url: self.base[url] if same else self.read(url) for url in _SLOW}
-        return reads, pages_of(self.client.get("/").text)
-
-    def start(self) -> None:
-        self.base, self.pages = self.everything()
-
-    def copy(self) -> None:
-        """Go on with a fresh copy of the example database."""
-        self.copies += 1
-        target = self.folder / f"copy-{self.copies}.db"
-        with sqlite3.connect(self.base_db) as a, sqlite3.connect(target) as b:
-            a.backup(b)
-        a.close()
-        b.close()
-        _use(target)
-
-    def state(self) -> str:
-        """What the page shows now, as differences from the start."""
-        _settle()
-        reads, pages = self.everything()
-        name = f"s{len(self.states) + 1}"
-        self.states[name] = {
-            "reads": {u: a for u, a in reads.items() if a != self.base[u] and u != "/api/news/"},
-            "pages": {p: h for p, h in pages.items() if h != self.pages[p]},
-        }
-        return name
-
-    def post(self, path: str, body: dict | None = None) -> dict:
-        r = self.client.post(path, json=body)
-        if r.status_code >= 400:
-            raise RuntimeError(f"{path} answered {r.status_code}: {r.text}")
-        return r.json()
-
-    # ── The assistant ─────────────────────────────────────────────────
-
-    def ask(self, text: str, found: dict[str, dict]) -> None:
-        """Record a request, the answers behind its choices, and its change with undo."""
-        key = normal(text)
-        if key in found:
-            return
-        self.copy()
-        reply = found[key] = self.post("/api/assistant/message", {"text": text, "conversation": "demo"})
-        if reply.get("done"):
-            reply["state"] = self.state()
-        self._change(reply)
-        for choice in reply.get("choices") or []:
-            self.ask(choice["send"], found)
-        if reply.get("choices"):  # those that lead somewhere
-            reply["choices"] = [c for c in reply["choices"] if found[normal(c["send"])].get("change_set")]
-
-    def _change(self, reply: dict) -> None:
-        change = reply.get("change_set")
-        if not change:
-            return
-        real, shown = change["set_id"], 101 + len(self.sets)
-        done = self.post(f"/api/assistant/changes/{real}/apply")
-        entry = self.sets[str(shown)] = {"title": change["title"], "apply": done}
-        self._rank_again(change)
-        entry["state"] = self.state()
-        entry["undo"] = self.post(f"/api/assistant/changes/{real}/undo")
-        entry["dismiss"] = {**change, "status": "dismissed"}
-        for part in (change, done, entry["undo"], entry["dismiss"]):
-            part["set_id"] = shown
-        for listed in self.states[entry["state"]]["reads"]["/api/assistant/"]["body"]["recent"]:
-            listed["set_id"] = shown
-
-    @staticmethod
-    def _rank_again(change: dict) -> None:
-        """The market check that follows within half an hour in the app."""
-        if any("profile" in c["kind"] for c in change["changes"]):
-            from investapp.services.runtime import MonitoringWorkflow
-            _settle()
-            MonitoringWorkflow().run_monitoring_cycle()
-
-    def import_list(self) -> dict:
-        self.copy()
-        reply = self.post("/api/assistant/import", {"text": IMPORT_LIST, "answers": {}})
-        if reply["questions"]:
-            raise RuntimeError(f"The example list raises questions: {reply['questions']}")
-        self._change(reply)
-        return {"text": IMPORT_LIST, "reply": reply}
-
-    def without_ai(self) -> dict:
-        self.copy()
-        answers = {}
-        for path, body in AI_POSTS.items():
-            r = self.client.post(path, json=body)
-            answers[path] = {"status": r.status_code, "body": r.json()}
-        return answers
-
-    def waiting_orders(self) -> dict:
-        """The AI's waiting request, approved and declined."""
-        orders = {}
-        for order in self.base["/api/trading/state"]["body"]["waiting"]:
-            answers = orders[order["order_id"]] = {}
-            for action in ("approve", "decline"):
-                self.copy()
-                body = {"fingerprint": order["fingerprint"]} if action == "approve" else None
-                reply = self.post(f"/api/trading/orders/{order['order_id']}/{action}", body)
-                answers[action] = {"reply": reply, "state": self.state()}
-        return orders
+    page = read("/")[1].decode()
+    return page, {url: {"status": (got := read(url))[0], "body": json.loads(got[1])} for url in READS}
 
 
-def normal(text: str) -> str:
-    """How demo.js compares what is typed; keep the two alike."""
-    return re.sub(r"[\s.!?]+$", "", re.sub(r"\s+", " ", text.strip().lower()))
+def _download_engine() -> tuple[Path, Path]:
+    """(Pyodide's files, the packages), downloaded once and checked against the hashes in the repository."""
+    wanted = hashlib.sha256((HERE / "packages.txt").read_bytes() + PYODIDE_SHA256.encode()).hexdigest()[:16]
+    done = CACHE / wanted
+    if not done.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=CACHE) as name:
+            work = Path(name) / "engine"
+            (work / "pyodide").mkdir(parents=True)
+            url = f"https://registry.npmjs.org/pyodide/-/pyodide-{PYODIDE}.tgz"
+            with urllib.request.urlopen(url, timeout=120) as answer:
+                packed = answer.read()
+            if hashlib.sha256(packed).hexdigest() != PYODIDE_SHA256:
+                raise SystemExit(f"{url} is not the file this demo was made with.")
+            with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
+                for file in PYODIDE_FILES:
+                    (work / "pyodide" / file).write_bytes(archive.extractfile(f"package/{file}").read())
+            subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--disable-pip-version-check", "--no-deps",
+                            "--require-hashes", "--platform", PLATFORM, "--platform", "any", "--python-version", "314",
+                            "--implementation", "cp", "--abi", "cp314", "--abi", "none",
+                            "-r", str(HERE / "packages.txt"), "-d", str(work / "packages")], check=True)
+            work.rename(done)
+    return done / "pyodide", done / "packages"
 
 
-def pages_of(html: str) -> dict[str, str]:
-    main = html[html.index('<main class="main-content">'):html.index("</main>")]
-    parts = re.split(r'(?=<section id="page-)', main)[1:]
-    return {re.match(r'<section id="([\w-]+)"', p)[1]: relative(p).strip() for p in parts}
+def _pack_app(target: Path, folder: Path, now: datetime, packages: Path | None) -> None:
+    """Everything Python needs in the browser, in one file."""
+    import engine
+
+    slim = folder / "start.db"
+    with sqlite3.connect(folder / "base.db") as conn:
+        prices = engine.pack_prices(conn.execute(
+            "SELECT symbol, recorded_at, price, price_currency FROM asset_price_snapshots "
+            "WHERE data_source = 'yahoo_history' ORDER BY symbol, recorded_at"))
+        conn.execute("DELETE FROM asset_price_snapshots WHERE data_source = 'yahoo_history'")
+        conn.commit()
+        conn.execute("VACUUM INTO ?", (str(slim),))
+    conn.close()
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+        out.write(slim, "start.db")
+        out.writestr("prices.json", prices)
+        out.writestr("now.txt", now.isoformat())
+        out.writestr("src/investapp/static/empty.txt", "")  # the website serves these; the app wants the folder
+        for name in ("engine.py", "market.py", "example.py"):
+            out.write(HERE / name, name)
+        for top, skip in ((ROOT / "src/investapp", "static"), (ROOT / "data/universes", None)):
+            for file in sorted(top.rglob("*")):
+                inside = file.relative_to(ROOT)
+                if file.is_file() and "__pycache__" not in inside.parts and file.relative_to(top).parts[0] != skip:
+                    out.write(file, inside.as_posix())
+        for file in sorted(packages.iterdir()) if packages else []:
+            if file.suffix == ".whl":
+                with zipfile.ZipFile(file) as wheel:
+                    for name in wheel.namelist():
+                        out.writestr(f"packages/{name}", wheel.read(name))
+            else:  # MarkupSafe has no wheel for the browser; its plain Python is enough
+                with tarfile.open(file) as archive:
+                    for part in archive.getmembers():
+                        inside = part.name.split("/", 1)[-1]
+                        if part.isfile() and (inside.startswith("src/markupsafe/") and inside.endswith(".py")):
+                            out.writestr(f"packages/{inside.removeprefix('src/')}", archive.extractfile(part).read())
+                        elif inside == "LICENSE.txt":
+                            out.writestr("packages/markupsafe/LICENSE.txt", archive.extractfile(part).read())
 
 
-def relative(html: str) -> str:
-    """The demo may live in any folder of a site."""
-    return re.sub(r"""(["'(])/static/""", r"\1static/", html)
-
-
-def shell(html: str, now: datetime, source: str) -> str:
-    """The app's page with the demo's script first, its banner, and links that work without a server."""
-    def swap(old: str, new: str) -> None:
-        nonlocal html
-        if html.count(old) != 1:
-            raise RuntimeError(f"The page changed: {old!r} is there {html.count(old)} times. Adapt build_demo.py.")
-        html = html.replace(old, new)
-
-    html = relative(html)
-    swap('<meta charset="UTF-8" />', '<meta charset="UTF-8" />\n  '
-         '<meta name="description" content="Look around InvestApp, an open-source investment tracker, with invented data. Nothing to install." />\n  '
-         f'<script>window.INVESTAPP_DEMO = {{ built: "{now.isoformat()}" }};</script>\n  <script src="demo.js"></script>\n  '
-         '<link rel="stylesheet" href="demo.css" />')
-    html = re.sub(r"<title>.*?</title>", "<title>InvestApp demo</title>", html, count=1)
-    html = re.sub(r'\s*<link rel="manifest"[^>]*>', "", html)  # the demo is not to be installed as the app
-    swap('<main class="main-content">', f"""<main class="main-content">
-  <aside class="demo-note" aria-label="About this demo">
-    <p><strong>Demo with invented data.</strong> <span>Every price, figure, holding and headline is made up, and nothing you type leaves this page.</span></p>
-    <button type="button" id="demo-reset" class="btn btn-ghost btn-sm" onclick="INVESTAPP_DEMO.reset()" hidden>Start again</button>
-    <a class="btn btn-primary btn-sm" href="{source}#install" target="_blank" rel="noopener noreferrer">Get InvestApp</a>
-  </aside>""")
-    swap("</main>", "</main>\n  <script>INVESTAPP_DEMO.restorePages();</script>")
-    return html
-
-
-def build_demo(out: Path, now: datetime | None = None, requests: list[str] = REQUESTS) -> None:
+def build_demo(out: Path, now: datetime | None = None, with_python: bool = True) -> None:
     now = now or datetime.now(UTC).replace(microsecond=0)
+    if out.exists() and any(out.iterdir()) and not (out / "demo.js").exists():
+        raise SystemExit(f"{out} holds something else. Choose an empty folder.")
+    pyodide, packages = _download_engine() if with_python else (None, None)
     with tempfile.TemporaryDirectory(prefix="investapp-demo-", ignore_cleanup_errors=True) as name:
         folder = Path(name)
         _isolate(folder)
-        market, yahoo = _fill(now)
-        from market import dumps, prices_for_browser
+        _fill(now)
+        page, answers = _record()
+        from market import dumps
 
         from investapp.config import SOURCE_URL
-        from investapp.storage import AppRepository
 
-        recorder = Recorder(folder)
-        recorder.start()
-        page = shell(recorder.client.get("/").text, now, SOURCE_URL)
-        reads = recorder.base
-        for amount in SPLIT_AMOUNTS:
-            reads[f"/api/portfolio/split?amount={amount}"] = recorder.read(f"/api/portfolio/split?amount={amount}")
-        found = []
-        for kind in ("stock", "etf", "bond", "fund"):  # the search answers 500 at most
-            for region in (None, "United States"):
-                url = f"/api/universe/search?limit=500&verified_only=false&asset_type={kind}" + (
-                    f"&region={quote(region)}" if region else "")
-                found += recorder.read(url)["body"]["results"]
-        assets = AppRepository().search_catalog("", limit=100_000, verified_only=False)
-        not_sold = {a["symbol"]: a["not_sold"] for a in found}
-        isins = {a["isin"]: recorder.read(f"/api/portfolio/isin/{a['isin']}")["body"] for a in assets if a["isin"]}
-        talk: dict[str, dict] = {}
-        for text in requests:
-            recorder.ask(text, talk)
-        example_import = recorder.import_list()
-        orders = recorder.waiting_orders()
-        reads["/api/assistant/"]["body"]["examples"] = requests[:SHOWN]
-        for state in recorder.states.values():
-            if "/api/assistant/" in state["reads"]:
-                state["reads"]["/api/assistant/"]["body"]["examples"] = requests[:SHOWN]
-        rates = {c: market.rates(f"{c}EUR=X")[-1] for c in {a["price_currency"] for a in assets} - {"EUR", None, ""}}
-        _use(folder / "base.db")
-
-        files = {
-            "index.html": page,
-            "data/reads.json": dumps(reads),
-            "data/assets.json": dumps([{**a, "not_sold": not_sold.get(a["symbol"], False)} for a in assets]),
-            "data/isins.json": dumps(isins),
-            "data/actions.json": dumps({
-                "posts": recorder.without_ai(), "talk": talk, "sets": recorder.sets, "import": example_import, "orders": orders,
-                "examples": requests[:SHOWN], "split_amounts": SPLIT_AMOUNTS, "rates": {**rates, "EUR": 1}}),
-            **{f"data/states/{k}.json": dumps(v) for k, v in recorder.states.items()},
-        }
-        symbols = sorted(yahoo)
-        for i in range(_PRICE_FILES):
-            part = prices_for_browser(market, {s: yahoo[s] for s in symbols[i::_PRICE_FILES]})
-            files[f"data/prices/{i}.json"] = dumps(part)
-        files["data/price-files.json"] = dumps({s: i % _PRICE_FILES for i, s in enumerate(symbols)})
-        _write(out, files)
-
-
-def _write(out: Path, files: dict[str, str]) -> None:
-    if out.exists():
-        if any(out.iterdir()) and not (out / "demo.js").exists():
-            raise SystemExit(f"{out} holds something else. Choose an empty folder.")
-        shutil.rmtree(out)
-    for name, text in files.items():
-        target = out / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8", newline="\n")
-    for name in ("demo.js", "demo.css"):
-        shutil.copyfile(HERE / name, out / name)
-    static = ROOT / "src/investapp/static"
-    shutil.copytree(static, out / "static", ignore=shutil.ignore_patterns("ocr", "manifest.webmanifest"))
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
-        shutil.copyfile(ROOT / name, out / name)
+        shutil.rmtree(out, ignore_errors=True)
+        (out / "engine").mkdir(parents=True)
+        shell = (HERE / "shell.html").read_text(encoding="utf-8").replace("@SOURCE@", SOURCE_URL)
+        for file, text in {"index.html": shell, "page.html": page,
+                           "answers.json": dumps({"built": now.isoformat(), "answers": answers})}.items():
+            (out / file).write_text(text, encoding="utf-8", newline="\n")
+        for file in ("demo.js", "inside.js", "shell.css"):
+            shutil.copyfile(HERE / file, out / file)
+        shutil.copyfile(HERE / "worker.js", out / "engine/worker.js")
+        shutil.copyfile(HERE / "README.txt", out / "README.txt")
+        shutil.copytree(ROOT / "src/investapp/static", out / "static", ignore=shutil.ignore_patterns("manifest.webmanifest"))
+        for file in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            shutil.copyfile(ROOT / file, out / file)
+        if pyodide:
+            shutil.copytree(pyodide, out / "engine/pyodide")
+        _pack_app(out / "engine/app.zip", folder, now, packages)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build the online demo as plain files.")
+    parser = argparse.ArgumentParser(description="Build the online demo as files for a website.")
     parser.add_argument("--out", type=Path, default=ROOT / "dist/demo")
-    parser.add_argument("--quick", action="store_true", help="record two of the assistant's requests only (for the tests)")
+    parser.add_argument("--without-python", action="store_true", help="download nothing; the app can't start in the browser then (for the tests)")
     args = parser.parse_args()
     out = args.out.resolve()
-    build_demo(out, requests=["Watch Apple", "Check my records"] if args.quick else REQUESTS)
+    build_demo(out, with_python=not args.without_python)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"The demo is in {out} ({size / 1e6:.1f} MB). Try it: python -m http.server -d {json.dumps(str(out))}")
 

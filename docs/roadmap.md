@@ -48,7 +48,7 @@ Pull requests 1 to 5 finished the scorecard, the deep dive, the Yahoo fallback a
 6. **New look.** Done: every page redesigned, light and dark, portfolio value over time, pages that open without waiting for Yahoo. Keep new screens to the rules under "Look" in `CLAUDE.md`.
 
 7. **Easier Windows install.** Done: an installer with its own Python inside, attached to each new release by itself. Next: a signature, so that Windows stops warning. For a private person in the EU the free way is the Microsoft Store, which signs the app itself but needs another package format (MSIX). [SignPath Foundation](https://signpath.org/terms) excludes projects that also sell commercial licences, and [Microsoft's signing service](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) accepts individuals only from the USA and Canada.
-8. **Being found.** Done: README for newcomers, guide, screenshots, and an [online demo](demo.md) with invented data that any website can host without a server. Next: a new release (the only one, v1.0.0, lacks everything since September), then sharing it once the owner has used it at home.
+8. **Being found.** Done: README for newcomers, guide, screenshots, and an [online demo](demo.md) that runs the real app in the visitor's browser with invented data, without a server. Next: a new release (the only one, v1.0.0, lacks everything since September), then sharing it once the owner has used it at home.
 
 **Owner's choice still open:** the always-on host for U3 (a home box or a cloud server).
 
