@@ -112,7 +112,7 @@
       </div>
 
       <form id="external-holding-form" class="stack" style="display:none;"
-            onsubmit="return submitHoldingForm(event, this)">
+            oninput="_bondForm(this)" onsubmit="return submitHoldingForm(event, this)">
         <input type="hidden" name="is_external" value="true" />
         <input type="hidden" name="regions" id="ext-regions-hidden" value="" />
         <input type="hidden" name="sectors" id="ext-sectors-hidden" value="" />
@@ -159,11 +159,11 @@
         <hr style="border:none;border-top:1px solid var(--border);margin:4px 0 8px;" />
         <div class="row gap-8">
           <div class="form-group" style="flex:1;">
-            <label class="form-label">Quantity</label>
+            <label class="form-label" data-qty-label>Quantity</label>
             <input type="number" step="any" min="0" inputmode="decimal" name="quantity" placeholder="e.g. 10" required />
           </div>
           <div class="form-group" style="flex:1;">
-            <label class="form-label">Purchase price</label>
+            <label class="form-label" data-price-label>Purchase price</label>
             <input type="number" step="any" min="0" inputmode="decimal" name="entry_price" placeholder="optional" />
           </div>
         </div>
@@ -176,7 +176,7 @@
 
       <div id="isin-not-found" style="display:none;">
         <p class="text-sm text-muted" style="margin-bottom:10px;">That ISIN is not known. Fill in the details:</p>
-        <form class="stack" onsubmit="return submitHoldingForm(event, this)">
+        <form class="stack" oninput="_bondForm(this)" onsubmit="return submitHoldingForm(event, this)">
           <input type="hidden" name="is_external" value="true" />
           <div class="form-group">
             <label class="form-label">Symbol / Ticker</label>
@@ -212,11 +212,11 @@
           </div>
           <div class="row gap-8">
             <div class="form-group" style="flex:1;">
-              <label class="form-label">Quantity</label>
+              <label class="form-label" data-qty-label>Quantity</label>
               <input type="number" step="any" min="0" inputmode="decimal" name="quantity" placeholder="e.g. 10" required />
             </div>
             <div class="form-group" style="flex:1;">
-              <label class="form-label">Purchase price</label>
+              <label class="form-label" data-price-label>Purchase price</label>
               <input type="number" step="any" min="0" inputmode="decimal" name="entry_price" placeholder="optional" />
             </div>
           </div>
@@ -231,7 +231,7 @@
 
     <!-- Tab: manual entry -->
     <div id="portfolio-tab-manual" style="display:none;">
-      <form class="stack" onsubmit="return submitHoldingForm(event, this)">
+      <form class="stack" oninput="_bondForm(this)" onsubmit="return submitHoldingForm(event, this)">
         <div class="form-group">
           <label class="form-label">Symbol / Ticker</label>
           <input type="text" name="symbol" placeholder="e.g. AAPL" required />
@@ -258,11 +258,11 @@
         </div>
         <div class="row gap-8">
           <div class="form-group" style="flex:1;">
-            <label class="form-label">Quantity</label>
+            <label class="form-label" data-qty-label>Quantity</label>
             <input type="number" step="any" min="0" inputmode="decimal" name="quantity" placeholder="e.g. 10" required />
           </div>
           <div class="form-group" style="flex:1;">
-            <label class="form-label">Purchase price</label>
+            <label class="form-label" data-price-label>Purchase price</label>
             <input type="number" step="any" min="0" inputmode="decimal" name="entry_price" placeholder="optional" />
           </div>
         </div>

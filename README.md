@@ -52,7 +52,9 @@ pasted list, a broker's CSV file, or a screenshot, which your browser reads on y
 ### Ranks the market for your profile, and says why
 
 Search finds over 100,000 shares, ETFs and funds by name, ticker or ISIN, on each exchange they trade on, and
-Yahoo's own search helps with the rest. Single bonds, such as a government bond by its ISIN, are not covered yet.
+Yahoo's own search helps with the rest. About 3,900 single bonds traded in Italy, such as BTPs, are found by name or
+ISIN, with coupon and maturity. No free source of their prices allows this use, so you type the price from your broker
+and the app shows how old it is.
 
 About 1,300 stocks, ETFs, bonds and funds are scored against your answers on risk, horizon, regions and
 sectors. The score follows visible rules, and each result lists its reasons. A high score means "fits your

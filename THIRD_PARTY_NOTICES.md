@@ -320,6 +320,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+## ESMA registers
+
+`data/universes/_bonds.csv.gz` (names, ISINs, currencies, coupons and maturities of bonds) is made by
+`scripts/build_bonds.py` from the Financial Instruments Reference Data System (FIRDS) of the European Securities
+and Markets Authority. Source: ESMA, https://registers.esma.europa.eu, where the data is available free of charge.
+InvestApp selected, shortened and rearranged it. ESMA does not endorse InvestApp and is not responsible for this copy.
+
 ## FinanceDatabase
 
 `data/universes/_listings.csv.gz` (tickers, names, ISINs, currencies, sectors) is made by

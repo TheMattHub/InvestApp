@@ -117,9 +117,9 @@ def build(equities: list[dict], etfs: list[dict], funds: list[dict]) -> list[dic
     return [out[s] for s in sorted(out)]
 
 
-def write(rows: list[dict[str, str]], target: Path) -> None:
+def write(rows: list[dict[str, str]], target: Path, columns: tuple[str, ...] = COLUMNS) -> None:
     text = io.StringIO()
-    writer = csv.DictWriter(text, COLUMNS, extrasaction="ignore", lineterminator="\n")
+    writer = csv.DictWriter(text, columns, extrasaction="ignore", lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     with target.open("wb") as raw, gzip.GzipFile("", "wb", 9, raw, mtime=0) as packed:

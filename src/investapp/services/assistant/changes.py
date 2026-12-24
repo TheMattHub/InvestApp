@@ -19,7 +19,7 @@ from investapp.models import (
     TransactionInput,
     UserProfile,
 )
-from investapp.services import caps, exclusions, share_splits
+from investapp.services import bonds, caps, exclusions, share_splits
 from investapp.services.app_settings import AppSettingsService
 from investapp.services.portfolio import record_entry_fx
 from investapp.services.profile import ProfileService
@@ -148,15 +148,16 @@ def _show(field: str, value: Any, currency: str) -> str:
         else text.replace("_", " ").capitalize()
 
 
-def _asset_line(row: dict | None) -> str:
+def _asset_line(symbol: str, row: dict | None) -> str:
     if row is None:
         return "Not followed"
     holding = row["holding"]
     if holding is None:
         return "Watching"
-    text = f"{number_text(holding['quantity'])} shares"
+    kind = holding["asset_type"] or "other"
+    text = f"{number_text(holding['quantity'])} {'nominal' if bonds.in_percent(symbol, kind) else 'shares'}"
     if row["entry_price"] is not None:
-        text += f" at {number_text(row['entry_price'])} {row['price_currency'] or ''}".rstrip()
+        text += f" at {bonds.price_text(symbol, row['entry_price'], row['price_currency'], kind)}"
     if holding["purchase_date"]:
         text += f", bought {day_text(holding['purchase_date'])}"
     return text
@@ -211,7 +212,7 @@ def asset_change(symbol: str, name: str, before: dict | None, after: dict | None
     loses_holding = bool(before and before["holding"]) and not (after and after["holding"])
     return Change(
         kind="asset", target=symbol, before=before, after=after, trade=trade, needs_ok=loses_holding,
-        lines=[Line(label=f"{symbol}, {name}", before=_asset_line(before), after=_asset_line(after))])
+        lines=[Line(label=f"{symbol}, {name}", before=_asset_line(symbol, before), after=_asset_line(symbol, after))])
 
 
 def new_row(asset: AssetCandidate) -> dict:

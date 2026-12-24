@@ -71,6 +71,15 @@ A/B findings are recorded as rulings in the plan's Amendments section.
 - `XEMC.DE` is the Xtrackers Emerging Markets Equity Enhanced Active fund (`IE000DNSAS54`, 0.30%), not the swap fund. It used to follow the Climate Transition index.
 - Fees of the replacements come from iShares, Amundi, State Street and DWS; `BTP10.MI` was checked on justETF only.
 
+### 2026-12-24 (single bonds, with typed prices)
+
+- 3,877 bonds traded by private investors in Italy (MOT, ExtraMOT, EuroTLX) can be found by name or ISIN, with coupon and maturity, and be watched, owned, sold and imported. Source: ESMA's FIRDS files.
+- Ruling: of about 13,900 debt instruments on those markets, only plain bonds, convertibles, medium-term notes and municipal bonds are kept. The rest are certificates, credit-linked notes and securitisations; many are quoted per piece, so a percentage would give a wrong value.
+- Ruling: prices are typed. Borsa Italiana's terms forbid automatic downloads, Euronext keeps crawlers off its product pages, and no other free source was found. The day of each price is shown, in amber after 31 days, and the check-up says so.
+- Ruling: prices are stored per 1 of nominal, so values, limits and returns needed no change.
+- Not counted: interest since the last coupon. For a bond linked to inflation the person multiplies the price by the index coefficient; the dialog says so.
+- Repayment at maturity is not booked by itself: the check-up asks the person to record it as a sale.
+
 ### 2026-12-24 (a much wider list, ISINs and exchanges)
 
 - The owner could not find some companies, could search ETFs only by name, and got no deep dive for Tesla.
